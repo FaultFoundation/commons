@@ -499,6 +499,121 @@ test("filters combine dimensions and include ongoing leagues in date window", ()
     false,
   );
 });
+test("filter counts equal the list each option would show, scoped to the view and other facets", () => {
+  const f = fixture(),
+    s = f.load("@/lib/discovery-shared"),
+    now = Date.now(),
+    day = 86400000;
+  const make = (id, game, extra = {}, d = {}) => ({
+    ...f.entry(id, `${game} ${id}`, { game, ...extra }),
+    discovery: { ...facts, audience: "open", venue: "unknown", competition: "unknown", ...d },
+  });
+  const items = [
+    make("1", "Overwatch", { country: "US", startsAt: now + 2 * day }, { competition: "league", organizationId: "org" }),
+    make("2", "Overwatch", { country: "CA", source: "faceit", startsAt: now + 20 * day }, { audience: "collegiate" }),
+    make("3", "Rocket League", { country: "US", startsAt: now + 60 * day, registrationClosesAt: now + 3600000 }),
+    make("4", "Call of Duty: Black Ops 6", { country: "US", status: "completed", startsAt: now - 9 * day }, { venue: "online" }),
+    make("5", "Call of Duty: Warzone", { country: "GB", source: "faceit" }, { venue: "online" }),
+    make("6", "Call of Duty 4: Modern Warfare", { startsAt: now + 5 * day }, { competition: "league" }),
+    make("7", "Rocket League", { source: "challonge", startsAt: null }, { venue: "in-person" }),
+  ];
+  const follows = ["org"];
+  const familyOf = new Map(
+    s.groupGames([...new Set(items.map((t) => t.game))])
+      .filter((g) => g.family)
+      .flatMap((g) => g.games.map((name) => [name, g.family])),
+  );
+  assert.equal(familyOf.get("Call of Duty 4: Modern Warfare"), "Call of Duty");
+
+  // Brute force: the number of rows a filter state shows.
+  const shown = (filters, games, inView) =>
+    items.filter((t) => (!inView || inView(t)) && s.matchesDiscovery(t, filters, follows, now, games)).length;
+  // Picking value `v` for `facet` (multi-select facets: just that value).
+  const pick = (filters, games, facet, v) => {
+    if (facet === "games") {
+      const family = s.isGameFamilyKey(v) ? v.slice("\u0000family:".length) : null;
+      const set = family ? [...familyOf].filter(([, fam]) => fam === family).map(([g]) => g) : v ? [v] : [];
+      return [filters, new Set(set)];
+    }
+    if (facet === "countries") return [{ ...filters, countries: v ? [v] : [] }, games];
+    if (facet === "following") return [{ ...filters, following: v === "true" }, games];
+    return [{ ...filters, [facet]: v }, games];
+  };
+  const states = [
+    [s.EMPTY_FILTERS, new Set()],
+    [s.EMPTY_FILTERS, new Set(["Overwatch"])],
+    [{ ...s.EMPTY_FILTERS, source: "faceit" }, new Set()],
+    [{ ...s.EMPTY_FILTERS, countries: ["US"], competition: "league" }, new Set(["Overwatch", "Rocket League"])],
+    [{ ...s.EMPTY_FILTERS, days: "30", query: "over" }, new Set()],
+    [{ ...s.EMPTY_FILTERS, registration: "closing", following: true }, new Set()],
+  ];
+  const views = [undefined, (t) => t.status !== "completed", (t) => t.status === "completed"];
+  for (const [filters, games] of states) {
+    for (const inView of views) {
+      const counts = s.discoveryFacetCounts(items, filters, games, follows, now, { inView, familyOf });
+      assert.equal(counts.total, shown(filters, games, inView));
+      for (const facet of s.DISCOVERY_FACETS) {
+        for (const [value, n] of Object.entries(counts[facet])) {
+          if (value === "" && (facet === "registration" || facet === "following")) continue;
+          // "Any" of a multi-select facet is the facet cleared.
+          const [pf, pg] = pick(filters, games, facet, value);
+          assert.equal(n, shown(pf, pg, inView), `${facet}=${JSON.stringify(value)}`);
+        }
+      }
+    }
+  }
+  // Overwatch narrows the other facets' numbers, not the other games'.
+  const ow = s.discoveryFacetCounts(items, s.EMPTY_FILTERS, new Set(["Overwatch"]), follows, now);
+  assert.equal(ow.countries.US, 1);
+  assert.equal(ow.games["Rocket League"], 2);
+  // Distinct-group mode counts each group once.
+  const grouped = s.discoveryFacetCounts(items, s.EMPTY_FILTERS, new Set(), follows, now, {
+    groupKey: (t) => (t.game.startsWith("Call of Duty") ? "cod-series" : t.id),
+    familyOf,
+  });
+  assert.equal(grouped.games[s.gameFamilyKey("Call of Duty")], 1);
+  assert.equal(grouped.total, 5);
+});
+test("games of one franchise fold into a family only from three titles", () => {
+  const s = fixture().load("@/lib/discovery-shared");
+  // Array.from: the module runs in its own vm realm, and deepStrictEqual
+  // compares prototypes.
+  const families = (games) =>
+    Array.from(s.groupGames(games), (g) => (g.family ? `${g.family}[${g.games.length}]` : g.games[0]));
+  assert.deepEqual(
+    families([
+      "Call of Duty: Black Ops 6",
+      "Overwatch",
+      "Call of Duty 4: Modern Warfare",
+      "Counter-Strike 2",
+      "Call of Duty",
+      "Counter-Strike: Global Offensive",
+    ]),
+    ["Call of Duty[3]", "Overwatch", "Counter-Strike 2", "Counter-Strike: Global Offensive"],
+  );
+  // Smash's competitive mods are listed under it.
+  assert.deepEqual(
+    families(["Super Smash Bros. Melee", "Project+", "Super Smash Bros. Ultimate", "Smash Remix"]),
+    ["Super Smash Bros.[4]"],
+  );
+  // Uncurated "Series: Subtitle" titles group on the prefix, and the bare
+  // title joins them.
+  assert.deepEqual(
+    families(["StarCraft II", "StarCraft II: Heart of the Swarm", "StarCraft II: Legacy of the Void", "Halo Infinite"]),
+    ["StarCraft II[3]", "Halo Infinite"],
+  );
+  // Inside its dropdown a title drops the "Family:" prefix, only that form.
+  assert.equal(s.gameTitleInFamily("Call of Duty", "Call of Duty: Warzone"), "Warzone");
+  assert.equal(s.gameTitleInFamily("Call of Duty", "Call of Duty 4: Modern Warfare"), "Call of Duty 4: Modern Warfare");
+  assert.equal(s.gameTitleInFamily("Super Smash Bros.", "Super Smash Bros. Melee"), "Super Smash Bros. Melee");
+  // A picked family is one choice on the Filter badge.
+  const groups = s.groupGames(["Call of Duty: Warzone", "Call of Duty: Mobile", "Call of Duty", "Overwatch"]);
+  assert.equal(s.gameChoiceCount(new Set(["Call of Duty: Warzone", "Call of Duty: Mobile", "Call of Duty"]), groups), 1);
+  assert.equal(s.gameChoiceCount(new Set(["Call of Duty: Warzone", "Call of Duty: Mobile", "Overwatch"]), groups), 2);
+  assert.equal(s.gameFamily("Halo Infinite"), "Halo");
+  assert.equal(s.gameFamily("Halloween Havoc"), null);
+  assert.equal(s.gameFamily("VALORANT"), null);
+});
 test("member cannot self-feature or approve a correction; origin and session gates are enforced", async () => {
   const f = fixture();
   f.entries = [f.entry("1", "College League")];

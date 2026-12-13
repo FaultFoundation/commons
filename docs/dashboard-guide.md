@@ -1016,8 +1016,9 @@ lazy TTL). Portal conventions specific to this surface:
 - **Academic-verification toggle** is on the admin create form and the Game Info
   settings — it gates registration, nothing on Challonge.
 - **The list** (`/tournaments/`, `TournamentList`) is all client-side over the
-  one payload the server hands down: view tabs (All / Active / Concluded), a
-  `Filter` dropdown of discovery pill-switches, an inline search box, a
+  one payload the server hands down: view tabs (All / Active / Concluded, each
+  with its count under the current filters), a `Filter` popover (see "Tournament
+  Discovery" below), an inline search box, a
   card/compact layout toggle (cookie-persisted), and **pagination** —
   page numbers plus a per-page dropdown (12 / 24 / 48 / All) at the bottom
   (`PaginationBar`). Paginating in memory keeps a big catalog off Worker CPU;
@@ -1192,29 +1193,72 @@ Inspect local D1 with
 
 `/tournaments/` keeps the card/compact list. The head row is **view pills
 (All / Active / Concluded) · a divider · a `Filter` button**, then a **search
-box** that stretches to the layout toggle. `Filter` (`DiscoveryFilters`) opens a
-popover of mostly **pill switches** — the same `.ff-segment` control the Account
-density row uses (`Segmented` lives in `DiscoveryActions`, imported by the filter
-and the correction form so both read as switches, not `<select>` dropdowns): Type
-(Tournament / League), Audience (Collegiate / Open), Venue (In-person / Online /
-Hybrid), Platform (start.gg / FACEIT / Challonge / **LeagueOS**), and "Starts
-within". **Games and Region are the two multi-select facets** — both can grow
-long, so they render as `MultiSelectDropdown` checklists (an in-flow accordion,
-`.ff-msel`, kept in-flow rather than an absolute overlay so the popover's own
-scroll can't clip it) instead of pill rows. Region is a list now (`countries` in
-`DiscoveryFilters`, an empty list = any region); a member's older single-`country`
-blob migrates to a one-element list in `asDiscoveryFilters`. Then the "Closing
-soon" / "Only followed" toggles. `activeFilterCount` (in `lib/discovery-shared.ts`)
-owns the button's count badge and the list's "no matches" copy, so the empty
-`countries: []` array is never mistaken for an active filter. Search is the one
-filter that lives outside the popover, in the head bar. Filters
-combine with AND, reset pagination, and drive the featured hero. They do NOT
-reach the Series tab, which groups every recorded tournament. **Type's
-"Tournament" means "not a league"** (in `matchesDiscovery`) so inferred
-unknown-competition events still show under it; "League" narrows to leagues.
-Series progress always uses the full recorded series, so a registration filter
-cannot reset the progress bar. Filters are session-local component state; layout
-is cookie-persisted.
+box** that stretches to the layout toggle. Each view pill carries its count
+under the current filters, the same way the Series & Leagues row's pills do
+(`ViewPills`, shared by both). Search is the one filter that lives outside the
+popover.
+
+**The popover is built from the portal's own pieces** (`DiscoveryFilters`), so it
+reads as part of the site rather than a one-off widget: the dialog shell
+(`.ff-dialog`'s surface, radius and float shadow) with a title, a body that
+scrolls and a footer that doesn't — the live total, outline **Clear**, blue
+**Done**, so the commit button can't scroll out of reach; section titles in the
+Customize Home group style; the head bar's own `.ff-ticket-view` pills (pressed
+= `aria-pressed`, the same yellow as a current view) for the single-choice
+facets — Type (Tournament / League), Audience (Collegiate / Open), Venue
+(In-person / Online / Hybrid), Platform (start.gg / FACEIT / Challonge /
+LeagueOS), Starts within, and the "Closing soon" / "Only followed" toggles; and
+bordered checklist rows (`.ff-fopts`, one box with hairline rows) for the two
+multi-select facets, **Games** and **Region**. A checklist shows its first eight
+entries plus anything selected, then "Show all N" in place, so the popover never
+nests a second scroll area. On phones the panel anchors to the controls row and
+spans the bubble instead of hanging off the Filter button.
+
+**Every option carries a count, and only options with data are offered.**
+`useDiscoveryFacets` (in `DiscoveryFilters.tsx`) runs `discoveryFacetCounts`
+(`lib/discovery-shared.ts`) twice: once with no filters over the current view,
+which decides what is offered (a Platform with no tournaments in this view isn't
+a pill; a facet with nothing but "Any" left isn't rendered), and once with the
+live filters, which gives the numbers. Each option's number is what picking it
+would show **given every other facet as set** — choosing Overwatch narrows the
+Region, Type and Platform numbers, while the other games keep the number they'd
+add. An option that would empty the list stays visible but dimmed and disabled,
+so the facet keeps its shape; a selected option is always shown, even if the view
+no longer has data for it, so a remembered choice can always be turned off. Both
+passes are one walk over the list (`O(rows × facets)`), not a re-filter per
+option — the catalog runs to thousands of rows and the counts re-run on every
+click. Counts and filtering share one predicate (`facetPasses`), and
+`scripts/discovery.test.mjs` checks every count against the list a brute-force
+filter would show, across views and filter combinations.
+
+**Games of one franchise fold into a dropdown** once three or more of its titles
+have tournaments in the view (start.gg lists every Call of Duty as its own game —
+25 of them). `GAME_FAMILIES` names the curated franchises (Call of Duty,
+Counter-Strike, Super Smash Bros. — with its competitive mods Project+, Project M,
+HewDraw Remix and Smash Remix — plus a few fighting/shooter series); anything else
+named "Series: Subtitle" groups on the prefix without an entry. The family row's
+checkbox selects or clears every title (mixed when some are picked); the rest of
+the row opens the titles, each listed without the redundant "Call of Duty:"
+prefix. The family's number is counted directly (a series running two of its
+titles counts once), and on the Filter badge a picked family is one choice, not
+one per title. Picking a whole family selects every title name, which is why
+`reviveListState` keeps up to 200 games.
+
+Filters combine with AND, reset pagination, and drive the featured hero. They are
+the **universal** set persisted under `tournaments:list`, shared with the pinned
+Home tile and the Series & Leagues row; there the popover counts **series**
+(distinct groups, via `groupKey`) scoped to the series' own Active/Concluded
+state, so its numbers read in the same unit as the row. Region is a list
+(`countries`, empty = any); a member's older single-`country` blob migrates to a
+one-element list in `asDiscoveryFilters`. `activeFilterCount` (in
+`lib/discovery-shared.ts`) owns the discovery part of the button's badge and the
+list's "no matches" copy, so the empty `countries: []` array is never mistaken for
+an active filter. **Type's "Tournament" means "not a league"** (in
+`facetPasses`) so inferred unknown-competition events still show under it;
+"League" narrows to leagues. Series progress always uses the full recorded series,
+so a registration filter cannot reset the progress bar. Layout is
+cookie-persisted; everything else in the head bar is remembered in the browser
+(see "Remembered view state").
 
 The **featured hero** is chosen in-list (`discoveryScore`): editorial placement
 first, then collegiate relevance, leagues/series, active status, and a nearby
@@ -1458,6 +1502,10 @@ all historical revisions or complete season schedules from the current data.
 
 1. Open `Filter`, combine game + Collegiate + Online + League as pills; verify
    every visible result and the hero match. Try conflicting filters and Clear.
+   Each option's count must equal the result count after picking it; options
+   that would empty the list are dimmed, and options the view has no data for
+   are absent. Expand a game family, pick one title (the family goes mixed),
+   then pick the whole family (the Filter badge counts it once).
 2. Check In-person and Hybrid separately. Region/country must not
    turn an unknown venue into an in-person label. Confirm the head search box
    narrows by name/organizer/game.

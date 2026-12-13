@@ -1,17 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 
 import { GameLogo } from "@/components/brand/GameLogo";
 import { CardRow } from "@/components/dashboard/series/CardRow";
 import { SourceLogo, sourceKey, type TournamentSource } from "@/components/brand/SourceLogo";
 import { TournamentBannerImage as BannerImage } from "@/components/dashboard/tournaments/TournamentBannerImage";
-import { DiscoveryFilters } from "@/components/dashboard/tournaments/DiscoveryFilters";
+import {
+  DiscoveryFilters,
+  useDiscoveryFacets,
+} from "@/components/dashboard/tournaments/DiscoveryFilters";
 import {
   DEFAULT_LIST_STATE,
   LIST_STATE_KEY,
-  VIEWS,
+  ViewPills,
   reviveListState,
   type ListState,
   type TournamentListEntry,
@@ -105,6 +108,9 @@ type SeriesGroup = {
   games: { name: string; logoUrl: string | null }[];
 };
 
+/** A stable default, so the facet counts' memo isn't invalidated every render. */
+const NO_FOLLOWS: string[] = [];
+
 /**
  * The Series & Leagues surface — a single horizontal row of series cards (arrow
  * buttons scroll it), foldable behind its heading, and filtered by the SAME
@@ -115,7 +121,7 @@ type SeriesGroup = {
  */
 export function SeriesList({
   tournaments,
-  follows = [],
+  follows = NO_FOLLOWS,
 }: {
   tournaments: TournamentListEntry[];
   follows?: string[];
@@ -142,43 +148,11 @@ export function SeriesList({
   const refine = (next: Partial<ListState>) =>
     setList({ ...list, ...next, page: 1 });
 
-  const availableGames = useMemo(() => {
-    const games = new Set<string>();
-    for (const t of tournaments) if (t.game) games.add(t.game);
-    return [...games].sort((a, b) => a.localeCompare(b));
-  }, [tournaments]);
-
-  const countries = useMemo(
-    () =>
-      [
-        ...new Set(
-          tournaments.map((t) => t.country).filter((c): c is string => Boolean(c)),
-        ),
-      ].sort(),
-    [tournaments],
-  );
-
-  function toggleGame(game: string) {
-    refine({
-      games: list.games.includes(game)
-        ? list.games.filter((g) => g !== game)
-        : [...list.games, game],
-    });
-  }
-
-  // Filters select series through matching members. Classify the complete
-  // series so hiding a live game cannot move its season into the archive.
-  const series = useMemo<SeriesGroup[]>(() => {
+  // Every recorded series, grouped and classified ONCE per list: grouping and
+  // status read the complete membership, never the filters, so hiding a live
+  // game cannot move its season into the archive.
+  const allSeries = useMemo<SeriesGroup[]>(() => {
     const now = Date.now();
-    const visible = new Set(
-      tournaments.filter(
-        (t) =>
-          (selectedGames.size === 0 ||
-            (t.game != null && selectedGames.has(t.game))) &&
-          matchesDiscovery(t, filters, follows, now),
-      ).map((t) => t.id),
-    );
-
     const groups = new Map<
       string,
       { id: string; name: string; events: TournamentListEntry[] }
@@ -202,7 +176,6 @@ export function SeriesList({
     }
 
     return [...groups.values()]
-      .filter((g) => g.events.some((t) => visible.has(t.id)))
       // Recurring groups and explicit named seasons qualify as series.
       .filter(
         (g) =>
@@ -238,7 +211,51 @@ export function SeriesList({
               a.events.some((t) => t.discovery?.audience === "collegiate"),
             ) || a.name.localeCompare(b.name),
       );
-  }, [tournaments, selectedGames, filters, follows]);
+  }, [tournaments]);
+
+  /** Each series member tournament → its series. */
+  const seriesOf = useMemo(() => {
+    const map = new Map<string, SeriesGroup>();
+    for (const g of allSeries) for (const t of g.events) map.set(t.id, g);
+    return map;
+  }, [allSeries]);
+  const members = useMemo(
+    () => tournaments.filter((t) => seriesOf.has(t.id)),
+    [tournaments, seriesOf],
+  );
+
+  // Filters select series through matching members.
+  const series = useMemo(() => {
+    const now = Date.now();
+    const visible = new Set(
+      members
+        .filter((t) => matchesDiscovery(t, filters, follows, now, selectedGames))
+        .map((t) => seriesOf.get(t.id)!.id),
+    );
+    return allSeries.filter((g) => visible.has(g.id));
+  }, [members, allSeries, seriesOf, filters, follows, selectedGames]);
+
+  // The popover counts SERIES here (distinct groups, not member rows), scoped
+  // to the view pill — so its numbers read in the same unit as this row.
+  const inView = useCallback(
+    (t: TournamentListEntry) => {
+      const concluded = seriesOf.get(t.id)!.concluded;
+      return view === "all" || (view === "concluded") === concluded;
+    },
+    [seriesOf, view],
+  );
+  const groupKey = useCallback(
+    (t: TournamentListEntry) => seriesOf.get(t.id)!.id,
+    [seriesOf],
+  );
+  const facets = useDiscoveryFacets({
+    items: members,
+    filters,
+    games: selectedGames,
+    follows,
+    inView,
+    groupKey,
+  });
 
   const filtered = useMemo(() => {
     if (view === "concluded") return series.filter((g) => g.concluded);
@@ -276,29 +293,19 @@ export function SeriesList({
           {/* The universal filter controls — the SAME view pills + Filter
               popover the Tournaments tab carries, bound to the shared state. */}
           <div className="ff-serieslist__controls">
-            <div className="ff-ticket-views">
-              {VIEWS.map((option) => (
-                <button
-                  key={option.key}
-                  className="ff-ticket-view"
-                  type="button"
-                  aria-current={view === option.key ? "page" : undefined}
-                  onClick={() => refine({ view: option.key })}
-                >
-                  {option.label}
-                  {" "}({viewCounts[option.key]})
-                </button>
-              ))}
-            </div>
+            <ViewPills
+              view={view}
+              counts={viewCounts}
+              onView={(next) => refine({ view: next })}
+            />
             <span className="ff-list-head__divider" aria-hidden="true" />
             <DiscoveryFilters
               value={filters}
               onChange={(next) => refine({ filters: next })}
-              countries={countries}
-              games={availableGames}
-              selectedGames={selectedGames}
-              onToggleGame={toggleGame}
-              onClearGames={() => refine({ games: [] })}
+              games={selectedGames}
+              onGamesChange={(games) => refine({ games })}
+              facets={facets}
+              noun={["series", "series"]}
             />
           </div>
 

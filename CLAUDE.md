@@ -1679,7 +1679,19 @@ for `.dev.vars`, `.env`, and `service_account.json`). Keeping that true:
 ## Tournament discovery overlays
 
 Discovery rules and filters are in `lib/discovery-shared.ts`; server enrichment
-is in `lib/discovery.ts`. The `discovery_*` tables live in website-sql, never in
+is in `lib/discovery.ts`.
+
+**Filter counts share the filter's own predicate.** Every Filter option shows
+how many results picking it would give, with every other facet as set, and only
+options the current view has data for are offered. `discoveryFacetCounts`
+computes all of them in one pass (a row failing one facet counts toward that
+facet alone; failing two, nowhere), over `facetPasses`/`facetValues` — the same
+per-facet checks `matchesDiscovery` runs. A new facet is an entry in
+`DISCOVERY_FACETS` plus a case in both of those functions, never a separate
+counting rule, or the numbers drift from the list. Games of one franchise fold
+into one entry from three titles (`GAME_FAMILIES`, `groupGames`). Popover layout
+and the reasoning are in
+[docs/dashboard-guide.md](docs/dashboard-guide.md#tournament-discovery). The `discovery_*` tables live in website-sql, never in
 the collector-owned projection. `lib/discovery-review.ts` performs atomic D1
 approval/undo with unique transient reservation statuses and before-images.
 `/api/tournaments/discovery/` checks origin/session and uses the existing staff
@@ -1713,8 +1725,10 @@ line + progress bar at the foot) in a **single horizontal scroller**
 (`.ff-scardrow`, arrow buttons) that folds behind its heading (`series:open`).
 Its filters are **the Tournaments tab's own universal set** — `SeriesList` reads
 and writes the same `tournaments:list` state and renders the same view pills +
-`DiscoveryFilters` popover. Filters select series through matching members;
-status and progress use the complete membership so hiding a live game cannot
+`DiscoveryFilters` popover, whose counts there are of series (`groupKey`), not
+tournaments. Series are grouped and classified once per list, independent of the
+filters; filters select series through matching members; status and progress use
+the complete membership so hiding a live game cannot
 conclude a season. LeagueOS is included. All/Active/Concluded display counts,
 and past external end dates conclude stale snapshot entries. A filter changed
 here also applies on the Tournaments tab. That tab also carries a

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { TournamentBannerImage as BannerImage } from "./TournamentBannerImage";
-import { DiscoveryFilters } from "./DiscoveryFilters";
+import { Count, DiscoveryFilters, useDiscoveryFacets } from "./DiscoveryFilters";
 import {
   EMPTY_FILTERS,
   asDiscoveryFilters,
@@ -128,7 +128,9 @@ export function reviveListState(stored: unknown): ListState | undefined {
       : DEFAULT_LIST_STATE.view,
     filters: asDiscoveryFilters(v.filters),
     games: Array.isArray(v.games)
-      ? v.games.filter((g): g is string => typeof g === "string").slice(0, 50)
+      ? // Room for whole franchises: picking a game family selects every
+        // title in it (Call of Duty alone is 25).
+        v.games.filter((g): g is string => typeof g === "string").slice(0, 200)
       : [],
     pageSize,
     page:
@@ -176,6 +178,45 @@ function isConcluded(status: string): boolean {
   return status === "completed" || status === "cancelled";
 }
 
+/** Which tournaments a view pill covers — the scope the filter counts use. */
+function inTournamentView(view: ViewKey): (t: TournamentListEntry) => boolean {
+  if (view === "concluded") return (t) => isConcluded(t.status);
+  if (view === "active") return (t) => !isConcluded(t.status);
+  return () => true;
+}
+
+/**
+ * The All / Active / Concluded pills, each with its count under the current
+ * filters. Shared by the Tournaments list and the Series & Leagues row, which
+ * carry the same universal view state.
+ */
+export function ViewPills({
+  view,
+  counts,
+  onView,
+}: {
+  view: ViewKey;
+  counts: Record<ViewKey, number>;
+  onView: (view: ViewKey) => void;
+}) {
+  return (
+    <div className="ff-ticket-views">
+      {VIEWS.map((option) => (
+        <button
+          key={option.key}
+          className="ff-ticket-view"
+          type="button"
+          aria-current={view === option.key ? "page" : undefined}
+          onClick={() => onView(option.key)}
+        >
+          {option.label}
+          <Count n={counts[option.key]} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Midnight this morning, local time — the boundary between "upcoming" tiles and
     the "Past tournaments" archive. */
 function startOfTodayMs(): number {
@@ -213,6 +254,9 @@ function byTimeline(today: number) {
   };
 }
 
+/** A stable default, so the facet counts' memo isn't invalidated every render. */
+const NO_FOLLOWS: string[] = [];
+
 /**
  * The member's tournament list. **Active** (default) shows a featured hero — the
  * admin-set featured tournament, else the soonest upcoming — then tiles for
@@ -228,7 +272,7 @@ function byTimeline(today: number) {
 export function TournamentList({
   tournaments,
   initialLayout,
-  follows = [],
+  follows = NO_FOLLOWS,
   signedIn = true,
   preset = null,
   syncUrl = false,
@@ -318,25 +362,32 @@ export function TournamentList({
     document.cookie = `${TOURNAMENT_LAYOUT_COOKIE}=${next}; path=/; max-age=${TOURNAMENT_LAYOUT_COOKIE_MAX_AGE}; samesite=lax`;
   }
 
-  const availableGames = useMemo(() => {
-    const games = new Set<string>();
-    for (const t of tournaments) {
-      if (t.game) games.add(t.game);
-    }
-    return Array.from(games).sort((a, b) => a.localeCompare(b));
-  }, [tournaments]);
-
-  function toggleGame(game: string) {
-    refine({
-      games: state.games.includes(game)
-        ? state.games.filter((g) => g !== game)
-        : [...state.games, game],
-    });
-  }
-
   const visibleTournaments = useMemo(() => {
-    return tournaments.filter(t => (selectedGames.size === 0 || (t.game != null && selectedGames.has(t.game))) && matchesDiscovery(t, filters, follows, Date.now()));
+    const now = Date.now();
+    return tournaments.filter((t) =>
+      matchesDiscovery(t, filters, follows, now, selectedGames),
+    );
   }, [tournaments, selectedGames, filters, follows]);
+
+  // The popover's counts are scoped to the view being shown, so "Overwatch 12"
+  // means 12 cards in THIS view — and an option only appears when this view has
+  // tournaments for it.
+  const inView = useMemo(() => inTournamentView(view), [view]);
+  const facets = useDiscoveryFacets({
+    items: tournaments,
+    filters,
+    games: selectedGames,
+    follows,
+    inView,
+  });
+  const viewCounts = useMemo(() => {
+    const concluded = visibleTournaments.filter((t) => isConcluded(t.status)).length;
+    return {
+      all: visibleTournaments.length,
+      active: visibleTournaments.length - concluded,
+      concluded,
+    };
+  }, [visibleTournaments]);
 
   const { featured, upcoming, past, concluded, all } = useMemo(() => {
     const today = startOfTodayMs();
@@ -410,19 +461,11 @@ export function TournamentList({
     <>
       <div className="ff-list-head">
         <div className="ff-list-head__controls">
-          <div className="ff-ticket-views">
-            {VIEWS.map((option) => (
-              <button
-                key={option.key}
-                className="ff-ticket-view"
-                type="button"
-                aria-current={view === option.key ? "page" : undefined}
-                onClick={() => refine({ view: option.key })}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <ViewPills
+            view={view}
+            counts={viewCounts}
+            onView={(next) => refine({ view: next })}
+          />
           <span className="ff-list-head__divider" aria-hidden="true" />
           <DiscoveryFilters
             value={filters}
@@ -433,11 +476,9 @@ export function TournamentList({
                   : { ...next, following: state.filters.following },
               })
             }
-            countries={[...new Set(tournaments.map((t) => t.country).filter((c): c is string => Boolean(c)))].sort()}
-            games={availableGames}
-            selectedGames={selectedGames}
-            onToggleGame={toggleGame}
-            onClearGames={() => refine({ games: [] })}
+            games={selectedGames}
+            onGamesChange={(games) => refine({ games })}
+            facets={facets}
             signedIn={signedIn}
           />
         </div>

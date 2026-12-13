@@ -2822,18 +2822,39 @@ a.ff-dash__link--brand:hover {
     background var(--ff-transition),
     color var(--ff-transition);
 }
-.ff-ticket-view:hover {
+.ff-ticket-view:hover:not([disabled]) {
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
 }
-.ff-ticket-view[aria-current="page"] {
+/* aria-current for a view (the queue/list pills), aria-pressed for a filter
+   value (the Filter popover) — the same yellow "this is selected" state. */
+.ff-ticket-view[aria-current="page"],
+.ff-ticket-view[aria-pressed="true"] {
   background: var(--ff-accent);
   color: var(--ff-navy-900);
   border-color: transparent;
 }
+.ff-ticket-view[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* The dim count beside a pill's label or a checklist option. On a selected
+   (yellow) pill it takes the pill's navy text, softened. */
+.ff-fcount {
+  margin-left: 0.45em;
+  color: var(--ff-text-dim);
+  font-size: var(--ff-dash-text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ff-ticket-view[aria-current="page"] .ff-fcount,
+.ff-ticket-view[aria-pressed="true"] .ff-fcount {
+  color: inherit;
+  opacity: 0.7;
+}
 
-/* Game filter — a checkbox popover anchored to its own toggle button, styled
-   like the view tabs it sits beside. */
+/* The Filter button and the popover anchored to it (DiscoveryFilters). The
+   toggle is a head-bar pill; the popover's layout is `.ff-filtermenu`. */
 .ff-filter {
   position: relative;
 }
@@ -2855,58 +2876,18 @@ a.ff-dash__link--brand:hover {
   font-size: 10px;
   font-weight: 800;
 }
+/* The dialog shell (.ff-dialog's surface, border, radius and float shadow),
+   anchored under the toggle instead of centred in the top layer. */
 .ff-filter__panel {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
   z-index: 20;
-  min-width: 200px;
-  max-height: 280px;
-  overflow-y: auto;
-  padding: 10px;
-  border-radius: var(--ff-radius-md);
   border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius-lg);
   background: var(--ff-navy-900);
-  box-shadow: var(--ff-shadow-card);
-}
-.ff-filter__section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 8px;
-  font-size: var(--ff-dash-text-xs);
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--ff-text-dim);
-}
-.ff-filter__clear {
-  background: transparent;
-  border: 0;
-  padding: 0;
-  color: var(--ff-accent);
-  font-size: var(--ff-dash-text-xs);
-  font-weight: 700;
-  text-transform: none;
-  letter-spacing: normal;
-  cursor: pointer;
-}
-.ff-filter__options {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.ff-filter__option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--ff-dash-text-sm);
-  color: #dfe9f4;
-  cursor: pointer;
-}
-.ff-filter__option input {
-  accent-color: var(--ff-accent);
+  color: #fff;
+  box-shadow: var(--ff-shadow-float);
 }
 
 /* Queue table */
@@ -7614,10 +7595,6 @@ a.ff-dash__link--brand:hover {
   text-transform: uppercase;
   color: var(--ff-text-dim);
 }
-.ff-scoutfilters .ff-ticket-view[disabled] {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
 .ff-scoutmode {
   display: inline-flex;
   flex: none;
@@ -8392,44 +8369,219 @@ a.ff-dash__link--brand:hover {
 .ff-segment--wrap .ff-segment__btn { padding: 0.32em 0.8em; border: 1px solid var(--ff-border); border-radius: var(--ff-radius-pill); }
 .ff-segment--wrap .ff-segment__btn[aria-pressed="true"] { border-color: transparent; }
 
-/* Filter popover — the `.ff-filter__panel` base widened into a column of pill
-   groups with a sticky-feeling footer. */
+/* Filter popover. Built like the Customize Home dialog: a title, a body that
+   scrolls, and a footer that doesn't (the total, outline Clear, blue Done), so
+   the commit button never scrolls out of reach. Sections are titled like the
+   customize groups; single-choice facets are head-bar pills (`.ff-ticket-view`
+   with aria-pressed), multi-choice facets are `.ff-fopts` checklists. */
 .ff-filtermenu {
-  width: min(340px, calc(100vw - 32px)); max-height: min(70vh, 560px);
-  display: flex; flex-direction: column; gap: 14px; padding: 14px;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100vw - 32px));
+  max-height: min(72vh, 640px);
+  overflow: hidden;
 }
-.ff-filtermenu__foot { display: flex; justify-content: space-between; gap: 10px; padding-top: 12px; border-top: 1px solid var(--ff-border); }
+.ff-filtermenu__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 18px 10px;
+}
+.ff-filtermenu__title {
+  margin: 0;
+  font-size: var(--ff-dash-text-lg);
+}
+.ff-filtermenu__active {
+  color: var(--ff-text-dim);
+  font-size: var(--ff-dash-text-sm);
+  font-weight: 600;
+}
+.ff-filtermenu__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 18px 16px;
+}
+.ff-filtermenu__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--ff-border);
+}
+.ff-filtermenu__total {
+  color: var(--ff-text-dim);
+  font-size: var(--ff-dash-text-sm);
+  font-weight: 600;
+}
+.ff-filtermenu__actions {
+  display: flex;
+  gap: 8px;
+}
+.ff-filtermenu__pills {
+  margin-bottom: 0;
+}
 
-/* Multi-select dropdown for the Games and Region facets inside the filter
-   popover. An in-flow accordion (not an absolute overlay) so the popover's own
-   scroll can't clip it: the trigger mirrors the `.ff-discovery-field select`
-   box, the menu is a bordered, scrollable checklist that grows the popover. */
-.ff-msel { position: relative; }
-.ff-msel__toggle {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  width: 100%; padding: 8px 10px; color: inherit; text-align: left; cursor: pointer;
-  background: var(--ff-navy-900); border: 1px solid var(--ff-border);
-  border-radius: var(--ff-radius-md); font: inherit; font-size: var(--ff-dash-text-sm);
+.ff-filtersec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
-.ff-msel__toggle:hover { border-color: var(--ff-accent); }
-.ff-msel__summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ff-msel__summary[data-empty="true"] { color: var(--ff-text-dim); }
-.ff-msel__menu {
-  display: flex; flex-direction: column; gap: 2px;
-  margin-top: 6px; max-height: 200px; overflow-y: auto; padding: 6px;
-  background: var(--ff-navy-900); border: 1px solid var(--ff-border);
+.ff-filtersec__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ff-filtersec__title {
+  margin: 0;
+  font-size: var(--ff-dash-text-sm);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ff-text-dim);
+}
+.ff-filtersec__clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ff-accent);
+  font: inherit;
+  font-size: var(--ff-dash-text-xs);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* The Games / Region checklist: one bordered box (the row shell) with hairline
+   rows, rather than a box per option — a franchise alone can hold 25 titles.
+   Every row ends in the same 14px slot (the family chevron, or empty), so the
+   counts line up down the right edge. */
+.ff-fopts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ff-border);
   border-radius: var(--ff-radius-md);
+  background: var(--ff-surface-2);
 }
-.ff-msel__opt {
-  display: flex; align-items: center; gap: 8px; padding: 5px 6px;
-  border-radius: 8px; cursor: pointer; font-size: var(--ff-dash-text-sm);
+.ff-fopt + .ff-fopt {
+  border-top: 1px solid var(--ff-border);
 }
-.ff-msel__opt:hover { background: var(--ff-surface-2); }
-.ff-msel__opt input { flex: none; margin: 0; }
-.ff-msel__clear {
-  align-self: flex-start; margin-bottom: 2px; padding: 2px 4px;
-  background: none; border: 0; cursor: pointer; color: var(--ff-accent);
-  font: inherit; font-size: var(--ff-dash-text-xs); font-weight: 700;
+.ff-fopt__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  font-size: var(--ff-dash-text-sm);
+}
+label.ff-fopt__row {
+  cursor: pointer;
+}
+.ff-fopt__row:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.ff-fopt__row input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--ff-blue);
+}
+.ff-fopt__row input:disabled {
+  cursor: default;
+}
+label.ff-fopt__row:has(input:disabled) {
+  cursor: default;
+}
+.ff-fopt__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ff-fopt__sub {
+  margin-left: 0.5em;
+  color: var(--ff-text-dim);
+  font-size: var(--ff-dash-text-xs);
+  font-weight: 600;
+}
+.ff-fopt .ff-fcount {
+  margin-left: 0;
+}
+.ff-fopt__slot {
+  display: inline-flex;
+  flex: none;
+  width: 14px;
+  color: var(--ff-text-dim);
+}
+/* An option that would empty the list: dimmed, its checkbox disabled. */
+.ff-fopt[data-empty] > .ff-fopt__row {
+  color: var(--ff-text-dim);
+}
+.ff-fopt__expand {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ff-fopt__expand:focus-visible {
+  outline: 2px solid var(--ff-accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+/* A family's titles, inset under its checkbox. */
+.ff-fopts--nested {
+  border: 0;
+  border-top: 1px solid var(--ff-border);
+  border-radius: 0;
+  background: rgba(0, 10, 25, 0.18);
+}
+.ff-fopts--nested .ff-fopt__row {
+  padding-left: 35px;
+}
+.ff-fopts__more {
+  align-self: flex-start;
+  font-size: var(--ff-dash-text-sm);
+}
+
+/* Narrow screens: anchor the popover to the controls row instead of the Filter
+   button, which sits right of the view pills — anchored there, the panel would
+   run off the right edge. The row takes the full width (the search box wraps
+   below it anyway), and the panel spans it edge to edge. */
+@media (max-width: 781.98px) {
+  .ff-list-head__controls,
+  .ff-serieslist__controls {
+    position: relative;
+  }
+  .ff-list-head__controls {
+    flex: 1 1 100%;
+  }
+  /* With counts on the view pills, Filter wraps to its own line here, which
+     would leave the divider dangling at the end of the first. */
+  .ff-list-head__controls > .ff-list-head__divider,
+  .ff-serieslist__controls > .ff-list-head__divider {
+    display: none;
+  }
+  .ff-filter {
+    position: static;
+  }
+  .ff-filtermenu {
+    right: 0;
+    width: auto;
+  }
 }
 
 /* The bottom-right corner cluster on each card: the source + game marks and the

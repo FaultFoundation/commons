@@ -127,7 +127,7 @@ test('All, Active and Concluded partition series across providers and preserve f
  const concluded=renderSeries(rows,'concluded');
  assert.equal(count(concluded),3);
  assert.doesNotMatch(concluded,/Mixed 2026|Upcoming 2027/);
- assert.match(concluded,/All.*?\(5\)/);assert.match(concluded,/Active.*?\(2\)/);assert.match(concluded,/Concluded.*?\(3\)/);
+ assert.match(concluded,/All<span class="ff-fcount">5</);assert.match(concluded,/Active<span class="ff-fcount">2</);assert.match(concluded,/Concluded<span class="ff-fcount">3</);
  const filtered=renderSeries(rows,'concluded',['Overwatch']);
  assert.doesNotMatch(filtered,/Mixed 2026/);
  assert.match(renderSeries(rows,'active',['Overwatch']),/1 of 2 concluded/);

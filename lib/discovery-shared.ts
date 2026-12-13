@@ -291,62 +291,377 @@ export function asDiscoveryFilters(raw: unknown): DiscoveryFilters {
     following: v.following === true,
   };
 }
-export function matchesDiscovery(
-  t: DiscoverySource & {
-    discovery?: DiscoveryMetadata;
-    registrationClosesAt?: number | null;
-  },
+/**
+ * Every facet the Filter popover offers, each a separate AND-ed constraint.
+ * Search text is deliberately not one: it lives in the head bar, and it narrows
+ * every count rather than having counts of its own. Games ride here too, even
+ * though they persist outside the filter blob (`ListState.games`), because they
+ * are counted exactly like Region.
+ */
+export const DISCOVERY_FACETS = [
+  "games",
+  "competition",
+  "audience",
+  "venue",
+  "source",
+  "days",
+  "countries",
+  "registration",
+  "following",
+] as const;
+export type DiscoveryFacet = (typeof DISCOVERY_FACETS)[number];
+
+/** "Starts within" windows, in days. */
+export const STARTS_WITHIN_DAYS = ["7", "30", "90"] as const;
+
+type FacetEntry = DiscoverySource & {
+  discovery?: DiscoveryMetadata;
+  registrationClosesAt?: number | null;
+};
+
+const NO_GAMES: ReadonlySet<string> = new Set();
+
+function matchesQuery(t: DiscoverySource, query: string): boolean {
+  return (
+    !query ||
+    `${t.name} ${t.organizer ?? ""} ${t.game ?? ""}`
+      .toLowerCase()
+      .includes(query.toLowerCase())
+  );
+}
+
+function startsWithin(t: FacetEntry, days: number, now: number): boolean {
+  return Boolean(
+    t.startsAt &&
+      t.startsAt <= now + days * 86400000 &&
+      (t.endsAt ?? t.startsAt) >= now,
+  );
+}
+
+function closingSoon(t: FacetEntry, now: number): boolean {
+  return Boolean(
+    t.registrationClosesAt &&
+      t.registrationClosesAt > now &&
+      t.registrationClosesAt <= now + 72 * 3600000,
+  );
+}
+
+function isFollowed(d: DiscoveryMetadata, follows: string[]): boolean {
+  return [d.organizationId, d.seriesId, d.providerParentId].some(
+    (id) => id && follows.includes(id),
+  );
+}
+
+/** Whether one facet's current setting lets this tournament through. */
+function facetPasses(
+  facet: DiscoveryFacet,
+  t: FacetEntry,
+  d: DiscoveryMetadata,
   f: DiscoveryFilters,
+  games: ReadonlySet<string>,
   follows: string[],
   now: number,
 ): boolean {
-  const d = t.discovery ?? inferFacts(t);
-  if (
-    f.query &&
-    !`${t.name} ${t.organizer ?? ""} ${t.game ?? ""}`
-      .toLowerCase()
-      .includes(f.query.toLowerCase())
-  )
-    return false;
-  if (f.audience && d.audience !== f.audience) return false;
-  if (f.venue && d.venue !== f.venue) return false;
-  // The Type switch sends "league" | "tournament"; "tournament" means "anything
-  // that isn't a league" so inferred (unknown-competition) events still show.
-  // "series" (kept for completeness) means "belongs to a series".
-  if (f.competition === "series") {
-    if (!d.seriesId) return false;
-  } else if (f.competition === "league") {
-    if (d.competition !== "league") return false;
-  } else if (f.competition === "tournament") {
-    if (d.competition === "league") return false;
+  switch (facet) {
+    case "games":
+      return games.size === 0 || (t.game != null && games.has(t.game));
+    case "competition":
+      // The Type switch sends "league" | "tournament"; "tournament" means
+      // "anything that isn't a league" so inferred (unknown-competition) events
+      // still show. "series" (kept for completeness) means "belongs to a series".
+      if (f.competition === "series") return Boolean(d.seriesId);
+      if (f.competition === "league") return d.competition === "league";
+      if (f.competition === "tournament") return d.competition !== "league";
+      return true;
+    case "audience":
+      return !f.audience || d.audience === f.audience;
+    case "venue":
+      return !f.venue || d.venue === f.venue;
+    case "source":
+      return !f.source || (t.source ?? "challonge") === f.source;
+    case "days":
+      return !f.days || startsWithin(t, Number(f.days), now);
+    case "countries":
+      return (
+        !f.countries.length ||
+        (t.country != null && f.countries.includes(t.country))
+      );
+    case "registration":
+      return !f.registration || closingSoon(t, now);
+    case "following":
+      return !f.following || isFollowed(d, follows);
   }
-  if (f.source && (t.source ?? "challonge") !== f.source) return false;
-  if (f.countries.length && (t.country == null || !f.countries.includes(t.country)))
-    return false;
-  if (
-    f.registration &&
-    !(
-      t.registrationClosesAt &&
-      t.registrationClosesAt > now &&
-      t.registrationClosesAt <= now + 72 * 3600000
-    )
-  )
-    return false;
-  if (
-    f.days &&
-    !(
-      t.startsAt &&
-      t.startsAt <= now + Number(f.days) * 86400000 &&
-      (t.endsAt ?? t.startsAt) >= now
-    )
-  )
-    return false;
-  if (
-    f.following &&
-    ![d.organizationId, d.seriesId, d.providerParentId].some((id) => id && follows.includes(id))
-  )
-    return false;
-  return true;
+}
+
+/**
+ * What a tournament is counted as under one facet — the option value(s) whose
+ * number it adds to. Mirrors `facetPasses`: picking a value returned here is
+ * exactly what lets the tournament through, so a count can never promise rows
+ * the filter then hides. "Starts within" is the one many-valued facet (a
+ * tournament three days out is inside all three windows).
+ */
+function facetValues(
+  facet: DiscoveryFacet,
+  t: FacetEntry,
+  d: DiscoveryMetadata,
+  follows: string[],
+  now: number,
+  familyOf?: ReadonlyMap<string, string>,
+): string[] {
+  switch (facet) {
+    case "games": {
+      if (!t.game) return [];
+      const family = familyOf?.get(t.game);
+      return family ? [t.game, gameFamilyKey(family)] : [t.game];
+    }
+    case "competition":
+      return [d.competition === "league" ? "league" : "tournament"];
+    case "audience":
+      return [d.audience];
+    case "venue":
+      return [d.venue];
+    case "source":
+      return [t.source ?? "challonge"];
+    case "days":
+      return STARTS_WITHIN_DAYS.filter((n) => startsWithin(t, Number(n), now));
+    case "countries":
+      return t.country ? [t.country] : [];
+    case "registration":
+      return closingSoon(t, now) ? ["closing"] : [];
+    case "following":
+      return isFollowed(d, follows) ? ["true"] : [];
+  }
+}
+
+/**
+ * Whether a tournament passes the search and every facet. `games` is the
+ * selected game set (empty = any game); callers that keep games elsewhere can
+ * leave it off.
+ */
+export function matchesDiscovery(
+  t: FacetEntry,
+  f: DiscoveryFilters,
+  follows: string[],
+  now: number,
+  games: ReadonlySet<string> = NO_GAMES,
+): boolean {
+  if (!matchesQuery(t, f.query)) return false;
+  const d = t.discovery ?? inferFacts(t);
+  return DISCOVERY_FACETS.every((facet) =>
+    facetPasses(facet, t, d, f, games, follows, now),
+  );
+}
+
+/**
+ * Per-facet option counts. `counts[facet][value]` is how many results picking
+ * that value would show given every OTHER facet as currently set, and
+ * `counts[facet][""]` is the facet's "Any" — so Overwatch narrows the Region and
+ * Platform numbers, while the other games keep the counts they would add.
+ * `total` is the result set itself.
+ */
+export type DiscoveryFacetCounts = Record<DiscoveryFacet, Record<string, number>> & {
+  total: number;
+};
+
+/**
+ * Counts for every facet option in ONE pass over the list. A tournament failing
+ * two or more facets can't appear by changing one, so it is skipped; one failing
+ * only facet F counts toward F's options alone (changing F could bring it in);
+ * one failing nothing counts everywhere. That is the standard disjunctive-facet
+ * rule at O(rows × facets), rather than re-filtering the list once per option —
+ * the list runs to thousands of rows and this re-runs on every click.
+ *
+ * - `inView` scopes the pass (the All / Active / Concluded pills).
+ * - `groupKey` counts distinct groups instead of rows — the Series tab counts
+ *   series, each a set of tournaments.
+ * - `familyOf` maps a game to the family it is listed under, so a family's
+ *   number is counted directly (a series running two Call of Duty titles is one
+ *   Call of Duty series, not two).
+ */
+export function discoveryFacetCounts<T extends FacetEntry>(
+  items: readonly T[],
+  f: DiscoveryFilters,
+  games: ReadonlySet<string>,
+  follows: string[],
+  now: number,
+  options: {
+    inView?: (t: T) => boolean;
+    groupKey?: (t: T) => string;
+    familyOf?: ReadonlyMap<string, string>;
+  } = {},
+): DiscoveryFacetCounts {
+  const { inView, groupKey, familyOf } = options;
+  const counts = Object.fromEntries(
+    DISCOVERY_FACETS.map((facet) => [facet, {}]),
+  ) as Record<DiscoveryFacet, Record<string, number>>;
+  // Distinct-group mode: a value's number grows only when a new group joins it.
+  const seen = groupKey ? new Map<string, Set<string>>() : null;
+  const bump = (bucket: Record<string, number>, id: string, value: string, t: T) => {
+    if (seen && groupKey) {
+      let groups = seen.get(id);
+      if (!groups) seen.set(id, (groups = new Set()));
+      const before = groups.size;
+      groups.add(groupKey(t));
+      if (groups.size === before) return;
+    }
+    bucket[value] = (bucket[value] ?? 0) + 1;
+  };
+  const tally = (facet: DiscoveryFacet, t: T, d: DiscoveryMetadata) => {
+    bump(counts[facet], `${facet}\u0000`, "", t);
+    for (const value of facetValues(facet, t, d, follows, now, familyOf)) {
+      bump(counts[facet], `${facet}\u0000${value}`, value, t);
+    }
+  };
+  const total: Record<string, number> = {};
+
+  for (const t of items) {
+    if (inView && !inView(t)) continue;
+    if (!matchesQuery(t, f.query)) continue;
+    const d = t.discovery ?? inferFacts(t);
+    let failed: DiscoveryFacet | null = null;
+    let failures = 0;
+    for (const facet of DISCOVERY_FACETS) {
+      if (facetPasses(facet, t, d, f, games, follows, now)) continue;
+      failed = facet;
+      if (++failures > 1) break;
+    }
+    if (failures > 1) continue;
+    if (failed) {
+      tally(failed, t, d);
+      continue;
+    }
+    bump(total, "\u0000total", "", t);
+    for (const facet of DISCOVERY_FACETS) tally(facet, t, d);
+  }
+  return { ...counts, total: total[""] ?? 0 };
+}
+
+/**
+ * Game families: titles of one franchise that the Games filter lists under one
+ * expandable entry once three or more of them have tournaments (start.gg lists
+ * every Call of Duty as its own game; there are 25). A game belongs to a family
+ * when its name is the family name, starts with it plus a space or a colon, or
+ * is one of its aliases.
+ *
+ * Curated entries cover franchises whose titles don't share a "Series: Subtitle"
+ * shape (`Call of Duty 4: Modern Warfare`, `Super Smash Bros. Melee`,
+ * `Counter-Strike 2`). Smash's aliases are its competitive mods — Project+ and
+ * Project M (Brawl), HewDraw Remix (Ultimate), Smash Remix (64) — which start.gg
+ * lists as separate games but the scene plays as Smash. Anything else named
+ * "Series: Subtitle" falls back to grouping on the part before the colon, so a
+ * new franchise groups without an entry here.
+ */
+export const GAME_FAMILIES: { name: string; aliases?: string[] }[] = [
+  { name: "Call of Duty" },
+  { name: "Counter-Strike" },
+  {
+    name: "Super Smash Bros.",
+    aliases: ["Project+", "Project M", "HewDraw Remix", "Smash Remix"],
+  },
+  { name: "Street Fighter" },
+  { name: "Tekken" },
+  { name: "Mortal Kombat" },
+  { name: "Guilty Gear" },
+  { name: "Halo" },
+];
+
+/** Families with fewer titles than this stay flat in the Games list. */
+export const MIN_GAME_FAMILY_SIZE = 3;
+
+/** The family a game is listed under, or null. */
+export function gameFamily(game: string): string | null {
+  const name = game.trim();
+  const lower = name.toLowerCase();
+  for (const family of GAME_FAMILIES) {
+    const head = family.name.toLowerCase();
+    if (
+      lower === head ||
+      lower.startsWith(`${head} `) ||
+      lower.startsWith(`${head}:`) ||
+      family.aliases?.some((a) => a.toLowerCase() === lower)
+    ) {
+      return family.name;
+    }
+  }
+  const colon = name.indexOf(":");
+  return colon > 0 ? name.slice(0, colon).trim() || null : null;
+}
+
+/** A title as listed inside its family's dropdown: "Call of Duty: Warzone" is
+    just "Warzone" under Call of Duty. Only the "Family: Subtitle" form is
+    shortened — "Call of Duty 4: Modern Warfare" and "Super Smash Bros. Melee"
+    don't read as names once cut. */
+export function gameTitleInFamily(family: string, game: string): string {
+  if (!game.toLowerCase().startsWith(`${family.toLowerCase()}:`)) return game;
+  return game.slice(family.length + 1).trim() || game;
+}
+
+/**
+ * How many games-facet choices a selection makes, for the Filter badge: a
+ * family counts once however many of its titles are picked (choosing Call of
+ * Duty is one choice, not 25), any other game once each.
+ */
+export function gameChoiceCount(
+  selected: ReadonlySet<string>,
+  groups: readonly { family: string | null; games: string[] }[],
+): number {
+  let n = selected.size;
+  for (const g of groups) {
+    if (!g.family) continue;
+    const picked = g.games.filter((name) => selected.has(name)).length;
+    if (picked > 1) n -= picked - 1;
+  }
+  return n;
+}
+
+/** The counts key a family's own number is kept under, in the `games` facet.
+    The NUL keeps it from colliding with a real game name. */
+export function gameFamilyKey(family: string): string {
+  return `\u0000family:${family}`;
+}
+
+export function isGameFamilyKey(key: string): boolean {
+  return key.startsWith("\u0000family:");
+}
+
+/**
+ * Splits a game list into the Games filter's entries: a family of at least
+ * `MIN_GAME_FAMILY_SIZE` titles becomes one entry holding them all, every other
+ * game is its own entry. A title named exactly like a colon-derived family
+ * (`StarCraft II` beside `StarCraft II: Legacy of the Void`) joins it. Entry and
+ * member order follow the input's.
+ */
+export function groupGames(
+  games: readonly string[],
+): { family: string | null; games: string[] }[] {
+  const members = new Map<string, string[]>();
+  const familyOf = new Map<string, string>();
+  for (const game of games) {
+    const family = gameFamily(game);
+    if (!family) continue;
+    familyOf.set(game, family);
+    members.set(family, [...(members.get(family) ?? []), game]);
+  }
+  for (const game of games) {
+    if (!familyOf.has(game) && members.has(game)) {
+      familyOf.set(game, game);
+      members.set(game, [...members.get(game)!, game]);
+    }
+  }
+  const out: { family: string | null; games: string[] }[] = [];
+  const placed = new Set<string>();
+  for (const game of games) {
+    const family = familyOf.get(game);
+    const list = family ? members.get(family)! : null;
+    if (family && list && list.length >= MIN_GAME_FAMILY_SIZE) {
+      if (placed.has(family)) continue;
+      placed.add(family);
+      out.push({ family, games: games.filter((g) => list.includes(g)) });
+    } else {
+      out.push({ family: null, games: [game] });
+    }
+  }
+  return out;
 }
 export function discoveryScore(
   t: {

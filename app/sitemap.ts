@@ -12,13 +12,22 @@ import {
 // without them, fall back to the two fixed pages, and serve that forever.
 export const dynamic = "force-dynamic";
 
-/** Sitemaps cap at 50,000 URLs; this keeps the response small and cheap. */
-const MAX_TOURNAMENTS = 2000;
+/**
+ * The sitemap protocol's per-file limit; a longer file is rejected whole. This
+ * is a guard, not a budget: every listed tournament goes in, because the list
+ * page pages client-side, so the sitemap is how crawlers discover all but its
+ * first page. (It used to cap at 2,000, which hid ~70% of the catalog.) When
+ * the warning below starts firing, split into several files with Next's
+ * `generateSitemaps` rather than raising this.
+ */
+const MAX_URLS = 50_000;
 
 /**
  * The indexable pages: the landing page, the public tournament list, its
  * single-filter views (`?game=…`, `?region=…`), and every listed tournament at
- * its canonical URL.
+ * its canonical URL. Built on each request from the cached list, so a
+ * tournament the scraper adds shows up within the list cache's TTL — nothing
+ * here is maintained by hand.
  *
  * - Tournament URLs come from `canonicalTournamentPath` — the same builder as
  *   the pages' canonical tags, so the two never disagree.
@@ -33,7 +42,8 @@ const MAX_TOURNAMENTS = 2000;
  * The list comes from `loadTournamentEntries()`, the one cached unified list
  * (drafts and test events already dropped), minus Discord-sourced tournaments,
  * which are experimental and series-only. Internal entries come first, then
- * external ones newest-first, so the cap trims the oldest external events.
+ * external ones newest-first, so if the guard ever trims, it trims the oldest
+ * external events.
  * Login/sign-up and member pages are noindex; series pages stay out (noindex).
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -55,8 +65,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       .filter((preset) => listPageSeo({ ...preset, unmatched: false }, listed).index)
       .map((preset) => ({ url: `${SITE_ORIGIN}${tournamentListPath(preset)}` }));
 
+    const room = MAX_URLS - fixed.length - filters.length;
+    if (listed.length > room) {
+      console.warn(
+        `sitemap: ${listed.length} tournaments exceed the ${MAX_URLS}-URL limit; ` +
+          `the oldest ${listed.length - room} are left out — split with generateSitemaps`,
+      );
+    }
     const now = Date.now();
-    const tournaments: MetadataRoute.Sitemap = listed.slice(0, MAX_TOURNAMENTS).map((t) => {
+    const tournaments: MetadataRoute.Sitemap = listed.slice(0, room).map((t) => {
       const finished =
         (t.status === "completed" || t.status === "cancelled") && (t.endsAt ?? t.startsAt);
       return {

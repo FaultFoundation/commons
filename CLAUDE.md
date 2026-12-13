@@ -560,7 +560,9 @@ entry mirrors the set by hand: widen the two together.
     ([lib/tournaments-shared.ts](lib/tournaments-shared.ts)): an internal
     tournament is canonical at `/t/<id>/`, an external one at its readable
     portal page. [app/sitemap.ts](app/sitemap.ts) uses the same builder over
-    `loadTournamentEntries()` minus Discord-sourced entries (capped at 2000), and
+    `loadTournamentEntries()` minus Discord-sourced entries — every one, since
+    client-side paging means the sitemap is how crawlers find all but the list's
+    first page (only the protocol's 50,000-URL limit trims, with a warning) — and
     lists exactly the filter views `listPageSeo` calls indexable, so the sitemap,
     the canonical tags and the robots tags cannot disagree. `lastModified` is set
     only for concluded tournaments (their end date); live ones have no honest

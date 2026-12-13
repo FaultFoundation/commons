@@ -36,7 +36,7 @@ Ships to `commons.fault.foundation`. The public marketing site is a
 | `app/{login,signup}/` | Auth pages (honor `?next=` after signing in) |
 | `app/(dashboard)/` | Member portal tabs with a persistent sidebar and content loading skeletons. Session-gated, except the tournament pages (`/tournaments/…`), which render signed out |
 | `app/t/[id]/` | Public bracket for an internal tournament, and its canonical URL |
-| `app/robots.ts`, `app/sitemap.ts` | Crawl rules, and a request-time sitemap of `/`, `/tournaments/` and up to 2000 listed tournaments at their canonical URLs (internal first, then newest external; Discord-sourced excluded) |
+| `app/robots.ts`, `app/sitemap.ts` | Crawl rules, and a request-time sitemap of `/`, `/tournaments/`, the indexable game/region filter views and every listed tournament at its canonical URL (Discord-sourced excluded; trimmed only at the protocol's 50,000-URL limit) |
 | `app/(dashboard)/teams/[teamId]/`, `app/join/[token]/` | Team management and the invite landing |
 | `app/(dashboard)/forms/`, `app/f/[id]/` | Sign-up forms: the organizer's builder/responses and the public form link |
 | `app/api/auth/[...all]/` | Better Auth route handler |

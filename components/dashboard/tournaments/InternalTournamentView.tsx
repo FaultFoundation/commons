@@ -1,3 +1,4 @@
+import { SignInLink } from "@/components/auth/SignInLink";
 import { Bubble } from "@/components/dashboard/bubbles/Bubble";
 import { ShareBar } from "@/components/dashboard/tournaments/ShareBar";
 import { TournamentRegister } from "@/components/dashboard/tournaments/TournamentRegister";
@@ -133,7 +134,9 @@ export async function InternalTournamentView({
   tabStorageKey,
 }: {
   tournament: NonNullable<Awaited<ReturnType<typeof getTournament>>>;
-  userId: string;
+  /** Null for a signed-out visitor: the page is public (lib/public-paths.ts).
+      Signed out there are no registerable teams and no team "Avg SR". */
+  userId: string | null;
   /** Request host, for the absolute share URL (server components can't read it). */
   host: string;
   /** Rendered inside the series shell: drop the banner and the `.ff-tview`
@@ -146,7 +149,12 @@ export async function InternalTournamentView({
   const generated = Boolean(tournament.bracketGeneratedAt);
   const [participants, registerableTeams, snapshot] = await Promise.all([
     listParticipantsWithTeams(tournament.id),
-    listRegisterableTeams(userId, tournament),
+    // Only the standalone header shows the register control, and only a member
+    // has teams to register — so neither an embedded view nor a signed-out
+    // visitor pays for this read.
+    userId && !embedded
+      ? listRegisterableTeams(userId, tournament)
+      : Promise.resolve<Awaited<ReturnType<typeof listRegisterableTeams>>>([]),
     generated ? getOrRefreshSnapshot(tournament) : Promise.resolve(null),
   ]);
 
@@ -249,22 +257,29 @@ export async function InternalTournamentView({
           </div>
         </div>
         <div className="ff-thero__actions">
-          <TournamentRegister
-            tournamentId={tournament.id}
-            registrationOpen={registrationOpen}
-            started={generated}
-            academicVerificationRequired={
-              tournament.academicVerificationRequired
-            }
-            teams={registerableTeams.map((t) => ({
-              id: t.id,
-              name: t.name,
-              tag: t.tag,
-              entered: t.entered,
-              memberCount: t.memberCount,
-              unverifiedCount: t.unverifiedCount,
-            }))}
-          />
+          {userId ? (
+            <TournamentRegister
+              tournamentId={tournament.id}
+              registrationOpen={registrationOpen}
+              started={generated}
+              academicVerificationRequired={
+                tournament.academicVerificationRequired
+              }
+              teams={registerableTeams.map((t) => ({
+                id: t.id,
+                name: t.name,
+                tag: t.tag,
+                entered: t.entered,
+                memberCount: t.memberCount,
+                unverifiedCount: t.unverifiedCount,
+              }))}
+            />
+          ) : registrationOpen ? (
+            // Signed out: a way back here after signing in, rather than a
+            // dialog that would claim the visitor manages no team. Only while
+            // registration is open — "Register" means nothing on a finished event.
+            <SignInLink label="Sign in to register" small />
+          ) : null}
           <ShareBar url={shareUrl} title={tournament.name} message={shareMessage} />
         </div>
       </div>
@@ -309,9 +324,13 @@ export async function InternalTournamentView({
                     {entrantLabel(p.teamName, p.teamTag)}
                   </div>
                 </div>
-                <div className="ff-pcard__sr">
-                  Avg SR <span className="ff-pcard__sr-val">{p.avgSr ?? "—"}</span>
-                </div>
+                {/* Averaged from members' skill ratings — member data, so
+                    only members see it on this now-public page. */}
+                {userId ? (
+                  <div className="ff-pcard__sr">
+                    Avg SR <span className="ff-pcard__sr-val">{p.avgSr ?? "—"}</span>
+                  </div>
+                ) : null}
               </div>
             ))}
           </div>

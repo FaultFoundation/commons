@@ -507,6 +507,7 @@ export function ExternalTournamentView({
   shareMessage,
   embedded = false,
   tabStorageKey,
+  refresh = true,
 }: {
   tournament: ExternalTournamentDetail;
   /** Absolute Commons URL for this tournament, for the ShareBar (same share
@@ -521,6 +522,10 @@ export function ExternalTournamentView({
   /** Which tab the member last had open is filed under this key. A series
       passes its own, so moving along the strip keeps the same section open. */
   tabStorageKey?: string;
+  /** Mount the after-paint scraper top-up. False for a signed-out visitor:
+      the refresh route is member-only (it drives provider calls), so the POST
+      would only come back 401. */
+  refresh?: boolean;
 }) {
   const live =
     tournament.status === "registration" || tournament.status === "active";
@@ -715,7 +720,7 @@ export function ExternalTournamentView({
               View on {sourceLabel}
             </a>
           ) : null}
-          <ExternalTournamentRefresh id={tournament.id} />
+          {refresh ? <ExternalTournamentRefresh id={tournament.id} /> : null}
           <ShareBar
             url={shareUrl}
             title={tournament.name}

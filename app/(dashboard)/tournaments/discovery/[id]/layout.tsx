@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import {
@@ -121,8 +121,14 @@ export default async function SeriesProfileLayout({
   params: Promise<{ id: string }>;
   children: ReactNode;
 }) {
+  // Renders signed out (lib/public-paths.ts): the profile and its strip are the
+  // same global data for every viewer. Only the member-specific pieces — the
+  // follow state, eligible teams, and edit rights — need a session.
   const session = await getSessionCached();
-  if (!session) redirect("/login/");
+  const userId = session?.user.id ?? null;
+  const followsPromise = userId
+    ? discoveryFollowIds(userId)
+    : Promise.resolve<string[]>([]);
 
   const { id: routeId } = await params;
   const series = await getSeriesProfile(routeId);
@@ -133,9 +139,11 @@ export default async function SeriesProfileLayout({
 
   // The register control needs the tournament ROW and the member's eligible
   // teams, which the list projection doesn't carry. Only INTERNAL (Challonge)
-  // tournaments have one at all, and they never acquire an organizer identity,
-  // so in practice a series holds none — this resolves to an empty array. It is
-  // a `Promise.all` over that handful rather than a per-strip-card query.
+  // tournaments have one at all — usually none, but a tournament hosted on a
+  // `<sub>.challonge.com` community joins that community's provider series —
+  // so this is a `Promise.all` over that handful rather than a per-strip-card
+  // query. Signed out the row is still read (whether registration is open
+  // decides the "Sign in to register" link) but there are no teams to list.
   const internal = tournaments.filter((t) => isTournamentId(t.id));
   const registerById = new Map(
     (
@@ -143,7 +151,7 @@ export default async function SeriesProfileLayout({
         internal.map(async (entry) => {
           const row = await getTournament(entry.id);
           if (!row) return null;
-          const teams = await listRegisterableTeams(session.user.id, row);
+          const teams = userId ? await listRegisterableTeams(userId, row) : [];
           return [
             entry.id,
             {
@@ -198,18 +206,33 @@ export default async function SeriesProfileLayout({
     };
   });
 
-  const follows = await discoveryFollowIds(session.user.id);
+  const follows = await followsPromise;
+
+  // Only what the chrome renders crosses to the client. A claimed profile's
+  // `ownerId` is a member's user id; on a public page it stays server-side,
+  // reduced to the two booleans the actions need.
+  const publicProfile = {
+    id: profile.id,
+    kind: profile.kind,
+    name: profile.name,
+    description: profile.description,
+    website: profile.website,
+  };
 
   return (
     <SeriesChrome
-      profile={profile}
+      profile={publicProfile}
+      claimable={profile.kind === "organization" && !profile.ownerId}
+      signedIn={userId !== null}
       kindLabel={kindLabel}
       isLeague={isLeague}
       seriesStatusLabel={lifecycle.status}
       seriesStatusLive={lifecycle.statusLive}
       seriesBannerUrl={tournaments.find((t) => t.bannerUrl)?.bannerUrl ?? null}
       following={follows.includes(profile.id)}
-      canEdit={profile.ownerId === session.user.id}
+      // `userId !== null` first: an unclaimed profile's ownerId is null too,
+      // and null === null would hand every signed-out visitor the edit form.
+      canEdit={userId !== null && profile.ownerId === userId}
       defaultSelectedId={preferredTournament(tournaments)?.id ?? null}
       tournaments={strip}
     >

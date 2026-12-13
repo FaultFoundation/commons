@@ -22,7 +22,9 @@ cover rather than re-deriving:
 
 Member routes and their actions live under `app/(dashboard)/`; the route group
 preserves public URLs. Its layout owns the persistent `DashboardShell` and its
-loading boundary replaces only the right-hand content. Keep slow page reads
+loading boundary replaces only the right-hand content. The tournament pages in it
+render signed out; everything else is member-only (see "Public tournament pages,
+indexing and analytics"). Keep slow page reads
 below that boundary. See the dashboard guide for navigation conventions.
 
 **Sign-up asks for nothing beyond an account.** A new member lands on `/home/`
@@ -169,7 +171,9 @@ Cloudflare bindings (`DB`, `CEN`, `OW`, `AVATARS`) and secrets only exist on the
   just a cap. Paid also unlocks Cron Triggers, but the Commons OpenNext Worker
   still hosts no `scheduled` handler (see below); scheduled work lives in separate
   Workers (`cen-scraper`, `ow-data`).
-- Session-gated pages set `export const dynamic = "force-dynamic"`.
+- Pages that read the session or D1 set `export const dynamic = "force-dynamic"`
+  — member pages and the public tournament pages alike — and so does
+  `app/sitemap.ts`, which reads D1.
 - **A mutation is one round trip.** A server action that calls
   `revalidatePath()` returns the re-rendered page in its own response; a client
   that then calls `router.refresh()` pays a second full render (layout + page,
@@ -213,9 +217,11 @@ row, not by column. Layer comments in the file mark the tiers.
 
 `lib/teams-shared.ts`, `staff-shared.ts`, `tickets-shared.ts`,
 `registration-shared.ts`, `lfg-shared.ts`, `integrations-shared.ts`,
-`signup-forms-shared.ts` are
+`signup-forms-shared.ts`, `analytics-shared.ts` are
 importable from **client**
 components: they must stay free of server-only imports (db, cloudflare context).
+`next-path.ts` and `public-paths.ts` follow the same rule without the suffix
+(middleware imports `public-paths.ts` too).
 Constants, enums, labels, and pure validators live there; the server-only
 counterpart (`teams.ts`, `staff.ts`, `tickets.ts`) does the D1 work.
 
@@ -383,7 +389,9 @@ AdminGate plus `requireAdminUnlock` inside every privileged action.
 Two things are load-bearing in that flow. `AdminGate` learns its own URL from
 the `x-ff-pathname` request header set in [middleware.ts](middleware.ts) —
 server components can't see their URL, and threading a prop through every admin
-page is something the next new admin page would forget. And the dialog fetches
+page is something the next new admin page would forget. (The `(dashboard)`
+layout reads the same header to let public tournament paths through signed out.
+It is absent wherever middleware doesn't run, so it is a hint, never a gate.) And the dialog fetches
 its 2FA details (`getUnlockPrompt`) only when it *opens*, never from the shell:
 `DashboardShell` renders on every portal page, and the 2FA row read there would
 be a per-page D1 query for staff who are already unlocked.
@@ -422,7 +430,9 @@ shape.)
   matter how many people watch. The poll route short-circuits unchanged polls on
   the ETag, so the only paths that actually re-hit Challonge are a page open past
   the TTL and an admin write.
-- **Provider metadata reconciles once daily on list access.** One paginated org
+- **Provider metadata reconciles once daily on signed-in list access** (the
+  after-paint refresh is member-only, so anonymous visitors and crawlers never
+  reach Challonge's listing). One paginated org
   tournament read refreshes names, formats, descriptions, start times, URLs and
   lifecycle states for every linked D1 row. `provider_synced_at` is the global
   lazy-sync lease, so traffic cannot multiply API calls. A linked D1 row absent
@@ -440,9 +450,98 @@ shape.)
   lands in their Challonge history. Results are entered staff-side; captain
   self-reporting is deferred.
 
-The public bracket is at `/t/<id>/<name>/` (not `/tournaments/[…]` — `robots.ts`
-disallows that prefix); the id is the whole lookup and the name segment is
-cosmetic, re-derived from `name` so a rename never orphans a link.
+The public bracket is at `/t/<id>/`. The id is the whole lookup, with no name
+segment, so a rename never orphans a link. It is the short, shell-less share
+link and the **canonical (indexed) URL** for an internal tournament;
+`/tournaments/<id>/` is the same tournament inside the portal rail, also public
+(next section).
+
+### Public tournament pages, indexing and analytics
+
+The tournament pages are the portal's only signed-out surface: `/tournaments/`,
+every `/tournaments/<id>/`, and the series pages under `/tournaments/discovery/`.
+[lib/public-paths.ts](lib/public-paths.ts) `isPublicPortalPath` is the one
+definition — exactly `/tournaments` or `/tournaments/…`, never
+`/admin/tournaments/` — and it is pure, because middleware, the dashboard layout
+and the analytics allowlist all import it.
+
+- **Three layers, and only the last one is the gate.** [middleware.ts](middleware.ts)
+  no longer cookie-gates `/tournaments` (`/home` still is).
+  [app/(dashboard)/layout.tsx](app/(dashboard)/layout.tsx) redirects a
+  signed-out request to `/login/` unless its `x-ff-pathname` header is a public
+  path. But a layout is not re-rendered on client navigation, and middleware does
+  not run on every path — its first matcher skips any path containing a dot,
+  which is why a second entry, `/tournaments/:path*`, exists: series ids embed
+  organizer URLs. So a missing header reads as "not public", and **every member
+  page keeps its own `redirect("/login/")` (or AdminGate).** A new member page
+  without one is reachable signed out by clicking to it from a tournament page.
+- **Signed out: the same data, without the member pieces.** The pages take a
+  nullable `userId`; with none they skip follows, registerable teams and the
+  after-paint refreshes (`DashboardDataRefresh`, `ExternalTournamentRefresh` —
+  both routes are member-only and drive provider calls, so anonymous visitors and
+  crawlers never start provider I/O). Register becomes "Sign in to register"
+  (only while registration is open), Follow becomes "Sign in to follow", and the
+  rail shows "Sign in". All three are one client
+  [SignInLink](components/auth/SignInLink.tsx), which returns to `usePathname()`
+  through `withNext` — client-side because the shell and the series chrome don't
+  re-render on navigation, so a server-built `next` would go stale. Claim, Edit,
+  the "?" correction buttons and the "Only followed" filter are hidden rather
+  than offered as dead ends. Following, registering, corrections and refreshes
+  re-check the session on the server, exactly as before.
+- **A public page publishes nothing about members.** Team "Avg SR" (averaged
+  from members' skill ratings) renders only for members. The series chrome gets
+  the profile without `ownerId` — a claimant's user id — plus `claimable` /
+  `canEdit` booleans; `canEdit` is `userId !== null && ownerId === userId`,
+  because an unclaimed profile's `ownerId` is null too and `null === null` would
+  hand every visitor the edit form. The shell writes the density cookie only for
+  members: writing the default for a visitor would mask a member's saved
+  `profiles.density` after they sign in, since the cookie is read first.
+- **Indexing.** robots.txt no longer disallows `/tournaments/`. The list is
+  indexable with canonical `/tournaments/`. `/tournaments/[id]` builds its
+  metadata in `generateMetadata`: the title is the tournament name, and the
+  description is built only from game, Eastern start date and source — never the
+  provider's description prose, which is organizer-written markdown/HTML we don't
+  vouch for. Canonicals come from `canonicalTournamentPath`
+  ([lib/tournaments-shared.ts](lib/tournaments-shared.ts)): an internal tournament
+  is canonical at `/t/<id>/`, an external one at its portal page. [app/sitemap.ts](app/sitemap.ts)
+  uses the same builder over `loadTournamentEntries()` minus Discord-sourced
+  entries (capped at 2000), so the sitemap and the canonical tags cannot
+  disagree. It is `force-dynamic`: a static sitemap would be built without the D1
+  binding and silently ship its two-page fallback forever.
+  - Missing or draft → `{ title, robots: noindex }` and no canonical (the
+    `/t/[id]` pattern). Discord-sourced and test-named tournaments are noindex,
+    and so are the series pages — which must stay crawlable, because a crawler
+    only reads a noindex on a page it is allowed to fetch.
+  - A page can't export both `metadata` and `generateMetadata`; `next build`
+    catches that, `tsc` does not.
+  - `getExternalTournament` is React-`cache`d so the metadata and the page share
+    one cen-sql batch. The cache key is the decoded id, so decode the route param
+    exactly as the page does.
+- **Google Analytics measures the public pages and nothing else.**
+  [components/Analytics.tsx](components/Analytics.tsx), mounted once in
+  `app/layout.tsx`, replaced the WordPress Site Kit snippet, which sent every
+  page's full URL to Google — member pages, `?next=` queries, and the
+  `/join/<token>/`, `/consent/<token>/` and `/f/<id>/` links that are credentials
+  in themselves. [lib/analytics-shared.ts](lib/analytics-shared.ts)
+  `isTrackedPath` is an allowlist: `/`, `/login/`, `/signup/`, `/t/…` and the
+  public tournament paths.
+  - The tag (`GA_MEASUREMENT_ID`; `""` turns it off) loads only on
+    `commons.fault.foundation`, only without Do Not Track (gtag ignores DNT
+    itself), and only once a tracked page is reached.
+  - `send_page_view: false`; each page view is sent by hand with the bare path
+    (no query, no fragment) as `page_location`, a per-kind title — never
+    `document.title`, which during a client navigation can still be the previous
+    member page's — and a referrer that is at most another site's origin. A
+    same-site `document.referrer` is the full URL: after `/join/<token>/` →
+    `/login/`, it is the invite link.
+  - The same fields are pinned with `gtag("set")` for the events GA sends by
+    itself, and `window["ga-disable-<id>"]` switches GA off on every untracked
+    page. Reads only `usePathname()`: `headers()` in the root layout would make
+    every route dynamic.
+  - **One part lives in GA admin, not code.** The web stream's Enhanced
+    measurement must stay off — at minimum "Page changes based on browser
+    history events". With it on, GA sends its own full-URL page view on every
+    client-side navigation, member pages included, and no code here can stop it.
 
 ### The tabbed tournament view (both internal and external)
 
@@ -694,7 +793,8 @@ else — **the page reads D1 first, then DashboardDataRefresh POSTs to
 (4s timeout, never throws, `[]` on failure), and writes go through `db.batch`. Identical match rows are not rewritten.
 The refresh route requires a same-origin authenticated request, accepts only
 source flags (no target user or TTL bypass), and re-renders only after a refresh.
-Tournament lists use the same after-paint path with a global D1 lease; a fresh
+Tournament lists use the same after-paint path (members only: a signed-out list
+view doesn't mount it) with a global D1 lease; a fresh
 lease reads just one id/timestamp, not every full tournament. Pagination has a
 20-second total network budget and failed listings retain local data with a
 five-minute retry backoff.
@@ -756,13 +856,13 @@ local dev).
   parse every bracket payload on the list path.
 - **The list is built once and cached, not per request.**
   [lib/tournament-entries.ts](lib/tournament-entries.ts) `loadTournamentEntries()`
-  is the ONE way to get the unified list — the Tournaments tab, the Series tab
-  and `lib/home.ts` all go through it, and `/home/` is the portal's landing
+  is the ONE way to get the unified list — the Tournaments tab, the Series tab,
+  `lib/home.ts` and `app/sitemap.ts` all go through it, and `/home/` is the portal's landing
   page, so this is the hottest read in the app. Built live it costs ~2.4k
   `ext_tournaments` rows (including ~1.4MB of description prose), an
   `ext_events` group-by, a ~32k-row aggregate join over `ext_matches`, and a
   full pass of the discovery classifier's regexes over that prose. Its output is
-  IDENTICAL for every member — `enrichDiscovery` reads only the global
+  IDENTICAL for every viewer, signed in or not — `enrichDiscovery` reads only the global
   `discovery_*` overlay, and the per-member `follows` is a separate query — so it
   is cached as one row in `tournament_list_cache` (website-sql) and rebuilt
   lazily past a 10-minute TTL, the same seam as `tournament_brackets` one level
@@ -775,11 +875,11 @@ local dev).
   list calls `loadTournamentEntries()`; never re-derive it from
   `listExternalTournaments()` directly**, or that surface silently reintroduces
   the per-request cost.
-- The list ([app/tournaments/page.tsx](app/tournaments/page.tsx)) merges both
+- The list ([app/(dashboard)/tournaments/page.tsx](app/(dashboard)/tournaments/page.tsx)) merges both
   into one `TournamentListEntry[]`; external cards carry a `source`, show the
   scraped `banner_url`, and link **into** the branded Commons view (not out).
   Their ids carry a `source:` prefix, so the card links percent-encode them and
-  [app/tournaments/[id]/page.tsx](app/tournaments/[id]/page.tsx) `safeDecode`s
+  [app/(dashboard)/tournaments/[id]/page.tsx](app/(dashboard)/tournaments/[id]/page.tsx) `safeDecode`s
   the param and branches: `isTournamentId` (6-digit) → internal; otherwise
   external. A start.gg tournament runs several games as sibling events, so it
   projects to one external row **per game** (`startgg:<id>:g<videogameId>`) —
@@ -952,7 +1052,9 @@ local dev).
   jumps into place. New pages under `/tournaments` should return content only.
 - **On-demand top-up refresh.** The branded view renders from the cached
   projection first (never blank), then [ExternalTournamentRefresh](components/dashboard/tournaments/ExternalTournamentRefresh.tsx)
-  (client) POSTs `app/api/tournaments/external/[id]/refresh` on open;
+  (client) POSTs `app/api/tournaments/external/[id]/refresh` on open — for
+  members only: the route requires a session so it can't drive provider calls
+  anonymously, and a signed-out view doesn't mount it;
   [lib/external-refresh.ts](lib/external-refresh.ts) asks the **cen-scraper**
   Worker (`CEN_SCRAPER_URL` + shared `CEN_REFRESH_SECRET`) to re-pull just that
   tournament, and only a real change triggers a `router.refresh()`. The Commons
@@ -971,7 +1073,7 @@ local dev).
   On top of that: the refresh write is idempotent + TTL-bounded (safe under
   concurrent opens), reads degrade rather than throw (missing binding/row →
   empty/`notFound`), the `/tournaments` routes have `loading.tsx` skeleton
-  screens for the reload window, and `app/tournaments/[id]/error.tsx` catches
+  screens for the reload window, and `app/(dashboard)/tournaments/[id]/error.tsx` catches
   any unexpected throw with a retryable card. Keep new writers atomic-batched
   and new multi-table reads snapshot-batched to preserve this.
 - `/schedule` reads `ext_matches` for its **All Matches** calendar. FACEIT rows
@@ -1400,7 +1502,11 @@ The three trust boundaries, and what holds at each:
 
 **1. Browser → site.** Better Auth session. Admin surfaces add a staff
 capability re-read from D1 plus a fresh 2FA unlock (above). Every action
-re-derives authorization server-side; nothing trusts a client claim.
+re-derives authorization server-side; nothing trusts a client claim. The public
+tournament pages render with no session at all; they are read-only, and every
+write or refresh behind them still requires one. The site → Google Analytics
+flow carries only allowlisted public paths (see "Public tournament pages,
+indexing and analytics").
 
 **2. Bot → site (`app/api/bot/*`).** These are the **only routes with no user
 session behind them** — they authenticate a *machine*, not a person. Whoever
@@ -1458,8 +1564,9 @@ for `.dev.vars`, `.env`, and `service_account.json`). Keeping that true:
   [types/env.d.ts](types/env.d.ts) are the documented surface — add new config
   there, never a real value.
 - Some real values are **public by design and shouldn't be scrubbed**:
-  `DISCORD_GUILD_ID`, the D1 `database_id` in `wrangler.jsonc`, and the
-  workers.dev hostname are identifiers, not credentials.
+  `DISCORD_GUILD_ID`, the D1 `database_id` in `wrangler.jsonc`, the
+  workers.dev hostname, and the Google Analytics measurement ID in
+  `lib/analytics-shared.ts` are identifiers, not credentials.
 - **PII is the bigger hazard than keys.** The historical Google workbook and
   local migration exports contain real member and ticket data. Never copy sheet
   rows, exports, transcripts, generated migration SQL or D1 dumps into either
@@ -1526,9 +1633,10 @@ Glance. `listUpcomingExternalScheduleEntries` in
 [lib/external-tournaments.ts](lib/external-tournaments.ts) used to let `discord`
 past its `SCHEDULE_PROVIDERS` check explicitly on both layers (match rows and
 start-date entries); those escape hatches are gone, so the calendar excludes
-them too. Only a **series profile page** still shows one — a Discord tournament
-in a series is part of that series, and that page is reachable only from the
-Series tab.
+them too, and so does the sitemap. Only a **series profile page** still shows
+one — a Discord tournament in a series is part of that series. Series pages are
+public by URL (noindex) and linked from no public view; a Discord tournament's
+own detail page is likewise reachable by URL but noindex.
 
 **A series profile IS a tournament page with a tournament strip.** Opening a
 series (`/tournaments/discovery/<id>/`) does not land on a list — it lands on the
@@ -1564,10 +1672,12 @@ The route is three segments, and the split is load-bearing:
 
 The only per-tournament thing the list projection can't supply is the register
 control (it needs the tournament row plus the member's eligible teams), so the
-layout loads that for INTERNAL members only — and an internal tournament never
-acquires an organizer identity, so in practice a series holds none and the
-`Promise.all` is empty. Follow / claim / edit are series-level and sit in the
-same action row, unchanged as the member moves along the strip.
+layout loads that for INTERNAL members only. Usually a series holds none, but a
+tournament hosted on a `<sub>.challonge.com` community joins that community's
+provider series. The teams are read only for a signed-in member; signed out the
+row still decides whether "Sign in to register" shows. Follow / claim / edit are
+series-level and sit in the same action row, unchanged as the member moves along
+the strip; signed out, Follow is "Sign in to follow" and claim/edit are hidden.
 
 [lib/series-profile.ts](lib/series-profile.ts) resolves profile + membership once
 per request (React `cache`, shared by both segments) so the strip can never

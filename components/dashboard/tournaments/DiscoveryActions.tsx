@@ -7,6 +7,7 @@ import {
   type DiscoveryProfile,
 } from "@/lib/discovery-shared";
 import type { TournamentListEntry } from "./TournamentList";
+import { SignInLink } from "@/components/auth/SignInLink";
 
 export async function discoveryRequest(body: unknown) {
   const r = await fetch("/api/tournaments/discovery/", {
@@ -282,10 +283,18 @@ export function CorrectionDialog({
 
 export function ProfileActions({
   profile,
+  claimable,
+  signedIn = true,
   following,
   canEdit,
 }: {
-  profile: DiscoveryProfile;
+  /** No `ownerId`: whether the profile can be claimed arrives as `claimable`,
+      so a claimant's user id never reaches the (public) page. */
+  profile: Omit<DiscoveryProfile, "ownerId">;
+  claimable: boolean;
+  /** Signed out, Follow becomes a sign-in link back to this page, and claim /
+      edit are not offered — the discovery API answers 401 to all three. */
+  signedIn?: boolean;
   following: boolean;
   canEdit: boolean;
 }) {
@@ -311,6 +320,13 @@ export function ProfileActions({
       setBusy(false);
     }
   }
+  if (!signedIn) {
+    return (
+      <div className="ff-discovery-profile-actions">
+        <SignInLink label="Sign in to follow" small />
+      </div>
+    );
+  }
   return (
     <div className="ff-discovery-profile-actions">
       <button
@@ -325,7 +341,7 @@ export function ProfileActions({
       >
         {follow ? "Following" : "Follow"}
       </button>
-      {profile.kind === "organization" && !profile.ownerId && (
+      {claimable && (
         <details>
           <summary>Claim this organization</summary>
           <form

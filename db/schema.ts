@@ -625,10 +625,9 @@ export const tournaments = sqliteTable(
   {
     // A random 6-digit number ("482910"), not a UUID: it is the *public*
     // identifier as well as the key, appearing in /admin/tournaments/<id>/ and
-    // /t/<id>/<name>/. There is deliberately no slug column — the name segment
-    // of a public URL is derived from `name` at render time
-    // (lib/tournaments-shared.ts `tournamentPath`), so a rename can never
-    // orphan a link.
+    // the public /t/<id>/. There is deliberately no slug column — the public
+    // URL is the id alone (lib/tournaments-shared.ts `tournamentPath`), so a
+    // rename can never orphan a link.
     id: text("id").primaryKey(),
     programId: text("program_id")
       .notNull()

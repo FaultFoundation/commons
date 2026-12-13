@@ -26,9 +26,9 @@ export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Cheap rejection only; pages still validate the real session before reads.
-  // A forged/expired cookie cannot authorize anything.
-  if ((pathname === "/home" || pathname.startsWith("/home/") ||
-       pathname === "/tournaments" || pathname.startsWith("/tournaments/")) &&
+  // A forged/expired cookie cannot authorize anything. The tournament pages
+  // are deliberately absent: they render signed out (lib/public-paths.ts).
+  if ((pathname === "/home" || pathname.startsWith("/home/")) &&
       !request.cookies.get("better-auth.session_token")?.value &&
       !request.cookies.get("__Secure-better-auth.session_token")?.value) {
     return NextResponse.redirect(new URL("/login/", request.url));
@@ -64,10 +64,13 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(url, 308);
   }
 
-  // Server components can't see their own URL. AdminGate needs it to build the
-  // "come back here after unlocking" link, so publish it as a request header
-  // rather than threading a prop through every admin page (which the next new
-  // admin page would forget).
+  // Server components can't see their own URL, so publish it as a request
+  // header rather than threading a prop through every page (which the next new
+  // page would forget). Two readers: AdminGate builds its "come back here after
+  // unlocking" link from it, and the (dashboard) layout uses it to let public
+  // tournament paths render signed out. `.set` overwrites anything the client
+  // sent, but only where this middleware runs — so a missing header must be
+  // read as "not public", and every member page keeps its own session check.
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set(PATHNAME_HEADER, pathname);
   return NextResponse.next({ request: { headers: requestHeaders } });
@@ -76,6 +79,12 @@ export function middleware(request: NextRequest) {
 export const config = {
   // Skip API routes, Next internals, and anything with a file extension —
   // the function re-checks, but the matcher keeps middleware off the hot
-  // path for assets.
-  matcher: ["/((?!api/|_next/|wp-content/|.*\\.).*)"],
+  // path for assets. The first pattern also skips any path containing a dot
+  // ANYWHERE, and series profile ids embed organizer URLs
+  // (`organization:startgg:https://www.start.gg/…`), so the second entry
+  // makes sure every /tournaments/ page still gets the pathname header —
+  // without it the dashboard layout would bounce signed-out visitors on those
+  // pages to /login/. The slash redirect above already skips a last segment
+  // that looks like a file.
+  matcher: ["/((?!api/|_next/|wp-content/|.*\\.).*)", "/tournaments/:path*"],
 };

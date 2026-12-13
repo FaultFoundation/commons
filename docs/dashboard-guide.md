@@ -12,15 +12,16 @@ now 308s via `middleware.ts`). `/` stays the public Commons landing page.
 | ------------------------------ | ----------- | ---------------------------- |
 | `/home/`                       | Home                | The member's board of pinned bubbles (top-level: sign-in lands here) |
 | `/schedule/`                   | Schedule    | All/public + personal match calendar |
-| `/tournaments/`                | Tournaments | List of open/live/finished tournaments |
+| `/tournaments/`                | Tournaments | List of open/live/finished tournaments (public, indexed) |
+| `/tournaments/<id>/`           | Tournaments | One tournament, internal or external (public, indexed) |
 | `/series/`                     | Experimental › Series | Series & leagues + Discord-sourced tournaments |
-| `/t/<id>/<name>/`              | —           | Public branded bracket (signed-out-safe) |
+| `/t/<id>/`                     | —           | Public branded bracket (signed-out-safe); an internal tournament's canonical URL |
 | `/admin/tournaments/`          | Admin       | Create + manage (Challonge-backed) |
 | `/teams/`                      | Teams       | Your teams + create          |
 | `/teams/<teamId>/`             | Teams       | One team: roster, invites, settings, tournaments. External (`provider:id`) ids render the read-only synced view |
 | `/statistics/`                 | Experimental › Statistics | Player Data (Overwatch) + Match Data (cross-provider) tabs |
-| `/tournaments/discovery/<id>/` | —           | One series / organization profile — the shell, showing whatever tournament is current |
-| `/tournaments/discovery/<id>/<tid>/` | —     | One of that series' tournaments, inside the shell |
+| `/tournaments/discovery/<id>/` | —           | One series / organization profile — the shell, showing whatever tournament is current (public, noindex) |
+| `/tournaments/discovery/<id>/<tid>/` | —     | One of that series' tournaments, inside the shell (public, noindex) |
 | `/join/<token>/`               | —           | Invite landing (join a team) |
 | `/account/`                    | Account     | Profile / integrations       |
 | `/overfault/`                  | Overfault   | League registration checklist (status + next step) |
@@ -47,7 +48,9 @@ across Home, Schedule, Teams, Settings, Experimental, and Admin navigation.
 `.ff-dash__content`. The nav and admin surface styling follow the pathname on
 the client; default Link prefetching can fetch the loading boundary ahead of
 a click. Keep page data and setup prompts below this layout so slow reads
-cannot block the sidebar. Pages retain their own session/capability checks.
+cannot block the sidebar. Pages retain their own session/capability checks —
+the layout lets the public tournament paths through signed out, and it does not
+re-run on client navigation (see "Public, indexed and measured routes" below).
 Public invite pages keep their standalone shell. Client-side
 requests retain their own loading indicators; tournament details keep their
 more specific skeleton.
@@ -73,6 +76,49 @@ The core ideas:
 - **App-scale type.** The dashboard opts out of the marketing site's fluid
   clamp scale. Use the tokens below; never hardcode a font-size in dashboard
   CSS.
+
+### Public, indexed and measured routes
+
+Three tournament routes render for signed-out visitors. Everything else in the
+portal is member-only, and only some public pages are indexed or measured:
+
+| Route | Signed out | Indexed | Google Analytics |
+| ----- | ---------- | ------- | ---------------- |
+| `/` | yes | yes | yes |
+| `/login/`, `/signup/` | yes | no | yes (bare path, never `?next=`) |
+| `/t/<id>/` | yes | yes — the internal tournament's canonical URL | yes |
+| `/tournaments/` | yes | yes, canonical `/tournaments/` | yes |
+| `/tournaments/<id>/` | yes | yes; canonical is itself (external) or `/t/<id>/` (internal); Discord-sourced, test-named, missing and draft are noindex | yes |
+| `/tournaments/discovery/…` | yes | no (noindex, but not disallowed) | yes |
+| `/join/<token>/`, `/consent/<token>/`, `/f/<id>/` | yes | no | **never** |
+| Every member tab | no | no | **never** |
+
+- **One definition of "public".** `isPublicPortalPath` (`lib/public-paths.ts`)
+  is exactly `/tournaments` or `/tournaments/…`. Middleware skips its cookie
+  gate for those paths, and the `(dashboard)` layout lets a signed-out request
+  through only when the `x-ff-pathname` header middleware sets is one of them.
+- **The layout is a convenience; the page check is the gate.** A shared layout
+  is not re-rendered on client navigation, so a visitor who clicks from
+  `/tournaments/` to Schedule is stopped only by Schedule's own
+  `redirect("/login/")`. Middleware also doesn't run on every path, so a missing
+  header reads as "not public". Every member page keeps its own session check —
+  the recipe below still starts with one.
+- **Signed out, the same page minus the member pieces.** The rail's foot shows
+  **Sign in** instead of Sign out. Register becomes **Sign in to register** (only
+  while registration is open), Follow becomes **Sign in to follow**; all three are
+  `SignInLink` (`components/auth/SignInLink.tsx`), an outline link back to the
+  current page through `?next=`. Claim, Edit, the "?" correction buttons and the
+  "Only followed" filter are not rendered, and follows, registerable teams and the
+  after-paint refreshes are never read. Member-derived data (team "Avg SR", a
+  claimant's user id) stays off the page. The actions and APIs behind every
+  hidden control re-check the session themselves.
+- **Measured means allowlisted.** `isTrackedPath` (`lib/analytics-shared.ts`)
+  lists the measured pages; `components/Analytics.tsx` sends a page view for
+  those only, as the bare path, and keeps Google switched off everywhere else.
+  The `/join/`, `/consent/` and `/f/` URLs are credentials or private links in
+  themselves, and `?next=` can carry one, so a new public page is measured only
+  when it is added to that list. GA admin must keep Enhanced measurement off for
+  the web stream (CLAUDE.md, "Public tournament pages, indexing and analytics").
 
 ## Type scale
 
@@ -863,10 +909,11 @@ the copy button always writes the real URL.
 `/join/<token>/` shows the team first and asks questions second: signed-out
 visitors get a splash (team, school, the role they'd join as, who invited
 them) with a **Sign in or register to join** button carrying `?next=` back to
-the invite. That page is the one portal route that must render **without**
-`DashboardShell` when there's no session — the shell's nav and Sign out button
-mean nothing to a signed-out visitor — so it falls back to the auth pages'
-container inside a plain `ff-dash` wrapper (`.ff-join`).
+the invite. That page renders **without** `DashboardShell` when there's no
+session — an invitee came for that one team, and a rail of member tabs (plus the
+public tournament pages' Sign in) would only compete with its button — so it
+falls back to the auth pages' container inside a plain `ff-dash` wrapper
+(`.ff-join`).
 
 Team layout: `/teams/` is an action row (`TeamsActions`) over the member's team
 cards (`TeamCardGrid`); `/teams/<id>/` leads with a **hero** (`TeamHero`) then a
@@ -927,8 +974,8 @@ lazy TTL). Portal conventions specific to this surface:
   Start), Bracket (Start button, then a per-match result-entry row), Danger Zone
   (reset/delete, both hitting Challonge). "Blue commits, outline doesn't" holds;
   reset/delete are `ff-btn--danger` behind a `ConfirmDialog`.
-- **In-app view** (`/tournaments/<id>/`, inside `DashboardShell`): the member's
-  landing when they click a tournament — a condensed info bubble, the bracket
+- **In-app view** (`/tournaments/<id>/`, inside `DashboardShell`, public): the
+  landing when anyone clicks a tournament — a condensed info bubble, the bracket
   bubble (the same `BracketView`), then a two-column row of **Register** + a
   **Participants** list. The bracket tab is **format-aware**: a `round_robin`
   tournament (recognised via `lib/tournament-format.ts`, for internal and external
@@ -940,14 +987,18 @@ lazy TTL). Portal conventions specific to this surface:
   on, a team with any unverified member can't enter and the row says how many
   need verifying (`listRegisterableTeams`); `enterTournament` re-checks it
   server-side (`listUnverifiedMembers`). Adding a team is one Challonge
-  participant; withdrawing removes it.
-- **Public bracket** (`/t/<id>/<name>/`): the signed-out **share** link (same
-  `ff-bracket` layout) — no shell, no registration, polling
+  participant; withdrawing removes it. Signed out, the Register control is a
+  **Sign in to register** link while registration is open (nothing once it
+  closes), and the Participants cards drop "Avg SR", which is averaged from
+  members' skill ratings. The page's canonical URL is `/t/<id>/`.
+- **Public bracket** (`/t/<id>/`): the signed-out **share** link and the
+  canonical, indexed URL (same `ff-bracket` layout) — no shell, no registration, polling
   `/api/tournaments/[id]/bracket` on the server-dictated interval (`nextPollMs`)
   and pausing on a hidden tab, the same request-budget discipline the ticket
   queue uses.
-- **Challonge reconciliation** starts after the cached tournament list paints,
-  through `DashboardDataRefresh` → `POST /api/dashboard/refresh`, at most once
+- **Challonge reconciliation** starts after the cached tournament list paints
+  for a signed-in member (a signed-out view doesn't mount it), through
+  `DashboardDataRefresh` → `POST /api/dashboard/refresh`, at most once
   per 24 hours (failed listings back off for five minutes). One paginated organization listing updates local
   names, formats, descriptions, dates, links and lifecycle states; a local row
   missing from a completely loaded listing is removed. `provider_synced_at` is
@@ -1117,7 +1168,11 @@ in `components/auth/TwoFactorChallenge.tsx`.
 
 `npx tsc --noEmit` && `npm run build`, then `npm run dev` (:3000) for the
 fast loop or `npm run preview` (:3999) for the production-like Workers
-runtime. Discord flows need `DISCORD_CLIENT_ID/SECRET` in `.dev.vars`;
+runtime. A change to a public tournament page also wants a private-window pass:
+`/tournaments/`, a tournament and a series render signed out with Sign in in the
+rail, `/home/` still bounces to `/login/`, and `/robots.txt`, `/sitemap.xml`
+and the page's canonical tag agree. The Google tag only loads on the production
+host, so `npm run dev` never contacts Google. Discord flows need `DISCORD_CLIENT_ID/SECRET` in `.dev.vars`;
 verification codes print to the terminal without
 `SUPPORT_EMAIL_APP_PASSWORD`.
 Inspect local D1 with
@@ -1225,13 +1280,14 @@ exclude them, and all three read the one rule in `lib/tournaments-shared.ts`
 | ------- | --- |
 | `/tournaments/` | `withoutDiscordSourced` in `app/(dashboard)/tournaments/page.tsx`, before the panel, so counts, filters, pagination and the featured hero all ignore them |
 | Home board | `withoutDiscordSourced` on the `tournaments` source in `lib/home.ts` — one filter for both the pinned Tournaments tile (literally the same panel the tab mounts) and At a Glance's active list, so the board can't disagree with the tab |
+| `/sitemap.xml` | `withoutDiscordSourced` in `app/sitemap.ts`; their detail pages are also noindex |
 | `/schedule/` calendar | `listUpcomingExternalScheduleEntries` (`lib/external-tournaments.ts`) had an explicit `\|\| source === "discord"` escape hatch on **both** its layers — the match rows and the no-matches-yet start-date entries. Both are gone, so `discord` now falls out with every other non-`SCHEDULE_PROVIDERS` source |
 
 The one place besides the Series tab that still shows them is a **series profile
 page** (`/tournaments/discovery/<id>/`) — a Discord tournament that belongs to a
-series is part of that series, and that page is only reachable from the Series
-tab. A Discord tournament's own detail page also still renders, since the Series
-tab's cards have to open somewhere.
+series is part of that series. Series pages are public by URL (noindex) but no
+public view links to them. A Discord tournament's own detail page also still
+renders, since the Series tab's cards have to open somewhere; it is noindex.
 
 Because they can no longer reach the list, the `Platform → Discord` facet was
 removed from the filter popover — it could only ever have returned an empty
@@ -1297,10 +1353,13 @@ recent.
 
 The one per-tournament control the projection can't supply is **register**: it
 needs the tournament row plus the member's eligible teams. The layout loads it
-for INTERNAL members only, and an internal tournament never acquires an organizer
-identity, so in practice a series holds none and that `Promise.all` is empty.
-**Follow / claim / edit are series-level** and share the same action row, so they
-do not change as the member moves along the strip.
+for INTERNAL members only. Usually a series holds none, but a tournament on a
+`<sub>.challonge.com` community joins that community's provider series. The
+teams are read only for a signed-in member; signed out, the row still decides
+whether **Sign in to register** shows. **Follow / claim / edit are series-level**
+and share the same action row, so they do not change as the member moves along
+the strip. Signed out the row holds **Sign in to follow** only, and the "Series
+& Leagues" crumb is plain text, since `/series/` is a member tab.
 
 The strip is **flat and newest-first**, reusing the `.ff-scardrow` scroller from
 the Series & Leagues row (`CardRow`, extracted so there is one copy of the
@@ -1316,14 +1375,17 @@ same router for the series' two entry points, so a tournament cannot look
 different depending on how it was opened. The whole series shares ONE remembered
 tab (`series:<profileId>`), so moving along the strip keeps the member on the
 section they were reading instead of resetting to each tournament's own last tab.
-The ShareBar always links the standalone `/tournaments/<id>/` URL — that is the
-canonical page, and it opens for someone with no context for the series.
+The hero's ShareBar links the standalone `/tournaments/<id>/` page, which opens
+for someone with no context for the series. (For an internal tournament that
+page's canonical tag points at `/t/<id>/`, which is also what the standalone
+internal view shares.)
 
 There is **no qualification-path or aggregate-prize display**: the data is
 imported tournaments, not an official season schedule, so nothing invents a total
 season length, standings, qualification path or prize pool. Following is a
 persisted per-account discovery preference (including the pinned Home widget); it
-does not send notifications. Following/approving an inferred profile stores its
+does not send notifications. Signed out, Follow is a **Sign in to follow** link
+back to the same page. Following/approving an inferred profile stores its
 display identity so its URL remains available after source changes.
 
 Every tournament bubble carries a small **"?"** button in its corner
@@ -1344,6 +1406,8 @@ attribution alone never proves ownership. A verified owner can edit only their
 profile name, description and HTTPS website. A member cannot self-feature, grant
 ownership, or publish a correction directly. At most 20 submissions per account
 can remain pending; the queue puts pending records before recent history.
+Corrections are member-only: on the signed-out list the "?" buttons are not
+rendered (the API would answer 401).
 
 An optional approved organizer rule applies an exact source identity to future
 starts. Rules have time bounds, so account turnover does not reattribute older
@@ -1414,6 +1478,11 @@ all historical revisions or complete season schedules from the current data.
 12. Check a narrow screen and keyboard navigation through the filter panel,
     correction forms and profile controls; verify horizontal rails/tables scroll
     within their container and empty results remain readable.
+13. Signed out (a private window): the list, a tournament and a series render;
+    there is no "Only followed" filter and no "?" button; Follow and an open
+    Register are sign-in links that come back to the same page after signing in;
+    claim/edit are absent; no request goes to `/api/dashboard/refresh` or an
+    external tournament's refresh route.
 
 Automated checks: `node --test scripts/discovery.test.mjs`,
 `node --test scripts/server-efficiency.test.mjs scripts/statistics-formats.test.mjs`,

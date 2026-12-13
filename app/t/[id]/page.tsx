@@ -25,11 +25,13 @@ const ORIGIN = "https://commons.fault.foundation";
 // ---------------------------------------------------------------------------
 // The public bracket, at /t/<id>/.
 //
-// Lives at /t/ rather than /tournaments/[…] because app/robots.ts disallows the
-// whole /tournaments/ prefix (the signed-in member tab). The id is the whole
-// URL — no cosmetic name slug — so the link is short and never goes stale on a
-// rename. Deliberately signed-out-safe: no session read, nothing gated. A draft
-// tournament 404s so its existence stays private.
+// The short, shell-less share link, and the canonical URL search engines index
+// for an internal tournament — /tournaments/<id>/ (the same tournament inside
+// the portal rail, also public now) points its canonical tag here, and the
+// sitemap lists this URL (lib/tournaments-shared.ts `canonicalTournamentPath`).
+// The id is the whole URL — no cosmetic name slug — so the link is short and
+// never goes stale on a rename. Deliberately signed-out-safe: no session read,
+// nothing gated. A draft tournament 404s so its existence stays private.
 // ---------------------------------------------------------------------------
 
 export async function generateMetadata({

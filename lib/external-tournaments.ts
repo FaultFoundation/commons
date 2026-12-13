@@ -668,8 +668,12 @@ function compareMatches(
  * One external tournament with its events and final standings — the data the
  * branded external tournament view renders (results, not a live bracket, since
  * that's all the scraper collects). Null when absent or unavailable.
+ *
+ * React-`cache`d per request: the tournament page's `generateMetadata` and the
+ * page body both read it, and that must stay ONE cen-sql batch. The key is the
+ * decoded id string, so callers must decode the route param identically.
  */
-export async function getExternalTournament(
+export const getExternalTournament = cache(async function getExternalTournament(
   id: string,
 ): Promise<ExternalTournamentDetail | null> {
   const db = getCenDb();
@@ -822,7 +826,7 @@ export async function getExternalTournament(
     console.error("getExternalTournament failed:", error);
     return null;
   }
-}
+});
 
 function parsePhases(raw: string | null): NonNullable<ExternalTournamentDetail["events"][number]["phases"]> {
   try {

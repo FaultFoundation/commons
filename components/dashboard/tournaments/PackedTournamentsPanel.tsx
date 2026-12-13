@@ -10,6 +10,8 @@ export function PackedTournamentsPanel({ tournaments, ...props }: {
   tournaments: PackedTournamentEntries;
   initialLayout: TournamentLayout;
   follows: string[];
+  /** False on the signed-out public list: hides member-only controls. */
+  signedIn?: boolean;
 }) {
   const entries = useMemo(() => unpackTournamentEntries(tournaments), [tournaments]);
   return <TournamentsPanel {...props} tournaments={entries} />;

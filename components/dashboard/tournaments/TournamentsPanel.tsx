@@ -20,11 +20,14 @@ export function TournamentsPanel({
   initialLayout,
   chrome,
   follows = [],
+  signedIn = true,
 }: {
   tournaments: TournamentListEntry[];
   initialLayout: TournamentLayout;
   chrome?: PanelChrome;
   follows?: string[];
+  /** False only on the signed-out /tournaments/ page; Home is always signed in. */
+  signedIn?: boolean;
 }) {
   return (
     // `titleHidden` on both surfaces: the list renders its own "Tournaments"
@@ -39,6 +42,7 @@ export function TournamentsPanel({
         tournaments={tournaments}
         initialLayout={initialLayout}
         follows={follows}
+        signedIn={signedIn}
       />
     </Bubble>
   );

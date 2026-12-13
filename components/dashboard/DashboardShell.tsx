@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
 
+import { SignInLink } from "@/components/auth/SignInLink";
 import { SignOutButton } from "@/components/auth/SignOutButton";
 import {
   DashboardNav,
@@ -126,8 +127,9 @@ async function resolveDensity(userId: string | null): Promise<Density> {
 }
 
 /**
- * Shared shell for the member portal: sidebar rail (nav + sign out)
- * beside the page content, inside the regular site header/footer.
+ * Shared shell for the member portal: sidebar rail (nav + sign out, or sign in
+ * on the public tournament pages) beside the page content, inside the regular
+ * site header/footer.
  * Member routes share this through app/(dashboard)/layout.tsx. The frame and
  * nav follow the pathname without reloading the shell on each tab click.
  * Standalone onboarding/invite pages can still provide explicit nav props.
@@ -167,7 +169,10 @@ export async function DashboardShell({
 
   return (
     <main id="wp--skip-link--target" className="ff-main ff-main--fill">
-      <DensityCookie value={density} />
+      {/* Signed out there is no saved preference to cache — writing the
+          default here would mask the member's profiles.density after they
+          sign in, since resolveDensity trusts the cookie first. */}
+      {userId ? <DensityCookie value={density} /> : null}
       <DashboardFrame density={density} surface={surface}>
         <DashboardRail>
           <DashboardNav
@@ -177,7 +182,7 @@ export async function DashboardShell({
             adminLocked={adminLocked}
           />
           <div className="ff-dash__foot">
-            <SignOutButton />
+            {userId ? <SignOutButton /> : <SignInLink />}
           </div>
         </DashboardRail>
         <div className="ff-dash__content">{children}</div>

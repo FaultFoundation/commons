@@ -960,7 +960,8 @@ select.ff-auth__input option {
 
    .ff-auth-when-out is the mirror, used by the landing hero (app/page.tsx) for
    the Log in / Create account pair. Because the header withholds its control,
-   that pair is the site's ONLY sign-in affordance — so the two selectors are
+   that pair is the landing page's only sign-in affordance (the portal rail has
+   its own "Sign in" on the public tournament pages) — so the two selectors are
    deliberately asymmetric: when-in hides unless data-auth is exactly "in",
    when-out hides only when it IS "in". A missing attribute (inline script
    blocked, storage unavailable) therefore falls back to showing the way in,

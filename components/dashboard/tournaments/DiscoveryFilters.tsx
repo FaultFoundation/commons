@@ -23,6 +23,7 @@ export function DiscoveryFilters({
   selectedGames,
   onToggleGame,
   onClearGames,
+  signedIn = true,
 }: {
   value: Filters;
   onChange: (v: Filters) => void;
@@ -31,6 +32,8 @@ export function DiscoveryFilters({
   selectedGames: Set<string>;
   onToggleGame: (game: string) => void;
   onClearGames: () => void;
+  /** Signed out there are no follows, so "Only followed" is not offered. */
+  signedIn?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -178,16 +181,18 @@ export function DiscoveryFilters({
               >
                 Closing soon
               </button>
-              <button
-                type="button"
-                className="ff-segment__btn"
-                aria-pressed={value.following}
-                onClick={() =>
-                  onChange({ ...value, following: !value.following })
-                }
-              >
-                Only followed
-              </button>
+              {signedIn ? (
+                <button
+                  type="button"
+                  className="ff-segment__btn"
+                  aria-pressed={value.following}
+                  onClick={() =>
+                    onChange({ ...value, following: !value.following })
+                  }
+                >
+                  Only followed
+                </button>
+              ) : null}
             </div>
           </div>
 

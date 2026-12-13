@@ -25,7 +25,8 @@ Ships to `commons.fault.foundation`. The public marketing site is a
   selector prefixed `ff-`) layered over `styles/wp-globals.css`, which carries
   the brand tokens the `--ff-*` values alias.
 - Server components throughout; the client components are `MainNav`, the auth
-  controls, and the dashboard's interactive bits.
+  controls, `Analytics` (Google Analytics for public pages only), and the
+  dashboard's interactive bits.
 
 ## Layout
 
@@ -33,17 +34,21 @@ Ships to `commons.fault.foundation`. The public marketing site is a
 |---|---|
 | `app/page.tsx` | The Commons landing page — one bubble per section, with real product screenshots from `public/screenshots/`; fully static (styling is §15 of `styles/theme.css`) |
 | `app/{login,signup}/` | Auth pages (honor `?next=` after signing in) |
-| `app/(dashboard)/` | Session-gated member portal tabs with a persistent sidebar and content loading skeletons |
+| `app/(dashboard)/` | Member portal tabs with a persistent sidebar and content loading skeletons. Session-gated, except the tournament pages (`/tournaments/…`), which render signed out |
+| `app/t/[id]/` | Public bracket for an internal tournament, and its canonical URL |
+| `app/robots.ts`, `app/sitemap.ts` | Crawl rules, and a request-time sitemap of `/`, `/tournaments/` and every listed tournament's canonical URL |
 | `app/(dashboard)/teams/[teamId]/`, `app/join/[token]/` | Team management and the invite landing |
 | `app/(dashboard)/forms/`, `app/f/[id]/` | Sign-up forms: the organizer's builder/responses and the public form link |
 | `app/api/auth/[...all]/` | Better Auth route handler |
-| `components/` | Site chrome (`SiteHeader`/`SiteFooter`/`MainNav`) + `auth/` + `dashboard/` |
+| `components/` | Site chrome (`SiteHeader`/`SiteFooter`/`MainNav`), `Analytics` + `auth/` + `dashboard/` |
 | `lib/auth.ts`, `lib/db.ts` | Per-request Better Auth / Drizzle-D1 instances (bindings only exist on the request context) |
 | `lib/registration.ts` | Registration flow: school-email verification, Discord identity mirroring |
 | `lib/teams.ts`, `lib/teams-shared.ts` | Team reads + the role/capability model (managers, captains, coaches, players) |
 | `lib/tournaments.ts`, `lib/challonge.ts` | Cached tournament snapshots and the sole Challonge API client |
 | `lib/ow-stats.ts`, `lib/overfast.ts` | Overwatch player statistics: snapshot writer/reader + the sole OverFast API client |
 | `lib/player-data.ts`, `lib/player-data-sync.ts` | Cross-provider player data: external FACEIT/start.gg teams + match history (sync core mirrored into the `ow-data` Worker) |
+| `lib/public-paths.ts` | Which portal paths render signed out (the tournament pages) — shared by middleware, the dashboard layout and analytics |
+| `lib/analytics-shared.ts` | Google Analytics: the measurement ID and the allowlist of pages that may be measured |
 | `lib/lfg-shared.ts` | Shapes for the matchmaking (LFG/LFM) JSON columns |
 | `lib/signup-forms.ts`, `lib/signup-forms-shared.ts` | Sign-up forms: requirement checks, the bucket/question registry, and the export columns behind CSV, PDF and platform lists |
 | `db/schema.ts` | Drizzle schema: Better Auth tables + `profiles` |

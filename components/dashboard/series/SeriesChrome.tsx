@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
 import { useMemo, type ReactNode } from "react";
 
+import { SignInLink } from "@/components/auth/SignInLink";
 import { GameLogo } from "@/components/brand/GameLogo";
 import { SourceLogo, type TournamentSource } from "@/components/brand/SourceLogo";
 import { TournamentBannerImage } from "@/components/dashboard/tournaments/TournamentBannerImage";
@@ -78,6 +79,8 @@ export type StripTournament = {
  */
 export function SeriesChrome({
   profile,
+  claimable,
+  signedIn,
   kindLabel,
   isLeague,
   seriesStatusLabel,
@@ -89,7 +92,13 @@ export function SeriesChrome({
   tournaments,
   children,
 }: {
-  profile: DiscoveryProfile;
+  /** The profile minus `ownerId` — a member's user id stays server-side. */
+  profile: Omit<DiscoveryProfile, "ownerId">;
+  /** An unclaimed organization: offers "Claim this organization". */
+  claimable: boolean;
+  /** False for a signed-out visitor (the page is public): Register and Follow
+      become sign-in links, claim/edit and the after-paint refresh go away. */
+  signedIn: boolean;
   kindLabel: string;
   isLeague: boolean;
   seriesStatusLabel: string;
@@ -145,9 +154,15 @@ export function SeriesChrome({
           />
           <div className="ff-thero__head">
             <div className="ff-sview__eyebrow">
-              <Link className="ff-sview__crumb" href="/series/">
-                Series &amp; Leagues
-              </Link>
+              {/* /series/ is a member tab; signed out it would only bounce to
+                  /login/, so the crumb is plain text there. */}
+              {signedIn ? (
+                <Link className="ff-sview__crumb" href="/series/">
+                  Series &amp; Leagues
+                </Link>
+              ) : (
+                <span className="ff-sview__crumb">Series &amp; Leagues</span>
+              )}
               <span aria-hidden="true">/</span>
               <span className="ff-sview__crumb ff-sview__crumb--here">
                 {profile.name}
@@ -185,15 +200,19 @@ export function SeriesChrome({
           ) : null}
           <div className="ff-thero__actions">
             {selected?.register ? (
-              <TournamentRegister
-                tournamentId={selected.id}
-                registrationOpen={selected.register.registrationOpen}
-                started={selected.register.started}
-                academicVerificationRequired={
-                  selected.register.academicVerificationRequired
-                }
-                teams={selected.register.teams}
-              />
+              signedIn ? (
+                <TournamentRegister
+                  tournamentId={selected.id}
+                  registrationOpen={selected.register.registrationOpen}
+                  started={selected.register.started}
+                  academicVerificationRequired={
+                    selected.register.academicVerificationRequired
+                  }
+                  teams={selected.register.teams}
+                />
+              ) : selected.register.registrationOpen ? (
+                <SignInLink label="Sign in to register" small />
+              ) : null
             ) : null}
             {selected?.externalUrl ? (
               <a
@@ -205,7 +224,8 @@ export function SeriesChrome({
                 View on {selected.sourceLabel}
               </a>
             ) : null}
-            {selected?.isExternal ? (
+            {/* Member-only route (it drives provider calls): skipped signed out. */}
+            {selected?.isExternal && signedIn ? (
               <ExternalTournamentRefresh id={selected.id} />
             ) : null}
             {selected ? (
@@ -219,6 +239,8 @@ export function SeriesChrome({
                 member moves along the strip. */}
             <ProfileActions
               profile={profile}
+              claimable={claimable}
+              signedIn={signedIn}
               following={following}
               canEdit={canEdit}
             />

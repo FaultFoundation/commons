@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Script from "next/script";
 
+import { Analytics } from "@/components/Analytics";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteHeaderGate } from "@/components/SiteHeaderGate";
@@ -38,14 +39,6 @@ export const metadata: Metadata = {
   },
 };
 
-// Inline gtag bootstrap as served on the live site (Google Site Kit).
-const GTAG_INLINE = `window.dataLayer = window.dataLayer || [];function gtag(){dataLayer.push(arguments);}
-gtag("set","linker",{"domains":["fault.foundation"]});
-gtag("js", new Date());
-gtag("set", "developer_id.dZTNiMT", true);
-gtag("config", "GT-TNSMBN4N");
-window._googlesitekit = window._googlesitekit || {}; window._googlesitekit.throttledEvents = []; window._googlesitekit.gtagEvent = (name, data) => { var key = JSON.stringify( { name, data } ); if ( !! window._googlesitekit.throttledEvents[ key ] ) { return; } window._googlesitekit.throttledEvents[ key ] = true; setTimeout( () => { delete window._googlesitekit.throttledEvents[ key ]; }, 5 ); gtag( "event", name, { ...data, event_source: "site-kit" } ); };`;
-
 // Parser-blocking, runs before the header paints: stamps the cached
 // signed-in hint (lib/auth-hint.ts) onto <html> so CSS can show the right
 // header control immediately instead of flashing "Sign In" on every load.
@@ -70,15 +63,9 @@ export default function RootLayout({
           {children}
           <SiteFooter />
         </div>
-        <Script
-          src="https://www.googletagmanager.com/gtag/js?id=GT-TNSMBN4N"
-          strategy="afterInteractive"
-        />
-        <Script
-          id="ff-gtag-bootstrap"
-          strategy="afterInteractive"
-          dangerouslySetInnerHTML={{ __html: GTAG_INLINE }}
-        />
+        {/* Google Analytics, public pages only: the component loads the tag
+            itself, and only once a tracked page is reached. */}
+        <Analytics />
         <Script
           src="https://widgets.givebutter.com/latest.umd.cjs?acct=SyOqvC7iDnp3tRJY&p=wordpress"
           strategy="lazyOnload"

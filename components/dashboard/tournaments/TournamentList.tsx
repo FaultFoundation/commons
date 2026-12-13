@@ -209,10 +209,15 @@ export function TournamentList({
   tournaments,
   initialLayout,
   follows = [],
+  signedIn = true,
 }: {
   tournaments: TournamentListEntry[];
   initialLayout: TournamentLayout;
   follows?: string[];
+  /** False on the signed-out public list. Hides the member-only controls —
+      "Only followed" (there are no follows) and the "?" correction buttons
+      (the discovery API answers 401) — rather than offering dead ends. */
+  signedIn?: boolean;
 }) {
   // The head bar's whole state, restored from the member's last visit (see
   // lib/view-state.ts). Filtering stays a plain .filter() over the list the
@@ -222,11 +227,19 @@ export function TournamentList({
     DEFAULT_LIST_STATE,
     reviveListState,
   );
-  const { view, filters, pageSize, page, showPast } = state;
+  const { view, pageSize, page, showPast } = state;
+  // Signed out, a remembered "Only followed" (left by a member whose session
+  // expired in this browser) would empty the list against zero follows — so
+  // it is ignored, without rewriting the stored state.
+  const filters = useMemo(
+    () => (signedIn ? state.filters : { ...state.filters, following: false }),
+    [signedIn, state.filters],
+  );
   const [layout, setLayout] = useState<TournamentLayout>(initialLayout);
   // One shared correction dialog for the whole list — the "?" on any card/hero
   // opens it with that tournament.
   const [correcting, setCorrecting] = useState<TournamentListEntry | null>(null);
+  const onCorrect = signedIn ? setCorrecting : undefined;
   // Which games to show; empty = no filter (every game shows).
   const selectedGames = useMemo(() => new Set(state.games), [state.games]);
 
@@ -353,12 +366,19 @@ export function TournamentList({
           <span className="ff-list-head__divider" aria-hidden="true" />
           <DiscoveryFilters
             value={filters}
-            onChange={(next) => refine({ filters: next })}
+            onChange={(next) =>
+              refine({
+                filters: signedIn
+                  ? next
+                  : { ...next, following: state.filters.following },
+              })
+            }
             countries={[...new Set(tournaments.map((t) => t.country).filter((c): c is string => Boolean(c)))].sort()}
             games={availableGames}
             selectedGames={selectedGames}
             onToggleGame={toggleGame}
             onClearGames={() => refine({ games: [] })}
+            signedIn={signedIn}
           />
         </div>
 
@@ -367,7 +387,7 @@ export function TournamentList({
           type="search"
           value={filters.query}
           onChange={(e) =>
-            refine({ filters: { ...filters, query: e.target.value } })
+            refine({ filters: { ...state.filters, query: e.target.value } })
           }
           placeholder="Search tournaments, organizers or games"
           aria-label="Search tournaments"
@@ -422,16 +442,18 @@ export function TournamentList({
               <FeaturedHero tournament={featured} />
               <div className="ff-tcard__corner">
                 <BrandMarks t={featured} />
-                <CorrectButton onClick={() => setCorrecting(featured)} />
+                {signedIn ? (
+                  <CorrectButton onClick={() => setCorrecting(featured)} />
+                ) : null}
               </div>
             </div>
           ) : null}
 
           {pageItems.length > 0 ? (
             layout === "modern" ? (
-              <CardGrid tournaments={pageItems} onCorrect={setCorrecting} />
+              <CardGrid tournaments={pageItems} onCorrect={onCorrect} />
             ) : (
-              <CompactTable tournaments={pageItems} onCorrect={setCorrecting} />
+              <CompactTable tournaments={pageItems} onCorrect={onCorrect} />
             )
           ) : null}
 
@@ -449,7 +471,7 @@ export function TournamentList({
                 Ongoing tournaments ({past.length})
               </button>
               {showPast ? (
-                <CardGrid tournaments={past} onCorrect={setCorrecting} />
+                <CardGrid tournaments={past} onCorrect={onCorrect} />
               ) : null}
             </div>
           ) : null}
@@ -464,10 +486,12 @@ export function TournamentList({
           />
         </>
       )}
-      <CorrectionDialog
-        tournament={correcting}
-        onClose={() => setCorrecting(null)}
-      />
+      {signedIn ? (
+        <CorrectionDialog
+          tournament={correcting}
+          onClose={() => setCorrecting(null)}
+        />
+      ) : null}
     </>
   );
 }
@@ -717,7 +741,8 @@ function CardGrid({
   onCorrect,
 }: {
   tournaments: TournamentListEntry[];
-  onCorrect: (t: TournamentListEntry) => void;
+  /** Omitted signed out: no "?" button. */
+  onCorrect?: (t: TournamentListEntry) => void;
 }) {
   return (
     <div className="ff-tcard-grid">
@@ -726,7 +751,7 @@ function CardGrid({
           <TournamentCard tournament={t} />
           <div className="ff-tcard__corner">
             <BrandMarks t={t} />
-            <CorrectButton onClick={() => onCorrect(t)} />
+            {onCorrect ? <CorrectButton onClick={() => onCorrect(t)} /> : null}
           </div>
         </div>
       ))}
@@ -762,7 +787,8 @@ function CompactTable({
   onCorrect,
 }: {
   tournaments: TournamentListEntry[];
-  onCorrect: (t: TournamentListEntry) => void;
+  /** Omitted signed out: no "?" button. */
+  onCorrect?: (t: TournamentListEntry) => void;
 }) {
   return (
     <div className="ff-ticket-table-wrap">
@@ -783,7 +809,9 @@ function CompactTable({
               <tr key={t.id}>
                 <td>
                   <span className="ff-ticket-row">
-                    <CorrectButton onClick={() => onCorrect(t)} inline />
+                    {onCorrect ? (
+                      <CorrectButton onClick={() => onCorrect(t)} inline />
+                    ) : null}
                     <span className="ff-ticket-brand">
                       <SourceLogo source={sourceKey(t.source)} />
                       <span className="ff-tcard__brandsep" aria-hidden="true" />

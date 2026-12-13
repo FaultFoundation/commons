@@ -258,12 +258,19 @@ test('tournament transport preserves all values and discovery behavior with fewe
 test('missing session cookies redirect before protected rendering; cookie hints still require page auth', () => {
   const f = fixture();
   try {
-    const { middleware } = f.load('@/middleware');
+    const { middleware, PATHNAME_HEADER } = f.load('@/middleware');
     const { NextRequest } = require('next/server');
-    for (const path of ['/home/', '/tournaments/', '/tournaments/startgg%3A1/']) {
-      const response = middleware(new NextRequest(`https://commons.fault.foundation${path}`));
-      assert.equal(response.status, 307);
-      assert.equal(response.headers.get('location'), 'https://commons.fault.foundation/login/');
+    const response = middleware(new NextRequest('https://commons.fault.foundation/home/'));
+    assert.equal(response.status, 307);
+    assert.equal(response.headers.get('location'), 'https://commons.fault.foundation/login/');
+    // The tournament pages are public: no cookie gate, and the pathname header
+    // the (dashboard) layout reads is set (overwriting any client-sent value).
+    for (const path of ['/tournaments/', '/tournaments/startgg%3A1/', '/tournaments/discovery/series%3Ax/']) {
+      const pass = middleware(new NextRequest(`https://commons.fault.foundation${path}`, {
+        headers: { [PATHNAME_HEADER]: '/forged/' },
+      }));
+      assert.equal(pass.headers.get('x-middleware-next'), '1');
+      assert.equal(pass.headers.get(`x-middleware-request-${PATHNAME_HEADER}`), path);
     }
     for (const name of ['better-auth.session_token', '__Secure-better-auth.session_token']) {
       assert.equal(middleware(new NextRequest('https://commons.fault.foundation/home/', {

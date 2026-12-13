@@ -188,6 +188,43 @@ export function tournamentPath(id: string, _name?: string): string {
   return `/t/${id}/`;
 }
 
+/** The in-portal tournament page for any id — external ids carry a `source:`
+    prefix, so they are percent-encoded exactly as the list's cards link them. */
+export function tournamentPagePath(id: string): string {
+  return `/tournaments/${encodeURIComponent(id)}/`;
+}
+
+/**
+ * The URL search engines should index for a tournament: an internal
+ * (Challonge-backed) one is canonical at its short public bracket `/t/<id>/`,
+ * an external one at its portal page. The `/tournaments/[id]` canonical tag and
+ * the sitemap both come from here, so they can never disagree.
+ */
+export function canonicalTournamentPath(id: string): string {
+  return isTournamentId(id) ? tournamentPath(id) : tournamentPagePath(id);
+}
+
+/** The org's clock: dates shown or published without a time are Eastern days. */
+export const ORG_TIME_ZONE = "America/New_York";
+
+/**
+ * "Sep 4, 2026" as an Eastern calendar day. Workers run in UTC, so an evening
+ * start would otherwise be published as the next day. Falls back to UTC if the
+ * runtime lacks the zone data.
+ */
+export function formatEasternDate(date: Date): string {
+  const options: Intl.DateTimeFormatOptions = {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  };
+  try {
+    return date.toLocaleDateString("en-US", { ...options, timeZone: ORG_TIME_ZONE });
+  } catch {
+    return date.toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
+  }
+}
+
 /** The default share text. Used both as the prefilled compose text on the
     platforms that allow one (X, Bluesky) AND as the link-preview (Open Graph)
     description — Facebook and LinkedIn ignore prefilled text entirely and only

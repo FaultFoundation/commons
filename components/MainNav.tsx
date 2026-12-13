@@ -11,7 +11,8 @@
  * just College Esports News), then the Join Discord and Commons pills, then
  * the avatar — which only exists in the DOM's visible state when a session is
  * present. There is no signed-out header control at all; a logged-out
- * visitor signs in from wherever this app's own auth pages send them.
+ * visitor signs in from the landing hero, the portal rail's "Sign in" on the
+ * public tournament pages, or wherever this app's own auth pages send them.
  *
  * - Desktop: inline links right of the brand, two dropdowns, then the pills.
  * - Compact (<1100px): hamburger opens a full-screen overlay; Escape and

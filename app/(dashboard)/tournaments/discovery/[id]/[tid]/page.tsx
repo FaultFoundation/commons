@@ -1,11 +1,13 @@
 import { headers } from "next/headers";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 
 import { SeriesTournamentPanel } from "@/components/dashboard/tournaments/SeriesTournamentPanel";
 import { getSeriesProfile, safeDecode } from "@/lib/series-profile";
 import { getSessionCached } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
+// Public but noindex, like the series index: the tournament's own canonical URL
+// is what gets indexed, never this series-framed copy of it.
 export const metadata = {
   title: "Tournament",
   robots: { index: false },
@@ -27,8 +29,8 @@ export default async function SeriesTournamentPage({
 }: {
   params: Promise<{ id: string; tid: string }>;
 }) {
+  // Renders signed out; see the layout for what a session adds.
   const session = await getSessionCached();
-  if (!session) redirect("/login/");
 
   const { id: routeId, tid: rawTid } = await params;
   const series = await getSeriesProfile(routeId);
@@ -43,7 +45,7 @@ export default async function SeriesTournamentPage({
     <SeriesTournamentPanel
       entry={entry}
       profileId={series.profile.id}
-      userId={session.user.id}
+      userId={session?.user.id ?? null}
       host={host}
     />
   );

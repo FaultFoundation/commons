@@ -28,7 +28,8 @@ export async function SeriesTournamentPanel({
 }: {
   entry: TournamentListEntry;
   profileId: string;
-  userId: string;
+  /** Null for a signed-out visitor — the series pages are public. */
+  userId: string | null;
   /** Request host, for the absolute share URL (server components can't read it). */
   host: string;
 }) {

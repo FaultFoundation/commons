@@ -88,15 +88,19 @@ portal is member-only, and only some public pages are indexed or measured:
 | `/login/`, `/signup/` | yes | no | yes (bare path, never `?next=`) |
 | `/t/<id>/` | yes | yes — the internal tournament's canonical URL | yes |
 | `/tournaments/` | yes | yes, canonical `/tournaments/` | yes |
-| `/tournaments/<id>/` | yes | yes; canonical is itself (external) or `/t/<id>/` (internal); Discord-sourced, test-named, missing and draft are noindex | yes |
+| `/tournaments/?game=<slug>`, `?region=<code>` | yes | yes when exactly one filter has something upcoming (self-canonical); a game+region combination, an empty filter, `GLOBAL` or an unknown slug is noindex | yes (bare path — the query is dropped) |
+| `/tournaments/<name>-<game>-<source>_<rest>/` | yes | yes; canonical is itself (external) or `/t/<id>/` (internal); Discord-sourced, test-named, missing and draft are noindex. The old `/tournaments/startgg%3A…/` form 308s here | yes |
 | `/tournaments/discovery/…` | yes | no (noindex, but not disallowed) | yes |
 | `/join/<token>/`, `/consent/<token>/`, `/f/<id>/` | yes | no | **never** |
 | Every member tab | no | no | **never** |
 
 - **One definition of "public".** `isPublicPortalPath` (`lib/public-paths.ts`)
-  is exactly `/tournaments` or `/tournaments/…`. Middleware skips its cookie
-  gate for those paths, and the `(dashboard)` layout lets a signed-out request
-  through only when the `x-ff-pathname` header middleware sets is one of them.
+  is exactly `/tournaments` or `/tournaments/…`. Middleware's cookie gate covers
+  only `/home`, so it never blocks them, and the `(dashboard)` layout lets a
+  signed-out request through only when the `x-ff-pathname` header middleware
+  sets is one of them. Middleware's `/tournaments/:path*` matcher entry mirrors
+  the set by hand (series ids contain dots, which the main matcher skips), so a
+  wider public set means widening that entry too.
 - **The layout is a convenience; the page check is the gate.** A shared layout
   is not re-rendered on client navigation, so a visitor who clicks from
   `/tournaments/` to Schedule is stopped only by Schedule's own
@@ -117,8 +121,10 @@ portal is member-only, and only some public pages are indexed or measured:
   those only, as the bare path, and keeps Google switched off everywhere else.
   The `/join/`, `/consent/` and `/f/` URLs are credentials or private links in
   themselves, and `?next=` can carry one, so a new public page is measured only
-  when it is added to that list. GA admin must keep Enhanced measurement off for
-  the web stream (CLAUDE.md, "Public tournament pages, indexing and analytics").
+  when it is added to that list — and a tracked page whose `?next=` points at an
+  untracked one is not measured. GA admin must keep Enhanced measurement off
+  entirely for the web stream: its history, form and outbound-click events carry
+  full URLs (CLAUDE.md, "Public tournament pages, indexing and analytics").
 
 ## Type scale
 
@@ -267,7 +273,7 @@ const [tab, setTab] = usePersistentState<TabId>(
 
 | Key | Surface |
 | --- | --- |
-| `tournaments:list` | The tournaments list head bar: view, filters, games, page, page size, the ongoing-tournaments disclosure. **Universal** — shared with the pinned Home tile *and* the Series & Leagues row, so a filter set on any of them applies to the others. |
+| `tournaments:list` | The tournaments list head bar: view, filters, games, page, page size, the ongoing-tournaments disclosure. **Universal** — shared with the pinned Home tile *and* the Series & Leagues row, so a filter set on any of them applies to the others. On `/tournaments/` a `?game=`/`?region=` in the URL overrides the remembered games/region on arrival (and becomes the memory), and the list keeps those two parameters in step with the filters — see CLAUDE.md "Remembered view state". |
 | `series:open` | Whether the Series & Leagues row is expanded (its fold toggle). Only the fold is series-specific; its filters ride `tournaments:list`. |
 | `tournament-tab:series:<profileId>` | The open section (Overview / Bracket / Standings / Rules) inside a series profile — ONE key for the whole series, so moving along its tournament strip keeps the member on the section they were reading. |
 | `tournament-tab:<id>` | Overview / Bracket / Standings / Rules on a tournament. |
@@ -1171,7 +1177,11 @@ fast loop or `npm run preview` (:3999) for the production-like Workers
 runtime. A change to a public tournament page also wants a private-window pass:
 `/tournaments/`, a tournament and a series render signed out with Sign in in the
 rail, `/home/` still bounces to `/login/`, and `/robots.txt`, `/sitemap.xml`
-and the page's canonical tag agree. The Google tag only loads on the production
+and the page's canonical and robots tags agree (`curl -s <url> | grep -oE
+'<title>[^<]*|rel="canonical"[^>]*|name="robots"[^>]*|application/ld\+json'`).
+Local data is often all in the past, so every filter view reads noindex
+("nothing upcoming") until a future-dated tournament exists; the indexable case
+is covered by `node --test scripts/seo.test.mjs`. The Google tag only loads on the production
 host, so `npm run dev` never contacts Google. Discord flows need `DISCORD_CLIENT_ID/SECRET` in `.dev.vars`;
 verification codes print to the terminal without
 `SUPPORT_EMAIL_APP_PASSWORD`.

@@ -36,7 +36,7 @@ Ships to `commons.fault.foundation`. The public marketing site is a
 | `app/{login,signup}/` | Auth pages (honor `?next=` after signing in) |
 | `app/(dashboard)/` | Member portal tabs with a persistent sidebar and content loading skeletons. Session-gated, except the tournament pages (`/tournaments/…`), which render signed out |
 | `app/t/[id]/` | Public bracket for an internal tournament, and its canonical URL |
-| `app/robots.ts`, `app/sitemap.ts` | Crawl rules, and a request-time sitemap of `/`, `/tournaments/` and every listed tournament's canonical URL |
+| `app/robots.ts`, `app/sitemap.ts` | Crawl rules, and a request-time sitemap of `/`, `/tournaments/` and up to 2000 listed tournaments at their canonical URLs (internal first, then newest external; Discord-sourced excluded) |
 | `app/(dashboard)/teams/[teamId]/`, `app/join/[token]/` | Team management and the invite landing |
 | `app/(dashboard)/forms/`, `app/f/[id]/` | Sign-up forms: the organizer's builder/responses and the public form link |
 | `app/api/auth/[...all]/` | Better Auth route handler |
@@ -47,8 +47,9 @@ Ships to `commons.fault.foundation`. The public marketing site is a
 | `lib/tournaments.ts`, `lib/challonge.ts` | Cached tournament snapshots and the sole Challonge API client |
 | `lib/ow-stats.ts`, `lib/overfast.ts` | Overwatch player statistics: snapshot writer/reader + the sole OverFast API client |
 | `lib/player-data.ts`, `lib/player-data-sync.ts` | Cross-provider player data: external FACEIT/start.gg teams + match history (sync core mirrored into the `ow-data` Worker) |
-| `lib/public-paths.ts` | Which portal paths render signed out (the tournament pages) — shared by middleware, the dashboard layout and analytics |
+| `lib/public-paths.ts` | Which portal paths render signed out (the tournament pages) — shared by the dashboard layout and analytics |
 | `lib/analytics-shared.ts` | Google Analytics: the measurement ID and the allowlist of pages that may be measured |
+| `lib/seo-shared.ts`, `lib/seo.ts`, `components/JsonLd.tsx` | Search and link previews: page titles/descriptions, the `/tournaments/?game=`/`?region=` filter URLs and their indexing rules, region labels, Open Graph fields, and schema.org JSON-LD (Organization, WebSite, Event, BreadcrumbList) |
 | `lib/lfg-shared.ts` | Shapes for the matchmaking (LFG/LFM) JSON columns |
 | `lib/signup-forms.ts`, `lib/signup-forms-shared.ts` | Sign-up forms: requirement checks, the bucket/question registry, and the export columns behind CSV, PDF and platform lists |
 | `db/schema.ts` | Drizzle schema: Better Auth tables + `profiles` |
@@ -59,6 +60,7 @@ Ships to `commons.fault.foundation`. The public marketing site is a
 | `styles/theme.css` | The `ff-` design system (imported last) |
 | `styles/wp-globals.css` | Brand tokens (`--wp--preset--*`) + element base styles — **do not edit** |
 | `public/wp-content/uploads/` | Logo and favicons, kept at their original paths |
+| `public/og/` | The default link-preview image (a 1200×630 crop of `public/screenshots/tournaments-list.jpg`), used by pages without their own banner |
 
 How to extend the dashboard without breaking its conventions:
 [docs/dashboard-guide.md](docs/dashboard-guide.md).

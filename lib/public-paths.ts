@@ -1,6 +1,8 @@
 // Which portal (`app/(dashboard)/`) paths render for signed-out visitors.
-// Pure and dependency-free: imported by middleware (edge), the dashboard
-// layout (server) and the analytics allowlist (client).
+// Pure and dependency-free: imported by the dashboard layout (server) and the
+// analytics allowlist (client). Middleware doesn't call it — its cookie gate
+// covers only /home — but its `/tournaments/:path*` matcher entry mirrors this
+// set by hand, so widen both together.
 //
 // Only the tournament pages are public. The list, every tournament detail page
 // and the series pages under /tournaments/discovery/ hold the same global data

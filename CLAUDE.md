@@ -92,7 +92,8 @@ install scripts may run — bump it with them, or npm 11 skips the native instal
 run with `node --test scripts/*.test.mjs` (Node 22.13+ for `node:sqlite`); they
 execute the real Drizzle queries against real SQLite with mocked provider I/O —
 `server-efficiency`, `discovery`, `statistics-formats`, `faceit-scouting`,
-`signup-forms`, and the legacy import's own `migrate-legacy-bot-data`. The
+`signup-forms`, `seo` (readable tournament URLs, list filter presets and their
+indexing rules), and the legacy import's own `migrate-legacy-bot-data`. The
 `leagueos` "screenshot leagues group…" case already fails on the Oct 7 2026
 `main`; it is not a regression signal for unrelated work. `npm run lint` runs the
 deprecated `next lint`, and ESLint isn't installed — it drops into an
@@ -217,11 +218,10 @@ row, not by column. Layer comments in the file mark the tiers.
 
 `lib/teams-shared.ts`, `staff-shared.ts`, `tickets-shared.ts`,
 `registration-shared.ts`, `lfg-shared.ts`, `integrations-shared.ts`,
-`signup-forms-shared.ts`, `analytics-shared.ts` are
+`signup-forms-shared.ts`, `analytics-shared.ts`, `seo-shared.ts` are
 importable from **client**
 components: they must stay free of server-only imports (db, cloudflare context).
-`next-path.ts` and `public-paths.ts` follow the same rule without the suffix
-(middleware imports `public-paths.ts` too).
+`next-path.ts` and `public-paths.ts` follow the same rule without the suffix.
 Constants, enums, labels, and pure validators live there; the server-only
 counterpart (`teams.ts`, `staff.ts`, `tickets.ts`) does the D1 work.
 
@@ -305,6 +305,23 @@ remembered tab is Match Data would still pay one OverFast round trip per visit.
 An explicit URL wins over memory: `?tab=` in `TournamentChrome` and
 `?tab=`/`?team=` on `/statistics` are applied in an effect declared *after* the
 hook, and become the remembered tab from then on.
+
+**The one filter that lives in the URL.** `/tournaments/?game=<slug>` and
+`?region=<code>` exist so search engines can index a per-game and per-region
+list (see "Public tournament pages, indexing and analytics"), which means the
+SERVER renders from them — so, by the rule above, they can't be localStorage
+alone. The page resolves them (`resolveListPreset`,
+[lib/seo-shared.ts](lib/seo-shared.ts)) and hands `TournamentList` a `preset`
+that is its `fallback`, so the HTML is the filtered list. On mount an effect
+declared after the hook lays the URL's games/countries over the remembered
+state — only those facets, so a member's other filters survive following a game
+link — and remembers the result; because it runs in the same effect pass as the
+restore, React batches the two and the filter never flickers out. The other way
+round, once restored the list `history.replaceState`s the address bar to name
+the shown game/region (a parameter only when exactly one is selected), with no
+server render. Only the `/tournaments/` page passes `syncUrl`: the pinned Home
+tile shares `tournaments:list` and must never rewrite `/home/`'s URL. Every
+other facet — venue, search, paging, view — stays out of the URL.
 
 `TournamentList` keeps its whole head-bar state in ONE persisted object
 (`ListState`) rather than six `useState`s — restoring is then one atomic change,
@@ -462,8 +479,10 @@ The tournament pages are the portal's only signed-out surface: `/tournaments/`,
 every `/tournaments/<id>/`, and the series pages under `/tournaments/discovery/`.
 [lib/public-paths.ts](lib/public-paths.ts) `isPublicPortalPath` is the one
 definition — exactly `/tournaments` or `/tournaments/…`, never
-`/admin/tournaments/` — and it is pure, because middleware, the dashboard layout
-and the analytics allowlist all import it.
+`/admin/tournaments/` — and it is pure, because the dashboard layout (server)
+and the analytics allowlist (client) both import it. Middleware doesn't call it
+(its cookie gate covers only `/home`), but its `/tournaments/:path*` matcher
+entry mirrors the set by hand: widen the two together.
 
 - **Three layers, and only the last one is the gate.** [middleware.ts](middleware.ts)
   no longer cookie-gates `/tournaments` (`/home` still is).
@@ -478,8 +497,12 @@ and the analytics allowlist all import it.
 - **Signed out: the same data, without the member pieces.** The pages take a
   nullable `userId`; with none they skip follows, registerable teams and the
   after-paint refreshes (`DashboardDataRefresh`, `ExternalTournamentRefresh` —
-  both routes are member-only and drive provider calls, so anonymous visitors and
-  crawlers never start provider I/O). Register becomes "Sign in to register"
+  both routes are member-only and drive provider calls, so a signed-out visit
+  never starts the list-wide Challonge reconciliation or a cen-scraper top-up).
+  An internal tournament's view still rebuilds that one tournament's cached
+  Challonge snapshot on read for any viewer, crawlers included — once per
+  `SNAPSHOT_TTL_MS` window on one shared row, exactly as `/t/<id>/` and its poll
+  route always have. Register becomes "Sign in to register"
   (only while registration is open), Follow becomes "Sign in to follow", and the
   rail shows "Sign in". All three are one client
   [SignInLink](components/auth/SignInLink.tsx), which returns to `usePathname()`
@@ -496,18 +519,72 @@ and the analytics allowlist all import it.
   hand every visitor the edit form. The shell writes the density cookie only for
   members: writing the default for a visitor would mask a member's saved
   `profiles.density` after they sign in, since the cookie is read first.
-- **Indexing.** robots.txt no longer disallows `/tournaments/`. The list is
-  indexable with canonical `/tournaments/`. `/tournaments/[id]` builds its
-  metadata in `generateMetadata`: the title is the tournament name, and the
-  description is built only from game, Eastern start date and source — never the
-  provider's description prose, which is organizer-written markdown/HTML we don't
-  vouch for. Canonicals come from `canonicalTournamentPath`
-  ([lib/tournaments-shared.ts](lib/tournaments-shared.ts)): an internal tournament
-  is canonical at `/t/<id>/`, an external one at its portal page. [app/sitemap.ts](app/sitemap.ts)
-  uses the same builder over `loadTournamentEntries()` minus Discord-sourced
-  entries (capped at 2000), so the sitemap and the canonical tags cannot
-  disagree. It is `force-dynamic`: a static sitemap would be built without the D1
-  binding and silently ship its two-page fallback forever.
+- **Indexing.** robots.txt no longer disallows `/tournaments/`. The vocabulary
+  (site name, titles, descriptions, filter URLs, region labels) is
+  [lib/seo-shared.ts](lib/seo-shared.ts); JSON-LD and the per-tournament metadata
+  both tournament routes share are [lib/seo.ts](lib/seo.ts).
+  - **Titles are brand-first and absolute**: "Esports Commons | Overwatch –
+    {Tournament} Results and Bracket", "Esports Commons | {Game} Tournaments:
+    Upcoming Brackets and Results", "Esports Commons: Every Tournament in One
+    Place". `title: { absolute }` keeps the root layout's " - The Fault
+    Foundation" template off them. Descriptions are built only from structured
+    facts — game, Eastern date, venue, organizer, platform, entrants — never the
+    provider's description prose, which is organizer-written markdown/HTML we
+    don't vouch for. `tournamentVenue` says "in {city}" only when start.gg gave a
+    city (its city/country come from the venue address), "online" for FACEIT,
+    LeagueOS and our own events, and nothing it can't support.
+  - **Readable tournament URLs.** An external tournament lives at
+    `/tournaments/<name>-<game>-<source>_<rest>/`
+    (`/tournaments/winter-clash-overwatch-startgg_956899_g44087/`):
+    `tournamentPagePath` swaps the id's colons for `_`, which no id contains and
+    `slugifyName` never emits, so `tournamentIdFromParam` can read the id back
+    from the first `_` and ignores the slug — a rename never orphans a link, and
+    the canonical names the current slug. Always pass the name and game when
+    building one; without them you get the bare id form, which works but isn't
+    canonical. The old percent-encoded form (`startgg%3A…`) 308s to the id form
+    in [middleware.ts](middleware.ts) (`legacyTournamentPath`) — it has to be
+    middleware, because below the dashboard loading boundary a page's
+    `redirect()` is a client-side hop, not a status code. Internal tournaments
+    keep `/t/<id>/` (and `/tournaments/<id>/` in the rail).
+  - **The list and its filter views.** `/tournaments/` is indexable (canonical
+    itself) — it is the hub that links into every tournament, so it was
+    deliberately NOT made noindex. `?game=<slug>` and `?region=<code>` are the
+    same page with one filter preset, rendered filtered on the server (see
+    "Remembered view state"), each with its own title, description and
+    self-canonical. Exactly one filter with something upcoming is indexable
+    (`listPageSeo`); a game+region combination, a filter with nothing upcoming,
+    and `GLOBAL` are noindex; a slug that matches nothing listed is noindex with
+    no canonical. Region codes mix start.gg's ISO countries with FACEIT's server
+    regions, and `regionLabel` spells both out (FACEIT's reading wins NA/SA).
+  - **Canonicals come from `canonicalTournamentPath`**
+    ([lib/tournaments-shared.ts](lib/tournaments-shared.ts)): an internal
+    tournament is canonical at `/t/<id>/`, an external one at its readable
+    portal page. [app/sitemap.ts](app/sitemap.ts) uses the same builder over
+    `loadTournamentEntries()` minus Discord-sourced entries (capped at 2000), and
+    lists exactly the filter views `listPageSeo` calls indexable, so the sitemap,
+    the canonical tags and the robots tags cannot disagree. `lastModified` is set
+    only for concluded tournaments (their end date); live ones have no honest
+    per-row time on the list. It is `force-dynamic`: a static sitemap would be
+    built without the D1 binding and silently ship its two-page fallback forever.
+  - **Links in.** The header (`MainNav`), footer and homepage link
+    `/tournaments/`; the homepage's "Find a tournament" bubble links the
+    `FEATURED_GAMES` filter views (a fixed list, because the homepage reads no
+    data and stays static); every external tournament's Game and Location facts
+    link their filter views. Without these the tournament pages were reachable
+    only through the sitemap.
+  - **Link previews and JSON-LD.** Every public page sets Open Graph + Twitter
+    through `previewMetadata` — all of it each time, because Next replaces a
+    parent's `openGraph` rather than merging it. A tournament uses its provider
+    banner, anything else the 1200×630 `public/og/tournaments.jpg`. The homepage
+    carries Organization (NGO) + WebSite (site name "Esports Commons") JSON-LD;
+    every tournament carries Event + BreadcrumbList (Home › Tournaments › Game ›
+    Tournament) — on `/t/<id>/` for an internal one, since that is its canonical.
+    Online events get `VirtualLocation`; Google gives Event rich results only to
+    physical venues, so expect understanding, not a rich result.
+    [components/JsonLd.tsx](components/JsonLd.tsx) escapes `<` so organizer text
+    can't close the script element.
+  - Each tournament page's visible title is its one `<h1>` (the hero); embedded
+    in a series, the series shell owns the hero instead.
   - Missing or draft → `{ title, robots: noindex }` and no canonical (the
     `/t/[id]` pattern). Discord-sourced and test-named tournaments are noindex,
     and so are the series pages — which must stay crawlable, because a crawler
@@ -515,8 +592,13 @@ and the analytics allowlist all import it.
   - A page can't export both `metadata` and `generateMetadata`; `next build`
     catches that, `tsc` does not.
   - `getExternalTournament` is React-`cache`d so the metadata and the page share
-    one cen-sql batch. The cache key is the decoded id, so decode the route param
-    exactly as the page does.
+    one cen-sql batch. The cache key is the decoded id, so both go through
+    `tournamentIdFromParam`. The list's metadata and page share
+    `loadTournamentEntries()` the same way.
+  - **Outside this repo:** Cloudflare's managed robots.txt prepends its own
+    `User-agent: *` group (Content-Signal + AI-bot blocks) above `app/robots.ts`'s.
+    Compliant crawlers merge same-agent groups, so it's harmless, but it lives
+    in the Cloudflare dashboard, not here.
 - **Google Analytics measures the public pages and nothing else.**
   [components/Analytics.tsx](components/Analytics.tsx), mounted once in
   `app/layout.tsx`, replaced the WordPress Site Kit snippet, which sent every
@@ -531,17 +613,26 @@ and the analytics allowlist all import it.
   - `send_page_view: false`; each page view is sent by hand with the bare path
     (no query, no fragment) as `page_location`, a per-kind title — never
     `document.title`, which during a client navigation can still be the previous
-    member page's — and a referrer that is at most another site's origin. A
-    same-site `document.referrer` is the full URL: after `/join/<token>/` →
-    `/login/`, it is the invite link.
-  - The same fields are pinned with `gtag("set")` for the events GA sends by
-    itself, and `window["ga-disable-<id>"]` switches GA off on every untracked
-    page. Reads only `usePathname()`: `headers()` in the root layout would make
-    every route dynamic.
+    member page's — and a referrer that is never `document.referrer`: an
+    external site's origin on entry, else our own previous public page or root.
+    A same-site `document.referrer` is the full URL: after `/join/<token>/` →
+    `/login/`, it is the invite link. Campaign (`utm_*`/`gclid`) attribution
+    goes with the query string — deliberately.
+  - A tracked path is still not measured when its `?next=` points at an
+    untracked page (`/login/?next=/join/<token>/`): the URL in the bar then
+    carries a private link, and GA's own events report URLs we don't control.
+  - `page_location`, `page_title` and `page_referrer` are also pinned with
+    `gtag("set")` for the events GA sends by itself (engagement time), and
+    `window["ga-disable-<id>"]` switches GA off on every untracked page. The
+    pinning does NOT cover event-specific parameters such as a form event's
+    `form_destination` (the form's resolved action — the full URL, `?next=`
+    included) or an outbound click's `link_url`. Reads only `usePathname()`:
+    `headers()` in the root layout would make every route dynamic.
   - **One part lives in GA admin, not code.** The web stream's Enhanced
-    measurement must stay off — at minimum "Page changes based on browser
-    history events". With it on, GA sends its own full-URL page view on every
-    client-side navigation, member pages included, and no code here can stop it.
+    measurement must be **off entirely**. Its history-change page views send
+    the full URL on every client-side navigation, member pages included, and
+    its form-interaction and outbound-click events carry the URLs above; no code
+    here can stop either.
 
 ### The tabbed tournament view (both internal and external)
 
@@ -878,10 +969,12 @@ local dev).
 - The list ([app/(dashboard)/tournaments/page.tsx](app/(dashboard)/tournaments/page.tsx)) merges both
   into one `TournamentListEntry[]`; external cards carry a `source`, show the
   scraped `banner_url`, and link **into** the branded Commons view (not out).
-  Their ids carry a `source:` prefix, so the card links percent-encode them and
-  [app/(dashboard)/tournaments/[id]/page.tsx](app/(dashboard)/tournaments/[id]/page.tsx) `safeDecode`s
-  the param and branches: `isTournamentId` (6-digit) → internal; otherwise
-  external. A start.gg tournament runs several games as sibling events, so it
+  Their ids carry a `source:` prefix, so the card links use the readable
+  `tournamentPagePath` form (colons → `_`, behind a name+game slug — see
+  "Indexing" above) and
+  [app/(dashboard)/tournaments/[id]/page.tsx](app/(dashboard)/tournaments/[id]/page.tsx)
+  reads the id back with `tournamentIdFromParam` and branches: `isTournamentId`
+  (6-digit) → internal; otherwise external. A start.gg tournament runs several games as sibling events, so it
   projects to one external row **per game** (`startgg:<id>:g<videogameId>`) —
   each is its own card and its own detail page; they share `source_tournament_id`
   and are regrouped into one series (see the discovery section). It routes via

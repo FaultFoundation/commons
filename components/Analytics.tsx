@@ -11,6 +11,7 @@ import {
   GA_SCRIPT_SRC,
   analyticsPageTitle,
   analyticsPath,
+  isTrackedPath,
 } from "@/lib/analytics-shared";
 
 type Gtag = (...args: unknown[]) => void;
@@ -36,6 +37,17 @@ function doNotTrack(): boolean {
   const win = window as Window & { doNotTrack?: string };
   const value = nav.doNotTrack ?? win.doNotTrack ?? nav.msDoNotTrack;
   return value === "1" || value === "yes";
+}
+
+/**
+ * `/login/?next=/join/<token>/` has a public path but carries a private link in
+ * its query. GA's own events report URLs we can't pin — a form event's
+ * `form_destination` is the form's resolved action, i.e. this full URL — so a
+ * page whose `next` points anywhere untracked is not measured at all.
+ */
+function carriesPrivateNext(): boolean {
+  const next = new URLSearchParams(window.location.search).get("next");
+  return next !== null && !isTrackedPath(next);
 }
 
 /** GA's own kill switch, read before each hit it sends or cookie it sets. */
@@ -73,8 +85,9 @@ function boot(): void {
   gtag("js", new Date());
   gtag("set", "linker", { domains: GA_LINKER_DOMAINS });
   // No automatic page views: every one is sent below, for allowlisted paths.
-  // (GA's enhanced measurement can still send its own on history changes
-  // unless that is switched off in GA admin — see CLAUDE.md.)
+  // GA's Enhanced measurement can still send its own events — history-change
+  // page views, form and outbound-click events, all carrying full URLs — unless
+  // it is switched off entirely in GA admin (see CLAUDE.md).
   gtag("config", GA_MEASUREMENT_ID, { send_page_view: false });
   // Commands queue in dataLayer, so they run in order once this arrives.
   const script = document.createElement("script");
@@ -94,7 +107,8 @@ function boot(): void {
  *   per-kind title, and a referrer that is at most another site's origin.
  * - The same fields are pinned with `set`, so the events GA sends by itself
  *   (engagement time) carry the last public page, never the URL in the bar.
- * - On any untracked page GA is switched off until the next tracked one.
+ * - On any untracked page — or a public one whose `?next=` names an untracked
+ *   one — GA is switched off until the next tracked page.
  *
  * Reads only `usePathname()`: `useSearchParams` would need a Suspense boundary
  * in the root layout, and calling `headers()` there would make every route —
@@ -108,9 +122,10 @@ export function Analytics() {
     if (window.location.hostname !== ANALYTICS_HOSTNAME) return;
     if (doNotTrack()) return;
 
-    const path = analyticsPath(pathname);
+    const path = carriesPrivateNext() ? null : analyticsPath(pathname);
     if (!path) {
-      // A member page, an invite, a consent link or a form: nothing is sent.
+      // A member page, an invite, a consent link, a form, or a public page whose
+      // `?next=` is one of those: nothing is sent.
       if (booted) setDisabled(true);
       lastLocation = null;
       return;

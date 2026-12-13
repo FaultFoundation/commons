@@ -2,117 +2,52 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 
-import { sourceKey } from "@/components/brand/SourceLogo";
+import { JsonLd } from "@/components/JsonLd";
 import { ExternalTournamentView } from "@/components/dashboard/tournaments/ExternalTournamentView";
 import { InternalTournamentView } from "@/components/dashboard/tournaments/InternalTournamentView";
-import { SOURCE_LABELS } from "@/components/dashboard/tournaments/tournament-view-shared";
-import { isTestTournamentName } from "@/lib/discovery-audience";
 import { getExternalTournament } from "@/lib/external-tournaments";
-import { listGames } from "@/lib/games";
+import { externalTournamentSeo, internalTournamentSeo } from "@/lib/seo";
 import { getSessionCached } from "@/lib/session";
 import { getTournament } from "@/lib/tournaments";
 import {
   canonicalTournamentPath,
-  formatEasternDate,
-  isDiscordSourced,
   isPublic,
   isTournamentId,
+  tournamentIdFromParam,
   tournamentShareText,
 } from "@/lib/tournaments-shared";
 
 // Reads the session (optional here) and D1 per request.
 export const dynamic = "force-dynamic";
 
-/** Decode a route param, tolerating a malformed sequence rather than throwing. */
-function safeDecode(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
 /** Missing, draft, or otherwise not ours to index: a plain title, no canonical
     pointing at a page that 404s (the same fallback `/t/[id]` uses). */
 const UNLISTED: Metadata = { title: "Tournament", robots: { index: false } };
 
 /**
- * "Overwatch 2 tournament on start.gg, Sep 4, 2026 (ET). Bracket, standings and
- * results on The Commons." Built only from our own structured facts — never
- * from the provider's description/About text, which is organizer-written prose
- * (often markdown mixed with raw HTML) we neither control nor vouch for.
- */
-function describeTournament({
-  game,
-  startAt,
-  where,
-}: {
-  game: string | null;
-  startAt: Date | null;
-  /** "on start.gg" / "run by The Fault Foundation". */
-  where: string;
-}): string {
-  const date = startAt ? `, ${formatEasternDate(startAt)} (ET)` : "";
-  return `${game ?? "Esports"} tournament ${where}${date}. Bracket, standings and results on The Commons.`;
-}
-
-/**
  * Public and indexable (lib/public-paths.ts), so every tournament gets its own
- * title, description and canonical. Shares the page's reads: both
- * `getExternalTournament` and `getTournament` are React-`cache`d, and the id is
- * decoded exactly as the page decodes it so the cache key matches.
+ * title, description, canonical, link preview and JSON-LD (lib/seo.ts). Shares
+ * the page's reads: `getExternalTournament`, `getTournament` and the game
+ * lookup are React-`cache`d, and the param goes through the same
+ * `tournamentIdFromParam` as the page so the cache keys match.
  */
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
-  const id = safeDecode((await params).id);
+  const id = tournamentIdFromParam((await params).id);
 
   if (!isTournamentId(id)) {
     const external = await getExternalTournament(id);
-    if (!external) return UNLISTED;
-    const source = sourceKey(external.source);
-    return {
-      title: external.name,
-      description: describeTournament({
-        game: external.game,
-        startAt: external.startAt,
-        where: `on ${SOURCE_LABELS[source] ?? external.source}`,
-      }),
-      alternates: { canonical: canonicalTournamentPath(id) },
-      // Discord-sourced tournaments are experimental and shown only inside a
-      // series; test events are dropped from the list. Neither is kept out of
-      // reach by URL, but neither belongs in a search index (or the sitemap).
-      ...(isDiscordSourced(external) || isTestTournamentName(external.name)
-        ? { robots: { index: false } }
-        : {}),
-    };
+    return external ? externalTournamentSeo(external).metadata : UNLISTED;
   }
 
   const tournament = await getTournament(id);
   if (!tournament || !isPublic(tournament.status)) return UNLISTED;
-  // The row carries only the game id; the registry is a small seeded table.
-  let game: string | null = null;
-  if (tournament.gameId) {
-    try {
-      game = (await listGames()).find((g) => g.id === tournament.gameId)?.name ?? null;
-    } catch {
-      game = null;
-    }
-  }
-  return {
-    title: tournament.name,
-    description: describeTournament({
-      game,
-      startAt: tournament.startsAt,
-      where: `run by ${SOURCE_LABELS.commons}`,
-    }),
-    // The short public bracket `/t/<id>/` is the internal tournament's
-    // canonical URL; this in-portal page is the same tournament with the rail.
-    alternates: { canonical: canonicalTournamentPath(id) },
-    ...(isTestTournamentName(tournament.name) ? { robots: { index: false } } : {}),
-  };
+  // The short public bracket `/t/<id>/` is the internal tournament's canonical
+  // URL; this in-portal page is the same tournament with the rail.
+  return (await internalTournamentSeo(tournament)).metadata;
 }
 
 /**
@@ -123,6 +58,13 @@ export async function generateMetadata({
  * tournament strip (`/tournaments/discovery/<series>/<tid>/`), so a tournament
  * looks and behaves the same whichever way it was opened.
  *
+ * The param is `<name>-<game>-<source>_<rest>` for an external tournament (see
+ * `tournamentPagePath`); only the id half is read, so an outdated slug still
+ * resolves and the canonical tag names the current one. The redirect from the
+ * old percent-encoded form happens in middleware, not here: below the
+ * dashboard loading boundary the response has already started streaming, so a
+ * `redirect()` here would degrade to a client-side hop instead of a real 308.
+ *
  * Renders signed out (lib/public-paths.ts). A visitor gets the same read-only
  * view; the member-only pieces — registerable teams and the after-paint
  * scraper refresh — need a session, and their actions/routes re-check it.
@@ -132,27 +74,25 @@ export default async function TournamentPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id: rawId } = await params;
-  // External ids carry a `source:` prefix, so the card links encode them; Next
-  // hands the param back still-encoded. Internal 6-digit ids are unaffected.
-  const id = safeDecode(rawId);
+  const id = tournamentIdFromParam((await params).id);
   const [hdrs, session] = await Promise.all([headers(), getSessionCached()]);
   const userId = session?.user.id ?? null;
 
   const host = hdrs.get("host") ?? "commons.fault.foundation";
 
-  // External (start.gg / FACEIT) tournaments carry a `source:` prefixed id and
-  // are served the branded read-only view from the cen-sql projection. Internal
-  // Challonge-backed tournaments (6-digit ids) fall through to the flow below.
+  // External (start.gg / FACEIT / LeagueOS) tournaments carry a `source:`
+  // prefixed id and are served the branded read-only view from the cen-sql
+  // projection. Internal Challonge-backed tournaments (6-digit ids) fall
+  // through to the flow below.
   if (!isTournamentId(id)) {
     const external = await getExternalTournament(id);
     if (!external) notFound();
     return (
       <>
-        <h1 className="screen-reader-text">{external.name}</h1>
+        <JsonLd data={externalTournamentSeo(external).jsonLd} />
         <ExternalTournamentView
           tournament={external}
-          shareUrl={`https://${host}/tournaments/${encodeURIComponent(id)}/`}
+          shareUrl={`https://${host}${canonicalTournamentPath(external.id, external.name, external.game)}`}
           shareMessage={tournamentShareText(external.name)}
           refresh={userId !== null}
         />
@@ -164,6 +104,7 @@ export default async function TournamentPage({
   // Drafts are staff-only; members can't see them.
   if (!tournament || !isPublic(tournament.status)) notFound();
 
+  // No JSON-LD here: this page's canonical is `/t/<id>/`, which carries it.
   return (
     <InternalTournamentView
       tournament={tournament}

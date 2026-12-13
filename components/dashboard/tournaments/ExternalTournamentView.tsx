@@ -1,4 +1,5 @@
 import { TournamentBannerImage } from "./TournamentBannerImage";
+import Link from "next/link";
 import { TOURNAMENT_FORMAT_LABELS } from "@/lib/tournaments-shared";
 import { Fragment, type ReactNode } from "react";
 
@@ -32,6 +33,7 @@ import {
   minOrderKey,
 } from "@/lib/bracket-graph-shared";
 import { resolveExternalFormat, externalFormatStages } from "@/lib/tournament-format";
+import { regionLabel, tournamentListPath } from "@/lib/seo-shared";
 import { StageTabs, type StageTab } from "@/components/dashboard/tournaments/StageTabs";
 import {
   computeRRStandings,
@@ -585,9 +587,21 @@ export function ExternalTournamentView({
   const rulesUrl = description && isBareUrl(description) ? description : null;
   const hasAbout = hasLayout || Boolean(prose);
 
-  const location = [tournament.city, tournament.country]
-    .filter(Boolean)
-    .join(", ");
+  // The country is a code (start.gg's ISO country, FACEIT's server region);
+  // spell it out, and link it to that region's list.
+  const country = tournament.country;
+  const location =
+    tournament.city || country ? (
+      <>
+        {tournament.city}
+        {tournament.city && country ? ", " : null}
+        {country ? (
+          <Link href={tournamentListPath({ region: country })} prefetch={false}>
+            {regionLabel(country)}
+          </Link>
+        ) : null}
+      </>
+    ) : null;
   const stageFormats = externalFormatStages(tournament.events);
   if (tournament.source === "leagueos") {
     const firstMatch = (stage: typeof stageFormats[number]) => Math.min(...stage.events.flatMap(e => e.matches)
@@ -600,7 +614,18 @@ export function ExternalTournamentView({
       ? stageFormats.map(stage => `${stage.name ?? "Stage"}: ${stage.format ? TOURNAMENT_FORMAT_LABELS[stage.format] : "Unconfirmed"}`).join(" · ")
       : "Unconfirmed",
   }];
-  if (tournament.game) details.push({ label: "Game", node: tournament.game });
+  // Each tournament links its game's filtered list — how search engines (and
+  // people) get from one event to every other event in that game.
+  if (tournament.game) {
+    details.push({
+      label: "Game",
+      node: (
+        <Link href={tournamentListPath({ game: tournament.game })} prefetch={false}>
+          {tournament.game}
+        </Link>
+      ),
+    });
+  }
   if (location) details.push({ label: "Location", node: location });
   const startsAt = formatDateTime(tournament.startAt);
   if (startsAt) details.push({ label: "Starts", node: startsAt });
@@ -679,7 +704,9 @@ export function ExternalTournamentView({
           >
             {statusLabel(tournament.status)}
           </span>
-          <h2 className="ff-thero__title">{tournament.name}</h2>
+          {/* The page's one h1. Embedded in a series this header isn't
+              rendered at all — the series shell owns the hero. */}
+          <h1 className="ff-thero__title">{tournament.name}</h1>
         </div>
       </div>
       <div className="ff-thero__body">

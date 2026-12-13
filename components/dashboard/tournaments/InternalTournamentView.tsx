@@ -221,7 +221,9 @@ export async function InternalTournamentView({
           >
             {TOURNAMENT_STATUS_LABELS[tournament.status] ?? tournament.status}
           </span>
-          <h2 className="ff-thero__title">{tournament.name}</h2>
+          {/* The page's one h1 (embedded in a series, the shell owns the
+              hero and this header isn't rendered). */}
+          <h1 className="ff-thero__title">{tournament.name}</h1>
         </div>
       </div>
       <div className="ff-thero__body">
@@ -418,12 +420,5 @@ export async function InternalTournamentView({
   );
 
   // Inside a series the shell already provides `.ff-tview` and the heading.
-  return embedded ? (
-    chrome
-  ) : (
-    <>
-      <h1 className="screen-reader-text">{tournament.name}</h1>
-      <div className="ff-tview">{chrome}</div>
-    </>
-  );
+  return embedded ? chrome : <div className="ff-tview">{chrome}</div>;
 }

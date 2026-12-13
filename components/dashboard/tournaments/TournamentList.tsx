@@ -12,9 +12,10 @@ import {
   type DiscoveryFilters as Filters,
 } from "@/lib/discovery-shared";
 import { CorrectionDialog } from "./DiscoveryActions";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { usePersistentState } from "@/lib/view-state";
+import { gameSlug, regionSlug } from "@/lib/seo-shared";
+import { readViewState, usePersistentState } from "@/lib/view-state";
 
 import { GameLogo } from "@/components/brand/GameLogo";
 import { SourceLogo, sourceKey } from "@/components/brand/SourceLogo";
@@ -23,6 +24,7 @@ import {
   TOURNAMENT_LAYOUT_COOKIE_MAX_AGE,
   TOURNAMENT_FORMAT_LABELS,
   TOURNAMENT_STATUS_LABELS,
+  tournamentPagePath,
   type TournamentLayout,
   type TournamentFormat,
   type TournamentStatus,
@@ -137,6 +139,24 @@ export function reviveListState(stored: unknown): ListState | undefined {
   };
 }
 
+/**
+ * The /tournaments/ page's URL filter (`?game=`, `?region=`), already resolved
+ * to the names and codes entries carry. It only ever names games and regions;
+ * every other facet stays a remembered preference.
+ */
+export type ListPresetFilters = { games: string[]; countries: string[] };
+
+/** `base` with the URL's facets laid over it — and only those, so a member's
+    other remembered facets survive following a game link. Back to page 1. */
+function withPreset(base: ListState, preset: ListPresetFilters): ListState {
+  return {
+    ...base,
+    games: preset.games,
+    filters: { ...base.filters, countries: preset.countries },
+    page: 1,
+  };
+}
+
 /** A compact page-number window: first, last, and the pages around the current
     one, with "…" gaps. */
 function pageWindow(current: number, total: number): (number | "…")[] {
@@ -210,6 +230,8 @@ export function TournamentList({
   initialLayout,
   follows = [],
   signedIn = true,
+  preset = null,
+  syncUrl = false,
 }: {
   tournaments: TournamentListEntry[];
   initialLayout: TournamentLayout;
@@ -218,15 +240,53 @@ export function TournamentList({
       "Only followed" (there are no follows) and the "?" correction buttons
       (the discovery API answers 401) — rather than offering dead ends. */
   signedIn?: boolean;
+  /** The URL's game/region filter (the /tournaments/ page only). */
+  preset?: ListPresetFilters | null;
+  /** Keep `?game=`/`?region=` in step with the filters. Only the page that
+      owns the URL sets this — the pinned Home tile must never rewrite it. */
+  syncUrl?: boolean;
 }) {
   // The head bar's whole state, restored from the member's last visit (see
   // lib/view-state.ts). Filtering stays a plain .filter() over the list the
   // server already sent, so remembering it costs no request and no Worker CPU.
-  const [state, setState] = usePersistentState<ListState>(
+  //
+  // With a URL filter the fallback is that filter, so the server renders the
+  // filtered list — the HTML a search engine reads for /tournaments/?game=….
+  const [state, setState, restored] = usePersistentState<ListState>(
     LIST_STATE_KEY,
-    DEFAULT_LIST_STATE,
+    preset ? withPreset(DEFAULT_LIST_STATE, preset) : DEFAULT_LIST_STATE,
     reviveListState,
   );
+
+  // An explicit URL wins over memory (CLAUDE.md "Remembered view state"):
+  // re-apply the URL's facets on top of whatever was remembered, and remember
+  // the result. Declared after the hook, so on mount this runs right after the
+  // restore in the same effect pass — React batches the two updates into one
+  // render, and the URL's filter never flickers out for a frame.
+  useEffect(() => {
+    if (!preset) return;
+    setState(withPreset(reviveListState(readViewState(LIST_STATE_KEY)) ?? DEFAULT_LIST_STATE, preset));
+    // Mount only: a later change of filter is the member's, not the URL's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // …and the other way: once restored, the address bar names the game/region
+  // being shown — a param only when exactly one is selected, matching the
+  // indexable URLs. history.replaceState, not router.replace: Next syncs its
+  // router with it, and it costs no server render (filtering is client-side).
+  useEffect(() => {
+    if (!syncUrl || !restored) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("game");
+    url.searchParams.delete("region");
+    if (state.games.length === 1) url.searchParams.set("game", gameSlug(state.games[0]));
+    if (state.filters.countries.length === 1) {
+      url.searchParams.set("region", regionSlug(state.filters.countries[0]));
+    }
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (next !== current) window.history.replaceState(null, "", next);
+  }, [syncUrl, restored, state.games, state.filters.countries]);
   const { view, pageSize, page, showPast } = state;
   // Signed out, a remembered "Only followed" (left by a member whose session
   // expired in this browser) would empty the list against zero follows — so
@@ -579,12 +639,11 @@ function PaginationBar({
 }
 
 /** Where a card/hero links — always the branded Commons view now, for both
-    internal and external tournaments. External ids carry a `source:` prefix, so
-    they're encoded for the path (the internal 6-digit ids are unaffected); the
-    detail page branches on the id and, for external ones, keeps a "View on
-    start.gg/FACEIT" out-link. */
+    internal and external tournaments: the readable `/tournaments/<name>-<game>-
+    <id>/` form (`tournamentPagePath`), the same URL the page names as its
+    canonical, so a crawler following a card needs no redirect. */
 function hrefFor(t: TournamentListEntry): string {
-  return `/tournaments/${encodeURIComponent(t.id)}/`;
+  return tournamentPagePath(t.id, t.name, t.game);
 }
 
 function TournamentLink({

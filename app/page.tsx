@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { DonateButton } from "@/components/DonateButton";
+import { JsonLd } from "@/components/JsonLd";
 import {
   ChallongeMark,
   DiscordSourceMark,
@@ -8,14 +9,22 @@ import {
   LeagueOSMark,
   StartggMark,
 } from "@/components/brand/ProviderMark";
+import { organizationJsonLd, websiteJsonLd } from "@/lib/seo";
+import {
+  FEATURED_GAMES,
+  HOME_DESCRIPTION,
+  HOME_TITLE,
+  previewMetadata,
+  tournamentListPath,
+} from "@/lib/seo-shared";
 
 export const metadata: Metadata = {
-  // Absolute: the root layout's title.template doesn't apply to its own
-  // segment in current Next.
-  title: { absolute: "Commons - The Fault Foundation" },
-  description:
-    "The Esports Commons reads Challonge, FACEIT, start.gg, LeagueOS, and Discord into one feed. Your matches, your record, and your team's schedule live in one place.",
+  // Absolute: the root layout's " - The Fault Foundation" template would
+  // otherwise be appended. Brand first, then what the site is for.
+  title: { absolute: HOME_TITLE },
+  description: HOME_DESCRIPTION,
   alternates: { canonical: "/" },
+  ...previewMetadata({ title: HOME_TITLE, description: HOME_DESCRIPTION, url: "/" }),
 };
 
 /**
@@ -148,12 +157,17 @@ function GoalIcon({ icon }: { icon: "heart" | "code" | "layers" }) {
 export default function CommonsPage() {
   return (
     <main id="wp--skip-link--target" className="ff-main ff-main--home">
+      {/* Who publishes this site and what it's called — the Organization and
+          WebSite records search engines use for the site name and knowledge
+          panel. Static data, so the page stays static. */}
+      <JsonLd data={[organizationJsonLd(), websiteJsonLd()]} />
+
       {/* ---------- Hero ---------- */}
       <section className="ff-container ff-section ff-section--hero">
         <div className="ff-card ff-home-bubble ff-home-hero">
           <div className="ff-home-hero__copy">
             <h1 className="ff-home-hero__title">
-              One place
+              One place for
               <br />
               <span className="ff-home-accent">every bracket</span>
             </h1>
@@ -205,6 +219,35 @@ export default function CommonsPage() {
           <span className="ff-home-sources__mark ff-home-sources__mark--soon">
             More coming
           </span>
+        </div>
+      </section>
+
+      {/* ---------- Find a tournament ----------
+          Plain links into the public list and its per-game views: the
+          homepage is where crawlers start, and without these the tournament
+          pages were reachable only through the sitemap. The games are a fixed
+          list (FEATURED_GAMES) because this page reads no data. */}
+      <section className="ff-container ff-section">
+        <div className="ff-card ff-home-bubble ff-home-browse">
+          <div className="ff-home-browse__head">
+            <h2 className="ff-home-browse__title">Find a tournament</h2>
+            <p className="ff-home-browse__body">
+              Upcoming brackets, standings and results from every platform,
+              open to everyone, no account needed.
+            </p>
+          </div>
+          <ul className="ff-home-browse__games">
+            {FEATURED_GAMES.map((game) => (
+              <li key={game}>
+                <a className="ff-home-browse__game" href={tournamentListPath({ game })}>
+                  {game}
+                </a>
+              </li>
+            ))}
+          </ul>
+          <a className="ff-btn ff-btn--outline ff-home-browse__all" href="/tournaments/">
+            Browse all tournaments →
+          </a>
         </div>
       </section>
 

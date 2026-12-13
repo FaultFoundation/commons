@@ -5,6 +5,7 @@ import {
 } from "@/components/dashboard/bubbles/PanelChrome";
 import {
   TournamentList,
+  type ListPresetFilters,
   type TournamentListEntry,
 } from "@/components/dashboard/tournaments/TournamentList";
 import type { TournamentLayout } from "@/lib/tournaments-shared";
@@ -21,6 +22,8 @@ export function TournamentsPanel({
   chrome,
   follows = [],
   signedIn = true,
+  preset = null,
+  syncUrl = false,
 }: {
   tournaments: TournamentListEntry[];
   initialLayout: TournamentLayout;
@@ -28,6 +31,10 @@ export function TournamentsPanel({
   follows?: string[];
   /** False only on the signed-out /tournaments/ page; Home is always signed in. */
   signedIn?: boolean;
+  /** The /tournaments/ page's `?game=`/`?region=` filter; never set on Home. */
+  preset?: ListPresetFilters | null;
+  /** Only the /tournaments/ page owns its URL — Home must never rewrite it. */
+  syncUrl?: boolean;
 }) {
   return (
     // `titleHidden` on both surfaces: the list renders its own "Tournaments"
@@ -43,6 +50,8 @@ export function TournamentsPanel({
         initialLayout={initialLayout}
         follows={follows}
         signedIn={signedIn}
+        preset={preset}
+        syncUrl={syncUrl}
       />
     </Bubble>
   );

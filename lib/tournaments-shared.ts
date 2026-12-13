@@ -188,20 +188,130 @@ export function tournamentPath(id: string, _name?: string): string {
   return `/t/${id}/`;
 }
 
-/** The in-portal tournament page for any id — external ids carry a `source:`
-    prefix, so they are percent-encoded exactly as the list's cards link them. */
-export function tournamentPagePath(id: string): string {
-  return `/tournaments/${encodeURIComponent(id)}/`;
+// ---------------------------------------------------------------------------
+// The portal tournament page: /tournaments/<name>-<game>-<id>/
+//
+// An external id is `source:rest` (`startgg:956899:g44087`, `faceit:<uuid>`,
+// `leagueos:<a>:<b>`). In a path its colons used to be percent-encoded
+// (`/tournaments/startgg%3A956899%3Ag44087/`) — opaque in search results, and
+// rejected by Better Auth's relative-callbackURL check. The readable form swaps
+// each colon for `_` and puts a cosmetic name+game slug in front:
+//
+//   /tournaments/winter-clash-2026-overwatch-startgg_956899_g44087/
+//
+// That is reversible because no external id contains `_` (checked against
+// every production row) and `slugifyName` never emits one: the FIRST `_` sits
+// right after the source name, and the last `-` before it is where the slug
+// ends. As with `/t/<id>/`, lookup is by id alone — the slug is never checked,
+// so a rename or a re-scraped name can't orphan a link; the page's canonical
+// tag names the current slug. Old encoded URLs 308 to the id-only form in
+// middleware.ts (`legacyTournamentPath`).
+// ---------------------------------------------------------------------------
+
+/** Room for the name+game slug, so a long tournament name can't produce a
+    path nobody can read in a results page. */
+const PAGE_SLUG_MAX = 60;
+
+/** Cut a slug at a word boundary at or under `max`. */
+function trimSlug(slug: string, max: number): string {
+  if (slug.length <= max) return slug;
+  const cut = slug.slice(0, max + 1);
+  const at = cut.lastIndexOf("-");
+  return (at > 0 ? cut.slice(0, at) : slug.slice(0, max)).replace(/-+$/, "");
+}
+
+/** `startgg:956899:g44087` → `startgg_956899_g44087`; null for an id that
+    doesn't have the `source:rest` shape (internal ids, anything unexpected),
+    which keeps the old percent-encoded form rather than guessing. */
+function externalIdSegment(id: string): string | null {
+  return /^[a-z]+:[A-Za-z0-9:-]+$/.test(id) ? id.replace(/:/g, "_") : null;
+}
+
+/** "Winter Clash 2026" + "Overwatch" → `winter-clash-2026-overwatch`. The game
+    is left off when the name already says it ("ECG Summerfest - Overwatch"). */
+function tournamentPageSlug(name?: string | null, game?: string | null): string {
+  const gameSlug = game ? slugifyName(game) : "";
+  const nameSlug = name ? slugifyName(name) : "";
+  if (!gameSlug || `-${nameSlug}-`.includes(`-${gameSlug}-`)) {
+    return trimSlug(nameSlug, PAGE_SLUG_MAX);
+  }
+  const room = PAGE_SLUG_MAX - gameSlug.length - 1;
+  const head = room > 0 ? trimSlug(nameSlug, room) : "";
+  return head ? `${head}-${gameSlug}` : trimSlug(gameSlug, PAGE_SLUG_MAX);
+}
+
+/**
+ * The in-portal tournament page for any id. Pass the name and game whenever
+ * they're at hand: without them an external page gets the bare id form
+ * (`/tournaments/startgg_956899_g44087/`), which works but isn't canonical.
+ * Internal 6-digit ids are unchanged (`/tournaments/123456/`).
+ */
+export function tournamentPagePath(
+  id: string,
+  name?: string | null,
+  game?: string | null,
+): string {
+  const segment = externalIdSegment(id);
+  if (!segment) return `/tournaments/${encodeURIComponent(id)}/`;
+  const slug = tournamentPageSlug(name, game);
+  return `/tournaments/${slug ? `${slug}-` : ""}${segment}/`;
+}
+
+/**
+ * The tournament id a `/tournaments/[id]` route param names. Accepts all three
+ * forms: an internal 6-digit id, the readable `<slug>-<source>_<rest>` form,
+ * and a raw (or still percent-encoded) `source:rest` id from before slugs. The
+ * page and its `generateMetadata` both call this, so the React-`cache`d
+ * tournament reads they share are keyed identically.
+ */
+export function tournamentIdFromParam(param: string): string {
+  let value = param;
+  try {
+    value = decodeURIComponent(param);
+  } catch {
+    // A malformed escape: look it up as written, which 404s cleanly.
+  }
+  // The regex, not isTournamentId: that guard narrows a string to `never`.
+  if (TOURNAMENT_ID_RE.test(value) || value.includes(":")) return value;
+  const underscore = value.indexOf("_");
+  if (underscore < 0) return value;
+  const start = value.lastIndexOf("-", underscore) + 1;
+  return value.slice(start).replace(/_/g, ":");
+}
+
+/**
+ * Where an old percent-encoded tournament URL should go: the id-only readable
+ * form, or null when `pathname` isn't one. Middleware can't read D1, so it
+ * can't add the name slug; the page it lands on carries the canonical tag that
+ * does. Series pages (`/tournaments/discovery/…`) are deliberately not touched.
+ */
+export function legacyTournamentPath(pathname: string): string | null {
+  const match = /^\/tournaments\/([^/]+)\/?$/.exec(pathname);
+  if (!match || match[1] === "discovery") return null;
+  let id: string;
+  try {
+    id = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+  if (!id.includes(":")) return null;
+  const segment = externalIdSegment(id);
+  return segment ? `/tournaments/${segment}/` : null;
 }
 
 /**
  * The URL search engines should index for a tournament: an internal
  * (Challonge-backed) one is canonical at its short public bracket `/t/<id>/`,
- * an external one at its portal page. The `/tournaments/[id]` canonical tag and
- * the sitemap both come from here, so they can never disagree.
+ * an external one at its readable portal page. The `/tournaments/[id]`
+ * canonical tag and the sitemap both come from here, so they can never
+ * disagree — which is why both pass the name and game.
  */
-export function canonicalTournamentPath(id: string): string {
-  return isTournamentId(id) ? tournamentPath(id) : tournamentPagePath(id);
+export function canonicalTournamentPath(
+  id: string,
+  name?: string | null,
+  game?: string | null,
+): string {
+  return isTournamentId(id) ? tournamentPath(id) : tournamentPagePath(id, name, game);
 }
 
 /** The org's clock: dates shown or published without a time are Eastern days. */

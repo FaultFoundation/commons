@@ -25,6 +25,7 @@ import {
   TOURNAMENT_STATUS_LABELS,
   isRegistrationOpen,
   isTournamentId,
+  tournamentPagePath,
   tournamentShareText,
   type TournamentFormat,
 } from "@/lib/tournaments-shared";
@@ -200,7 +201,7 @@ export default async function SeriesProfileLayout({
       externalUrl: t.source ? (t.externalUrl ?? null) : null,
       sourceLabel: source ? (SOURCE_LABELS[source] ?? source) : null,
       isExternal: Boolean(t.source),
-      shareUrl: `https://${host}/tournaments/${encodeURIComponent(t.id)}/`,
+      shareUrl: `https://${host}${tournamentPagePath(t.id, t.name, t.game)}`,
       shareMessage: tournamentShareText(t.name),
       register: registerById.get(t.id) ?? null,
     };

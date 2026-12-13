@@ -1,26 +1,23 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 
+import { JsonLd } from "@/components/JsonLd";
 import { BracketView } from "@/components/tournaments/BracketView";
 import { RoundRobinView } from "@/components/dashboard/tournaments/RoundRobinView";
 import { formatViewKind } from "@/lib/tournament-format";
 import { rrGroupsFromSnapshot } from "@/lib/round-robin-shared";
+import { internalTournamentSeo } from "@/lib/seo";
 import { getOrRefreshSnapshot, getTournament } from "@/lib/tournaments";
 import {
   TOURNAMENT_FORMAT_LABELS,
   TOURNAMENT_STATUS_LABELS,
   isPublic,
   isTournamentId,
-  tournamentPath,
-  tournamentShareText,
   type BracketSnapshot,
 } from "@/lib/tournaments-shared";
 
 // Reads the per-request D1 binding.
 export const dynamic = "force-dynamic";
-
-const ORIGIN = "https://commons.fault.foundation";
 
 // ---------------------------------------------------------------------------
 // The public bracket, at /t/<id>/.
@@ -45,39 +42,9 @@ export async function generateMetadata({
   if (!tournament || !isPublic(tournament.status)) {
     return { title: "Tournament", robots: { index: false } };
   }
-
-  const canonical = `${ORIGIN}${tournamentPath(tournament.id)}`;
-  // The share message doubles as the preview description so Facebook/LinkedIn —
-  // which never take prefilled post text — still carry it.
-  const description = tournamentShareText(tournament.name);
-
-  // The link preview (Open Graph / Twitter card) shows the tournament's banner
-  // and name. The banner is an /api/avatars/… path, so make it absolute against
-  // the host the crawler fetched (workers.dev today, the live domain later).
-  const host = (await headers()).get("host");
-  const origin = host ? `https://${host}` : ORIGIN;
-  const images = tournament.bannerUrl
-    ? [{ url: `${origin}${tournament.bannerUrl}`, alt: tournament.name }]
-    : undefined;
-
-  return {
-    title: `${tournament.name} · The Commons`,
-    description,
-    alternates: { canonical },
-    openGraph: {
-      title: tournament.name,
-      description,
-      url: canonical,
-      type: "website",
-      images,
-    },
-    twitter: {
-      card: images ? "summary_large_image" : "summary",
-      title: tournament.name,
-      description,
-      images,
-    },
-  };
+  // Title, description, canonical (this page), link preview with the banner,
+  // shared with the in-portal /tournaments/<id>/ page (lib/seo.ts).
+  return (await internalTournamentSeo(tournament)).metadata;
 }
 
 export default async function PublicBracketPage({
@@ -94,7 +61,10 @@ export default async function PublicBracketPage({
   // out of the answer.
   if (!tournament || !isPublic(tournament.status)) notFound();
 
-  const snapshot = await getOrRefreshSnapshot(tournament);
+  const [snapshot, seo] = await Promise.all([
+    getOrRefreshSnapshot(tournament),
+    internalTournamentSeo(tournament),
+  ]);
   const initial: BracketSnapshot = {
     ...snapshot.payload,
     version: snapshot.version,
@@ -112,6 +82,7 @@ export default async function PublicBracketPage({
 
   return (
     <main className="ff-bracket-page">
+      <JsonLd data={seo.jsonLd} />
       <header className="ff-bracket-page__head">
         <h1 className="ff-bracket-page__title">{tournament.name}</h1>
         <p className="ff-bracket-page__sub">

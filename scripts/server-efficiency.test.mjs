@@ -265,7 +265,12 @@ test('missing session cookies redirect before protected rendering; cookie hints 
     assert.equal(response.headers.get('location'), 'https://commons.fault.foundation/login/');
     // The tournament pages are public: no cookie gate, and the pathname header
     // the (dashboard) layout reads is set (overwriting any client-sent value).
-    for (const path of ['/tournaments/', '/tournaments/startgg%3A1/', '/tournaments/discovery/series%3Ax/']) {
+    // An old percent-encoded tournament URL 308s to the readable id form
+    // (lib/tournaments-shared.ts `legacyTournamentPath`); series ids keep theirs.
+    const legacy = middleware(new NextRequest('https://commons.fault.foundation/tournaments/startgg%3A1/?ref=x'));
+    assert.equal(legacy.status, 308);
+    assert.equal(legacy.headers.get('location'), 'https://commons.fault.foundation/tournaments/startgg_1/?ref=x');
+    for (const path of ['/tournaments/', '/tournaments/winter-clash-startgg_1/', '/tournaments/discovery/series%3Ax/']) {
       const pass = middleware(new NextRequest(`https://commons.fault.foundation${path}`, {
         headers: { [PATHNAME_HEADER]: '/forged/' },
       }));

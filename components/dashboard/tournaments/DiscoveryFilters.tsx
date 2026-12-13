@@ -7,6 +7,7 @@ import {
   type DiscoveryFilters as Filters,
 } from "@/lib/discovery-shared";
 import { Segmented } from "./DiscoveryActions";
+import { regionLabel } from "@/lib/seo-shared";
 
 /**
  * The Filter button + its dropdown. It sits after a divider to the right of the
@@ -157,7 +158,9 @@ export function DiscoveryFilters({
             <MultiSelectDropdown
               label="Region"
               allLabel="All regions"
-              options={countries.map((c) => ({ value: c, label: c }))}
+              // Codes are a mix of ISO countries and FACEIT server
+              // regions; show the names the region pages are titled with.
+              options={countries.map((c) => ({ value: c, label: regionLabel(c) }))}
               selected={value.countries}
               onToggle={toggleCountry}
               onClear={() => onChange({ ...value, countries: [] })}

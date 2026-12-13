@@ -12,7 +12,10 @@ const SITE = "https://fault.foundation";
 const groups: { title: string; links: { label: string; href: string }[] }[] = [
   {
     title: "Commons",
-    links: [{ label: "Commons", href: "/" }],
+    links: [
+      { label: "Commons", href: "/" },
+      { label: "Tournaments", href: "/tournaments/" },
+    ],
   },
   {
     title: "About",

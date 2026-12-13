@@ -115,7 +115,12 @@ export function AuthForm({ mode, discordEnabled, next }: Props) {
     const result = await authClient.signIn.social({
       provider: "discord",
       // New and returning members land in the same place, as with email.
-      callbackURL: next ?? "/home/",
+      // Absolute, not relative: Better Auth only accepts a relative callbackURL
+      // made of [\w-.+/@] characters, and a public tournament's path carries
+      // percent-encoded ids (`/tournaments/startgg%3A1%3Ag2/`). An absolute URL
+      // is checked by origin against trustedOrigins instead; `next` is already
+      // a sanitized same-origin path, so this stays on our origin.
+      callbackURL: new URL(next ?? "/home/", window.location.origin).href,
     });
     if (result.error) {
       setError(result.error.message ?? "Discord sign-in failed. Please try again.");

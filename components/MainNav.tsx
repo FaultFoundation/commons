@@ -5,12 +5,16 @@
  * hand from the fault.foundation website repo's own MainNav.tsx — keep the
  * two in sync when either changes.
  *
- * Four top-level items, plus the header auth control: an About dropdown for
- * the marketing site's own pages (About / News / Policies — all offsite from
- * here), a Partners dropdown for outbound partner destinations (currently
- * just College Esports News), then the Join Discord and Commons pills, then
+ * Five top-level items, plus the header auth control: a Tournaments link to
+ * the public list, an About dropdown for the marketing site's own pages
+ * (About / News / Policies — all offsite from here), a Partners dropdown for
+ * outbound partner destinations (currently just College Esports News), then
+ * the Join Discord and Commons pills, then
  * the avatar — which only exists in the DOM's visible state when a session is
- * present. There is no signed-out header control at all; a logged-out
+ * present. Tournaments is the header's crawlable link into the tournament
+ * pages, which were otherwise reachable only through the sitemap; when the
+ * website's copy gains it, there it must be the absolute
+ * https://commons.fault.foundation/tournaments/. There is no signed-out header control at all; a logged-out
  * visitor signs in from the landing hero, the portal rail's "Sign in" on the
  * public tournament pages, or wherever this app's own auth pages send them.
  *
@@ -132,8 +136,19 @@ function NavLinks() {
   const pathname = usePathname();
   const [openId, setOpenId] = useState<DropdownId | null>(null);
 
+  const onTournaments = pathname === "/tournaments" || pathname.startsWith("/tournaments/");
+
   return (
     <>
+      <li>
+        <a
+          className="ff-nav__link"
+          href="/tournaments/"
+          aria-current={onTournaments ? "page" : undefined}
+        >
+          Tournaments
+        </a>
+      </li>
       <NavDropdown
         id="about"
         label="About"

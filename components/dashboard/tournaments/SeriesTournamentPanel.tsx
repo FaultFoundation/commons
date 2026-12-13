@@ -8,6 +8,7 @@ import { getTournament } from "@/lib/tournaments";
 import {
   isPublic,
   isTournamentId,
+  tournamentPagePath,
   tournamentShareText,
 } from "@/lib/tournaments-shared";
 
@@ -39,7 +40,7 @@ export async function SeriesTournamentPanel({
   const tabStorageKey = `series:${profileId}`;
   // Always the standalone tournament URL: it is the canonical page, and it
   // opens correctly for someone with no context for the series.
-  const shareUrl = `https://${host}/tournaments/${encodeURIComponent(entry.id)}/`;
+  const shareUrl = `https://${host}${tournamentPagePath(entry.id, entry.name, entry.game)}`;
 
   if (!isTournamentId(entry.id)) {
     const external = await getExternalTournament(entry.id);

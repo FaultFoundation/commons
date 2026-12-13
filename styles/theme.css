@@ -6685,6 +6685,60 @@ a.ff-dash__link--brand:hover {
   line-height: 1.5;
 }
 
+/* --- Find a tournament (game links into the public list) ---
+   Heading + blurb left, the game pills wrapping in the middle, "Browse all"
+   right; the pills are plain links (crawlable), styled as the dashed "More
+   coming" pill's solid sibling. */
+.ff-home-browse {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px 28px;
+}
+.ff-home-browse__head {
+  flex: 1 1 260px;
+}
+.ff-home-browse__title {
+  margin: 0 0 8px;
+  font-size: var(--wp--preset--font-size--x-large);
+}
+.ff-home-browse__body {
+  margin: 0;
+  max-width: 44ch;
+  color: var(--ff-text-dim);
+  font-size: var(--wp--preset--font-size--medium);
+  line-height: 1.5;
+}
+.ff-home-browse__games {
+  display: flex;
+  flex: 2 1 420px;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ff-home-browse__game {
+  display: inline-block;
+  padding: 6px 14px;
+  border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius-pill);
+  color: #fff;
+  font-size: var(--wp--preset--font-size--medium);
+  font-weight: 700;
+  text-decoration: none;
+  transition: background var(--ff-transition), border-color var(--ff-transition);
+}
+.ff-home-browse__game:hover,
+.ff-home-browse__game:focus-visible {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+.ff-home-browse__all {
+  flex: none;
+}
+
 /* --- Responsive --- */
 @media (max-width: 900px) {
   .ff-home-hero,

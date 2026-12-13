@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { legacyTournamentPath } from "@/lib/tournaments-shared";
+
 /**
  * Trailing-slash redirects, minus /api/*. Next's built-in enforcement
  * (trailingSlash: true) also 308s API routes to trailing-slash URLs, which
@@ -38,6 +40,17 @@ export function middleware(request: NextRequest) {
   if (moved) {
     const url = new URL(request.url);
     url.pathname = moved;
+    return NextResponse.redirect(url, 308);
+  }
+  // A tournament link from before readable URLs, `/tournaments/startgg%3A1%3Ag2/`
+  // → `/tournaments/startgg_1_g2/`. Done here because only middleware can
+  // answer with a real redirect status: the page sits below the dashboard
+  // loading boundary, where redirect() degrades to a client-side hop. The page
+  // it lands on names the full slugged URL as its canonical.
+  const tournamentPath = legacyTournamentPath(pathname);
+  if (tournamentPath) {
+    const url = new URL(request.url);
+    url.pathname = tournamentPath;
     return NextResponse.redirect(url, 308);
   }
   if (

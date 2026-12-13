@@ -33,6 +33,7 @@ import type { TournamentLayout } from "@/lib/tournaments-shared";
 import {
   TOURNAMENT_LAYOUT_DEFAULT,
   TOURNAMENT_STATUS_LABELS,
+  tournamentPagePath,
 } from "@/lib/tournaments-shared";
 
 // ---------------------------------------------------------------------------
@@ -196,7 +197,7 @@ function OverviewPanel({
                 <Link
                   key={t.id}
                   className="ff-hw-row"
-                  href={`/tournaments/${encodeURIComponent(t.id)}/`}
+                  href={tournamentPagePath(t.id, t.name, t.game)}
                   prefetch={false}
                 >
                   <span className="ff-hw-row__mark">

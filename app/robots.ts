@@ -20,7 +20,9 @@ export default function robots(): MetadataRoute.Robots {
         // script is injected into every page); Cloudflare's advice is to
         // disallow it, since crawlers only meet errors there. /admin/ is
         // deliberately NOT listed: nothing public links to it, and naming it
-        // here would advertise it.
+        // here would advertise it. Neither is /go/ (the short links posts use,
+        // lib/short-links.ts): a link-preview crawler that obeys robots.txt
+        // would then post one without its card.
         disallow: [
           "/home/",
           "/schedule/",

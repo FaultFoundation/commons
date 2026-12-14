@@ -290,14 +290,17 @@ test("a listed tournament carries what its click reports; a share link is tagged
     },
   );
 
-  // The query sits before the fragment, the fragment still names the week,
-  // and the tags read back as a shared link.
+  // The Share button hands out a short link (lib/short-links.ts). What it
+  // redirects to still names the week, with the tags before the fragment, and
+  // reads back as a shared link.
   const url = weekly.weeklyShareUrl("https://commons.fault.foundation", week.id);
+  assert.equal(url, "https://commons.fault.foundation/go/share/2026-w50");
+  const target = load("@/lib/short-links").shortLinkTarget(new URL(url).pathname);
   assert.equal(
-    url,
-    "https://commons.fault.foundation/weekly/?utm_source=share&utm_medium=referral&utm_campaign=weekly-roundup#2026-w50",
+    target,
+    "/weekly/?utm_source=share&utm_medium=referral&utm_campaign=weekly-roundup&utm_content=2026-w50#2026-w50",
   );
-  const parsed = new URL(url);
+  const parsed = new URL(target, "https://commons.fault.foundation");
   assert.equal(analytics.isTrackedPath(parsed.pathname), true);
   assert.equal(analytics.weekIdFromHash(parsed.hash), week.id);
 });

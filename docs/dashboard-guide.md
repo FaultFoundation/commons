@@ -165,24 +165,40 @@ events, the link format posts use, and what has to exist in Google's admin.
 - **No one is identified.** There is no member id, signed-in flag or User-ID,
   by decision; "who clicked" is not something Analytics is asked here.
 
-**Linking to the roundup.** A link names where it was posted, so a click on it
-is counted for that place. Lowercase, the query before the fragment, the
-trailing slash kept:
+**Linking to the roundup: short links.** A link names where it was posted, so a
+click on it is counted for that place. Posts use a short link, which the site
+redirects to the tagged page (`lib/short-links.ts`; the reasoning is in
+CLAUDE.md):
 
 ```
-https://commons.fault.foundation/weekly/?utm_source=<where>&utm_medium=social&utm_campaign=weekly-roundup&utm_content=<week>#<week>
+https://commons.fault.foundation/go/<where>            the roundup, newest week (a bio link: set once)
+https://commons.fault.foundation/go/<where>/<week>     that week, e.g. /go/x/2026-w50
+https://commons.fault.foundation/go/<where>/<label>    the roundup, labelled, e.g. /go/ig/bio
+https://commons.fault.foundation/go/<where>/t/<tournament>   a tournament page
 ```
 
-| Posted on | `utm_source` | `utm_medium` |
-| --------- | ------------ | ------------ |
-| Discord (any server or DM) | `discord` | `social` |
-| X | `x` | `social` |
-| Bluesky | `bluesky` | `social` |
-| Facebook | `facebook` | `social` |
-| LinkedIn | `linkedin` | `social` |
-| Instagram (bio link: `utm_content=bio`, no fragment) | `instagram` | `social` |
-| An email or newsletter | `newsletter` | `email` |
-| The page's own Share button (built by `weeklyShareUrl`) | `share` | `referral` |
+| Posted on | `<where>` | Counted as (`utm_source` / `utm_medium`) |
+| --------- | --------- | ---------------------------------------- |
+| Discord (any server or DM) | `dc` | `discord` / `social` |
+| X | `x` | `x` / `social` |
+| Bluesky | `bsky` | `bluesky` / `social` |
+| Facebook | `fb` | `facebook` / `social` |
+| LinkedIn | `li` | `linkedin` / `social` |
+| Instagram | `ig` | `instagram` / `social` |
+| An email or newsletter | `email` | `newsletter` / `email` |
+| The page's own Share button (built by `weeklyShareUrl`) | `share` | `share` / `referral` |
+
+The full name works as well as the code (`/go/instagram`), so do `yt`, `tt`,
+`threads`, `reddit` and `twitch`, and a place with no code is still counted,
+under the name as typed. Nothing is edited each week: the link is worked out
+from its path. `<tournament>` is the last part of the tournament page's
+address, with or without the name in front (`startgg_956899_g44087`). A short
+link cannot 404: a typo in the week lands on the roundup.
+
+The long form still works and is what a short link redirects to
+(`/weekly/?utm_source=<source>&utm_medium=social&utm_campaign=weekly-roundup&utm_content=<week>#<week>`,
+lowercase, the query before the fragment). Either way the tags are taken out
+of the address bar once the page has read them.
 
 `<week>` is the week's id, the one in its share link (`2026-w50`). Discord is
 the one that cannot be skipped: a click from Discord carries no referrer, so an

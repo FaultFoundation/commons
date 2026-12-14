@@ -95,7 +95,8 @@ execute the real Drizzle queries against real SQLite with mocked provider I/O â€
 `signup-forms`, `seo` (readable tournament URLs, list filter presets and their
 indexing rules, the first view the list page is rendered with, which clients
 count as crawlers and when a tournament URL is a 404), `analytics` (what Google Analytics may be sent, and the sender
-driven against a fake window and a fake Google tag), `weekly` (the Weekly Roundup's upload-date bucketing on Eastern
+driven against a fake window and a fake Google tag), `short-links` (every form of `/go/` link, the tags
+each one resolves to as the analytics rules read them, and that none can fail or lead off the site), `weekly` (the Weekly Roundup's upload-date bucketing on Eastern
 days and the `/weekly/` public-path entry), `tournament-status` (external status
 derivation, including the Cancelled state, upload-date precedence, and a
 missing tournament told apart from an unreachable cen-sql), and the
@@ -230,9 +231,10 @@ row, not by column. Layer comments in the file mark the tiers.
 `signup-forms-shared.ts`, `analytics-shared.ts`, `seo-shared.ts`,
 `weekly-shared.ts`, `tournament-list-shared.ts` are importable from **client**
 components: they must stay free of server-only imports (db, cloudflare context).
-`next-path.ts`, `public-paths.ts` and `crawlers.ts` follow the same rule without
-the suffix (`crawlers.ts` is also imported by `next.config.ts`, so it must not
-import anything at all).
+`next-path.ts`, `public-paths.ts`, `short-links.ts` and `crawlers.ts` follow the
+same rule without the suffix (`crawlers.ts` is also imported by
+`next.config.ts`, so it must not import anything at all; `short-links.ts` ships
+in the middleware bundle, so it imports only `tournaments-shared.ts`).
 Constants, enums, labels, and pure validators live there; the server-only
 counterpart (`teams.ts`, `staff.ts`, `tickets.ts`) does the D1 work.
 
@@ -735,8 +737,31 @@ has no dotted URL, so the main matcher covers it.
     which is where Google reads a session's source. The tags are then taken out
     of the address bar (`history.replaceState`, a tick after mount so Next has
     taken over history first), so a visitor who copies the URL doesn't pass
-    "from Discord" on to wherever they paste it. The link format the posts use
+    "from Discord" on to wherever they paste it. That clean-up runs for every
+    visitor, measured or not (Do Not Track, another host, an unmeasured page):
+    it is scheduled on a document's first `pageView` call, before the
+    `active()` check. The link format the posts use
     is in [docs/dashboard-guide.md](docs/dashboard-guide.md#google-analytics).
+  - **Posts use short links, `/go/<where>[/<what>]`**
+    ([lib/short-links.ts](lib/short-links.ts)). A tagged URL is about 130
+    characters of `utm_` parameters: too long for a bio, and what link-cleaning
+    bots cut out of a post. A short link says where it was posted in its PATH,
+    and [middleware.ts](middleware.ts) answers it with one 302 to the tagged
+    URL: `/go/x/2026-w50` is that week tagged as X, `/go/ig` the roundup with
+    its newest week open (a bio link that never changes), `/go/ig/bio` the same
+    with a label, `/go/x/t/<tournament>` a tournament page. **There is no table
+    of links to maintain**: the target is computed from the path, so next
+    week's link works before next week exists. Two rules: a short link never
+    fails (an unknown place redirects anyway, reported under the name as
+    typed; an unreadable destination lands on the roundup), and its target is
+    a path on this site assembled from pieces that each match a pattern, with
+    the request's own query dropped, so it can't be used to redirect anywhere
+    else. It is handled before the slash redirect (one hop, not two), is a 302
+    so what a link opens stays ours to change, and `/go/` is deliberately NOT
+    in robots.txt: a link-preview crawler that obeys robots.txt (X's does)
+    would post a disallowed short link with no card. Adding a place is one
+    `SHORT_LINK_PLACES` entry; `scripts/short-links.test.mjs` checks each one
+    against `classifyEntry`.
   - **Every event also says where the visit came from**: `entry_channel`
     (`discord | social | search | website | share | email | campaign |
     referral | direct`) and `entry_source`, from `readLanding`. Google's own
@@ -933,8 +958,9 @@ Discord-sourced), run in the page's server render and covered by
   can't drift. A page with several shareable items gets one button each, not a
   platform row each.
 - **Arrivals and clicks are measured** (Google Analytics, previous section).
-  The link a week's Share button hands out is `weeklyShareUrl`:
-  `/weekly/?utm_source=share&utm_medium=referral&utm_campaign=weekly-roundup#<week>`,
+  The link a week's Share button hands out is `weeklyShareUrl`: the short link
+  `/go/share/<week>` (lib/short-links.ts), which redirects to
+  `/weekly/?utm_source=share&utm_medium=referral&utm_campaign=weekly-roundup&utm_content=<week>#<week>`,
   the query BEFORE the fragment or it would be part of the fragment. A shared
   link pasted into Discord or a group chat arrives with no referrer, so the
   tag is the only way a click on it is told from a typed address; the posts'

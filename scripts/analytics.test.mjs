@@ -504,6 +504,22 @@ test("nothing loads off the production host, with Do Not Track, or on a member p
   assert.equal(allowed.scripts.length, 1);
 });
 
+test("the tags leave the address bar for a visitor who is not measured, too", () => {
+  // Do Not Track, another host, a page that isn't measured: nothing is sent,
+  // but the URL they might copy and pass on is still cleaned.
+  for (const options of [
+    { url: `${HOST}/weekly/?utm_source=discord&utm_medium=social&game=overwatch#2026-w50`, dnt: "1" },
+    { url: "http://localhost:3999/weekly/?utm_source=discord&utm_medium=social&game=overwatch#2026-w50" },
+    { url: `${HOST}/home/?utm_source=discord&game=overwatch#2026-w50` },
+  ]) {
+    const b = browser(options);
+    b.client.pageView(b.location.pathname);
+    b.runTimers();
+    assert.equal(`${b.location.search}${b.location.hash}`, "?game=overwatch#2026-w50", JSON.stringify(options));
+    assert.equal(b.scripts.length, 0, JSON.stringify(options));
+  }
+});
+
 test("a tagged landing on the roundup: one page view with the tags, one arrival", () => {
   const b = browser({
     url: `${HOST}/weekly/?utm_source=Discord&utm_medium=social&utm_campaign=weekly-roundup&utm_content=2026-w50&game=overwatch#2026-w50`,

@@ -37,6 +37,7 @@ Ships to `commons.fault.foundation`. The public marketing site is a
 | `app/(dashboard)/` | Member portal tabs with a persistent sidebar and content loading skeletons. Session-gated, except the tournament pages (`/tournaments/…`) and the Weekly Roundup (`/weekly/`), which render signed out |
 | `app/t/[id]/` | Public bracket for an internal tournament, and its canonical URL |
 | `app/robots.ts`, `app/sitemap.ts` | Crawl rules, and a request-time sitemap of `/`, `/tournaments/`, `/weekly/`, the indexable game/region filter views and every listed tournament at its canonical URL (Discord-sourced excluded; trimmed only at the protocol's 50,000-URL limit) |
+| `lib/short-links.ts`, `middleware.ts` | Short links for posts, `/go/<where>[/<week>]`: middleware redirects each to the page it stands for, tagged with where it was posted. Computed from the path, no table to maintain |
 | `app/api/tournaments/list/` | The whole tournament list as JSON, public. The `/tournaments/` page is rendered with its first view only and the browser fetches the rest here (`lib/tournament-list-shared.ts`, `lib/tournament-list-client.ts`) |
 | `app/(dashboard)/teams/[teamId]/`, `app/join/[token]/` | Team management and the invite landing |
 | `app/(dashboard)/forms/`, `app/f/[id]/` | Sign-up forms: the organizer's builder/responses and the public form link |

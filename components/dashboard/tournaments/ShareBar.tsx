@@ -76,14 +76,26 @@ function Copied() {
  * same flat icon, OS share sheet, and copy-with-"Link copied" fallback.
  * `label` names WHAT is shared, since a page may hold several of these.
  */
-export function ShareButton({ label = "Share", ...props }: ShareProps & { label?: string }) {
+export function ShareButton({
+  label = "Share",
+  onShare,
+  ...props
+}: ShareProps & {
+  label?: string;
+  /** Called when the button is used, before the sheet opens — how a host
+      counts shares (the Weekly Roundup reports them to Analytics). */
+  onShare?: () => void;
+}) {
   const { copied, nativeShare } = useShare(props);
   return (
     <span className="ff-share">
       <button
         className="ff-share__icon"
         type="button"
-        onClick={nativeShare}
+        onClick={() => {
+          onShare?.();
+          void nativeShare();
+        }}
         title="Share"
         aria-label={label}
       >
@@ -101,6 +113,10 @@ export function ShareButton({ label = "Share", ...props }: ShareProps & { label?
  * Instagram have no web share, so they copy the link to paste; the tray icon
  * opens the OS share sheet (or copies) as the catch-all. Every target carries
  * the default `message` plus the public tournament link.
+ *
+ * Each control names its target in `data-share`. The bar reports nothing
+ * itself (its hosts are server components and can't hand it a callback): on a
+ * tournament page, TournamentLinkTracker reads the attribute off the click.
  */
 export function ShareBar({ url, title, message }: ShareProps) {
   const { copied, copy, nativeShare } = useShare({ url, title, message });
@@ -121,6 +137,7 @@ export function ShareBar({ url, title, message }: ShareProps) {
         onClick={nativeShare}
         title="Share"
         aria-label="Share"
+        data-share="share_button"
       >
         <ShareGlyph />
       </button>
@@ -136,6 +153,7 @@ export function ShareBar({ url, title, message }: ShareProps) {
         onClick={copy}
         title="Copy message + link for Discord"
         aria-label="Copy message and link to share on Discord"
+        data-share="discord"
       >
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
           <path d={GLYPH.discord} />
@@ -147,6 +165,7 @@ export function ShareBar({ url, title, message }: ShareProps) {
         onClick={copy}
         title="Copy message + link for Instagram"
         aria-label="Copy message and link to share on Instagram"
+        data-share="instagram"
       >
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <rect x="2.5" y="2.5" width="19" height="19" rx="5" />
@@ -164,6 +183,7 @@ export function ShareBar({ url, title, message }: ShareProps) {
           rel="noreferrer noopener"
           title={t.label}
           aria-label={t.label}
+          data-share={t.key}
         >
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
             <path d={GLYPH[t.key]} />

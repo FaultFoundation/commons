@@ -49,7 +49,7 @@ Ships to `commons.fault.foundation`. The public marketing site is a
 | `lib/player-data.ts`, `lib/player-data-sync.ts` | Cross-provider player data: external FACEIT/start.gg teams + match history (sync core mirrored into the `ow-data` Worker) |
 | `lib/public-paths.ts` | Which portal paths render signed out (the tournament pages and `/weekly/`) — shared by the dashboard layout and analytics |
 | `lib/weekly-shared.ts`, `app/(dashboard)/weekly/` | The Weekly Roundup: Friday-to-Thursday Eastern weeks of newly uploaded (and ongoing) tournaments per game, built from the cached tournament list |
-| `lib/analytics-shared.ts` | Google Analytics: the measurement ID and the allowlist of pages that may be measured |
+| `lib/analytics-shared.ts`, `lib/analytics-client.ts` | Google Analytics: the allowlist of pages that may be measured, the campaign tags, traffic sources and events (rules), and the one module that loads the Google tag and sends to it |
 | `lib/seo-shared.ts`, `lib/seo.ts`, `components/JsonLd.tsx` | Search and link previews: page titles/descriptions, the `/tournaments/?game=`/`?region=` filter URLs and their indexing rules, region labels, Open Graph fields, and schema.org JSON-LD (Organization, WebSite, Event, BreadcrumbList) |
 | `lib/lfg-shared.ts` | Shapes for the matchmaking (LFG/LFM) JSON columns |
 | `lib/signup-forms.ts`, `lib/signup-forms-shared.ts` | Sign-up forms: requirement checks, the bucket/question registry, and the export columns behind CSV, PDF and platform lists |
@@ -58,6 +58,7 @@ Ships to `commons.fault.foundation`. The public marketing site is a
 | `db/cen-schema.ts`, `drizzle-cen/` | Read-only external-tournament projection + its independent migrations |
 | `db/ow-schema.ts`, `drizzle-ow/` | Append-only Overwatch career snapshots + cross-provider player data (`ow-player-data`) + its independent migrations |
 | `scripts/migrate-legacy-bot-data.mjs` | Idempotent, local-only import of normalized legacy bot users and tickets |
+| `scripts/ga-check.mjs` | A browser check of what the site sends Google Analytics: headless Chrome against `npm run dev` and the real Google tag, every hit intercepted before it leaves |
 | `styles/theme.css` | The `ff-` design system (imported last) |
 | `styles/wp-globals.css` | Brand tokens (`--wp--preset--*`) + element base styles — **do not edit** |
 | `public/wp-content/uploads/` | Logo and favicons, kept at their original paths |

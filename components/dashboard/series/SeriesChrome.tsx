@@ -12,6 +12,7 @@ import { CardRow } from "@/components/dashboard/series/CardRow";
 import { ExternalTournamentRefresh } from "@/components/dashboard/tournaments/ExternalTournamentRefresh";
 import { ProfileActions } from "@/components/dashboard/tournaments/DiscoveryActions";
 import { ShareBar } from "@/components/dashboard/tournaments/ShareBar";
+import { TournamentLinkTracker } from "@/components/dashboard/tournaments/TournamentLinkTracker";
 import {
   TournamentRegister,
   type RegisterTeam,
@@ -34,6 +35,9 @@ export type StripTournament = {
   cancelled: boolean;
   dateLabel: string | null;
   game: string | null;
+  /** Not shown: it names the tournament in the clicks TournamentLinkTracker
+      reports. */
+  organizer: string | null;
   gameLogoUrl: string | null;
   source: TournamentSource | null;
   /** The hero's stat pairs, built server-side (see the layout's `heroStats`). */
@@ -146,6 +150,14 @@ export function SeriesChrome({
 
   return (
     <div className="ff-tview ff-sview">
+      {selected ? (
+        <TournamentLinkTracker
+          id={selected.id}
+          name={selected.name}
+          game={selected.game}
+          organizer={selected.organizer}
+        />
+      ) : null}
       <section className="ff-thero">
         {/* Keyed on the selection so the artwork re-mounts and fades in rather
             than snapping — the one bit of motion in an otherwise fixed hero. */}
@@ -223,6 +235,7 @@ export function SeriesChrome({
                 href={selected.externalUrl}
                 target="_blank"
                 rel="noreferrer noopener"
+                data-ga-link="provider"
               >
                 View on {selected.sourceLabel}
               </a>

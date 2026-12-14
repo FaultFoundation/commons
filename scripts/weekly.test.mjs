@@ -102,6 +102,8 @@ test("a Thursday-evening Eastern upload stays in that week, though it is Friday 
       href: `/tournaments/late-night-cup-overwatch-startgg_${late.id.split(":")[1]}_g1/`,
       meta: "Starts Sat, Dec 19 · 10 entrants",
       tags: [],
+      game: "Overwatch",
+      organizer: null,
     },
   ]);
 });
@@ -267,6 +269,37 @@ test("/weekly/ is public and measured; nothing else new is", () => {
   assert.equal(paths.isPublicPortalPath("/tournaments/x/"), true, "tournaments unchanged");
   assert.equal(analytics.isTrackedPath("/weekly/"), true);
   assert.equal(analytics.analyticsPageTitle("/weekly/"), "Weekly Roundup");
+});
+
+test("a listed tournament carries what its click reports; a share link is tagged", () => {
+  const [week] = weekly.buildWeeklyRoundup(
+    [upload("Rocket League", et(12, 12), et(12, 19), { name: "Winter Clash", organizer: "  Clash Org " })],
+    NOW,
+  );
+  const [item] = byKey(week, "rl").items;
+  assert.equal(item.game, "Rocket League");
+  assert.equal(item.organizer, "Clash Org");
+  assert.deepEqual(
+    plain(analytics.eventParams(analytics.tournamentParams(item))),
+    {
+      tournament_id: item.id,
+      tournament_name: "Winter Clash",
+      game: "Rocket League",
+      organizer: "Clash Org",
+      platform: "startgg",
+    },
+  );
+
+  // The query sits before the fragment, the fragment still names the week,
+  // and the tags read back as a shared link.
+  const url = weekly.weeklyShareUrl("https://commons.fault.foundation", week.id);
+  assert.equal(
+    url,
+    "https://commons.fault.foundation/weekly/?utm_source=share&utm_medium=referral&utm_campaign=weekly-roundup#2026-w50",
+  );
+  const parsed = new URL(url);
+  assert.equal(analytics.isTrackedPath(parsed.pathname), true);
+  assert.equal(analytics.weekIdFromHash(parsed.hash), week.id);
 });
 
 test("the share text and description are built from counts and dates", () => {

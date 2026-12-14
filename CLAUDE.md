@@ -93,13 +93,16 @@ run with `node --test scripts/*.test.mjs` (Node 22.13+ for `node:sqlite`); they
 execute the real Drizzle queries against real SQLite with mocked provider I/O —
 `server-efficiency`, `discovery`, `statistics-formats`, `faceit-scouting`,
 `signup-forms`, `seo` (readable tournament URLs, list filter presets and their
-indexing rules), `weekly` (the Weekly Roundup's upload-date bucketing on Eastern
+indexing rules), `analytics` (what Google Analytics may be sent, and the sender
+driven against a fake window and a fake Google tag), `weekly` (the Weekly Roundup's upload-date bucketing on Eastern
 days and the `/weekly/` public-path entry), `tournament-status` (external status
 derivation, including the Cancelled state, and upload-date precedence), and the
 legacy import's own
 `migrate-legacy-bot-data`. The
 `leagueos` "screenshot leagues group…" case already fails on the Oct 7 2026
-`main`; it is not a regression signal for unrelated work. `npm run lint` runs the
+`main`; it is not a regression signal for unrelated work. `scripts/ga-check.mjs`
+is not part of that run: it drives headless Chrome against `npm run dev` and
+the real Google tag (see "Public tournament pages, indexing and analytics"). `npm run lint` runs the
 deprecated `next lint`, and ESLint isn't installed — it drops into an
 interactive "configure ESLint?" prompt and fails. Verification is
 `npx tsc --noEmit` + `npm run build`, then exercising the change on :3000 or
@@ -612,38 +615,147 @@ has no dotted URL, so the main matcher covers it.
     in the Cloudflare dashboard, not here.
 - **Google Analytics measures the public pages and nothing else.**
   [components/Analytics.tsx](components/Analytics.tsx), mounted once in
-  `app/layout.tsx`, replaced the WordPress Site Kit snippet, which sent every
-  page's full URL to Google — member pages, `?next=` queries, and the
-  `/join/<token>/`, `/consent/<token>/` and `/f/<id>/` links that are credentials
-  in themselves. [lib/analytics-shared.ts](lib/analytics-shared.ts)
+  `app/layout.tsx`, reports each page to
+  [lib/analytics-client.ts](lib/analytics-client.ts): the one module that loads
+  the Google tag, and the only sender. It replaced the WordPress Site Kit
+  snippet, which sent every page's full URL to Google — member pages, `?next=`
+  queries, and the `/join/<token>/`, `/consent/<token>/` and `/f/<id>/` links
+  that are credentials in themselves.
+  [lib/analytics-shared.ts](lib/analytics-shared.ts) holds every rule about
+  WHAT may be sent, pure and covered by `scripts/analytics.test.mjs`;
   `isTrackedPath` is an allowlist: `/`, `/login/`, `/signup/`, `/t/…` and the
   public portal paths (the tournament pages and `/weekly/`).
   - The tag (`GA_MEASUREMENT_ID`; `""` turns it off) loads only on
     `commons.fault.foundation`, only without Do Not Track (gtag ignores DNT
     itself), and only once a tracked page is reached.
   - `send_page_view: false`; each page view is sent by hand with the bare path
-    (no query, no fragment) as `page_location`, a per-kind title — never
-    `document.title`, which during a client navigation can still be the previous
-    member page's — and a referrer that is never `document.referrer`: an
-    external site's origin on entry, else our own previous public page or root.
-    A same-site `document.referrer` is the full URL: after `/join/<token>/` →
-    `/login/`, it is the invite link. Campaign (`utm_*`/`gclid`) attribution
-    goes with the query string — deliberately.
+    as `page_location`, a per-kind title — never `document.title`, which during
+    a client navigation can still be the previous member page's — and a
+    referrer that is never `document.referrer`: another site's origin on entry
+    (`landingReferrer`), else our own previous public page or root. A same-site
+    `document.referrer` is the full URL: after `/join/<token>/` → `/login/`, it
+    is the invite link. A sign-in provider is not reported either, or every
+    Discord login would read as a referral from Discord.
+  - **Of the query string, only campaign tags are sent, and only once.**
+    `campaignFromSearch` reads `utm_source`, `utm_medium`, `utm_campaign` and
+    `utm_content`, each accepted only as a short lowercase slug (a tag's value
+    is whatever the link's author typed; `gclid` and everything else is
+    dropped), and they ride on the one page view that LANDS the tagged link,
+    which is where Google reads a session's source. The tags are then taken out
+    of the address bar (`history.replaceState`, a tick after mount so Next has
+    taken over history first), so a visitor who copies the URL doesn't pass
+    "from Discord" on to wherever they paste it. The link format the posts use
+    is in [docs/dashboard-guide.md](docs/dashboard-guide.md#google-analytics).
+  - **Every event also says where the visit came from**: `entry_channel`
+    (`discord | social | search | website | share | email | campaign |
+    referral | direct`) and `entry_source`, from `readLanding`. Google's own
+    source can't answer the question this was built for: a Discord click has no
+    referrer, Google files a tagged Discord link under "Organic Social" with
+    every other network, and a hop from the marketing site continues its
+    session instead of naming a source. The entry is decided on a document's
+    first measured page and kept in `localStorage` (`ff-ga-entry`) for 30
+    sliding minutes, so a tournament opened in a new tab, or the page after a
+    sign-in round trip, keeps the source the visit arrived with. It is two
+    short slugs. **Nothing identifies the visitor**: no member id, no signed-in
+    flag, no User-ID. Who clicked is not something this measures.
+  - **One function reads a document load** (`readLanding`): the visit's entry,
+    the referrer its page view may report, and whether the load is a link
+    `followed` from somewhere else. A tagged link always is one. A referrer on
+    this site never is: it is a step inside a visit and continues the
+    remembered entry. A referrer a visitor comes BACK from (`RETURN_HOSTS`:
+    the sign-in providers and the platforms our tournament pages link out to;
+    `RETURN_APPS`: the Discord Android app, which answers a Discord sign-in
+    and hands the browser back with the same referrer as a link tapped in a
+    channel) is read by whether a visit is under way: with a fresh entry it is
+    the way back, with none it is a link from there. Decided together so the
+    source and the arrival count can't disagree: before this, signing in from
+    the roundup (`/login/` and back is two full navigations) counted one
+    Discord click twice.
+  - **The events** (`AnalyticsEvent`): `roundup_arrival` (a document that lands
+    on `/weekly/` — a click on a link to it — with the week the link named; not
+    a reload, not a visit that walked there from another page, and not a load
+    `readLanding` calls a step inside a visit),
+    `tournament_click` (a tournament link in the roundup: id, name, game,
+    organizer, platform, week, position), `roundup_more_click`,
+    `tournament_view` (a tournament page opened, however it was reached; the
+    page view knows only the path, this names the organizer), `outbound_click`
+    (a link out of a tournament page to the organizer's page, stream, rules or
+    a match: its kind and DOMAIN, never the URL, and nothing for a `mailto:`)
+    and `share`. `trackEvent` is a no-op wherever the page isn't measured, and
+    an event raised before its page's view (a mount effect) waits for it.
+    [TournamentLinkTracker](components/dashboard/tournaments/TournamentLinkTracker.tsx)
+    reports the tournament-page ones from one document listener, because those
+    links live in server components and in organizer-written About text; a
+    link says what it is with `data-ga-link`, a share control with
+    `data-share`. It counts clicks inside `.ff-tview` or `[data-ga-scope]`,
+    and is mounted by both tournament views, the series shell and `/t/<id>/`
+    (the canonical URL of an internal tournament, so the one a shared link
+    lands on; its `<main>` carries `data-ga-scope` because `.ff-tview` is
+    styled). Nothing pins an event's parameters the way the page fields
+    are pinned: **never put a URL of this site, an address or visitor-typed
+    text in one.**
   - A tracked path is still not measured when its `?next=` points at an
     untracked page (`/login/?next=/join/<token>/`): the URL in the bar then
-    carries a private link, and GA's own events report URLs we don't control.
-  - `page_location`, `page_title` and `page_referrer` are also pinned with
-    `gtag("set")` for the events GA sends by itself (engagement time), and
-    `window["ga-disable-<id>"]` switches GA off on every untracked page. The
-    pinning does NOT cover event-specific parameters such as a form event's
-    `form_destination` (the form's resolved action — the full URL, `?next=`
-    included) or an outbound click's `link_url`. Reads only `usePathname()`:
-    `headers()` in the root layout would make every route dynamic.
-  - **One part lives in GA admin, not code.** The web stream's Enhanced
-    measurement must be **off entirely**. Its history-change page views send
-    the full URL on every client-side navigation, member pages included, and
-    its form-interaction and outbound-click events carry the URLs above; no code
-    here can stop either.
+    carries a private link.
+  - **The off switch is shut except around our own calls.** The tag reads
+    `window["ga-disable-<id>"]` when an event is handed to it, not when the hit
+    leaves, so `emit` opens it for one `gtag("event")` and shuts it behind it.
+    Whatever the tag would send by itself is dropped, on public pages too:
+    Enhanced measurement's history-change page views (the real URL of every
+    client-side navigation, with the previous URL — an invite link, say — as
+    its referrer; found live in December 2026, when Enhanced measurement
+    turned out to be on), its form events
+    (`form_destination` is the form's full action URL, `?next=` included), its
+    outbound clicks (`link_url`) and scrolls.
+    - **Shut from before the tag exists.** The tag works through the commands
+      queued for it shortly AFTER its script's `load` event, with the switch as
+      it stands then, so there is no moment to open it for a queued event of
+      ours without opening it for the tag's own. Nothing of ours is queued:
+      events wait in `held` (emptied on an untracked page, like `pending`), and
+      one marker event (`ff_tag_ready`) is queued behind the `config`. The tag
+      drops it (the switch is shut) but still calls its `event_callback`, which
+      is how the sender learns the tag has caught up; the held events go out a
+      task later, each through `emit`. A page view sent that way still starts
+      the session and carries the campaign tags. If the callback never comes,
+      a timer three seconds after the script loads does the same, so a missing
+      callback means late counting, never an open switch.
+    - **The one automatic event kept is engagement time**, which GA reports as
+      a page is hidden or left. A capture-phase listener registered before the
+      tag opens the switch for it, only when the address bar still shows the
+      measured page; `shut`, kept the LAST listener for those events
+      (`shutLast`, re-added after each hand-over because the tag may not listen
+      until its first hit, and never from inside the event: Chrome runs a
+      window event's listeners in the order added and skips any added during
+      it), closes it within the same event. Not on a timer: a hidden tab holds
+      timers back for a second, long enough for a navigation in flight to land
+      on a member page. `page_location` / `page_title` / `page_referrer` are
+      pinned with `gtag("set")` so the event names the last public page.
+    - These are OBSERVED behaviours of the tag, not documented ones.
+      `node scripts/ga-check.mjs` re-checks them in headless Chrome against the
+      real tag (every request to Google is intercepted, read and failed, so
+      nothing reaches Analytics) — run it after touching the sender. If Google
+      changes one, the failure is silence, not a leak: nothing here opens the
+      switch on a guess.
+  - **One property, two data streams, and the Commons reports to its own.**
+    `GA_MEASUREMENT_ID` is the Commons' stream (`G-30LNQEGVTY`); the
+    marketing site's is `G-Z2WXL1G9FP`. Until December 2026 this code had
+    them the other way round. The marketing site's Google tag delivers to
+    BOTH streams, so loading it by the marketing ID put every Commons page
+    view in the property twice: ours in the marketing stream, and in the
+    Commons' stream the one the tag sends by itself, with the real URL,
+    because it ignores the page's `config` (`send_page_view: false` included;
+    the shut switch is what drops it). Loaded by its own ID the tag has one
+    destination. The marketing stream stays on `GA_BLOCKED_DESTINATION_IDS`,
+    its off switch held on everywhere, as the guard against it being added
+    back in Google's admin, where a tag's destinations are set. For anyone
+    reading the numbers: custom dimensions belong to the property, so they
+    cover both streams; the Commons is told from the marketing site by stream
+    (or hostname); and the marketing site's own page views are counted in
+    both streams until the Commons' stream is taken off its tag in Google's
+    admin. Our own events come only from the Commons. Nothing here depends on
+    a stream's Enhanced measurement setting.
+  - Analytics.tsx reads only `usePathname()`: `headers()` in the root layout
+    would make every route dynamic.
 
 ### The Weekly Roundup (`/weekly/`)
 
@@ -729,6 +841,18 @@ Discord-sourced), run in the page's server render and covered by
   message + link with "Link copied". It shares the bar's code, so the two
   can't drift. A page with several shareable items gets one button each, not a
   platform row each.
+- **Arrivals and clicks are measured** (Google Analytics, previous section).
+  The link a week's Share button hands out is `weeklyShareUrl`:
+  `/weekly/?utm_source=share&utm_medium=referral&utm_campaign=weekly-roundup#<week>`,
+  the query BEFORE the fragment or it would be part of the fragment. A shared
+  link pasted into Discord or a group chat arrives with no referrer, so the
+  tag is the only way a click on it is told from a typed address; the posts'
+  own links name their platform the same way. Each landing on the page sends
+  `roundup_arrival` with the week the link named, and each tournament link,
+  "+N more" and "See ongoing" reports its click. That is why a listed
+  tournament carries its `game` and `organizer` (`WeeklyTournament`): they are
+  not shown, they name the tournament in the click, which is the number an
+  organizer is shown.
 
 ### The tabbed tournament view (both internal and external)
 
@@ -1702,8 +1826,9 @@ re-derives authorization server-side; nothing trusts a client claim. The public
 tournament pages and the Weekly Roundup render with no session at all; they are
 read-only, and every
 write or refresh behind them still requires one. The site → Google Analytics
-flow carries only allowlisted public paths (see "Public tournament pages,
-indexing and analytics").
+flow carries only allowlisted public paths, validated campaign tags and the
+events lib/analytics-shared.ts builds, and never anything that identifies a
+member (see "Public tournament pages, indexing and analytics").
 
 **2. Bot → site (`app/api/bot/*`).** These are the **only routes with no user
 session behind them** — they authenticate a *machine*, not a person. Whoever
@@ -1762,7 +1887,7 @@ for `.dev.vars`, `.env`, and `service_account.json`). Keeping that true:
   there, never a real value.
 - Some real values are **public by design and shouldn't be scrubbed**:
   `DISCORD_GUILD_ID`, the D1 `database_id` in `wrangler.jsonc`, the
-  workers.dev hostname, and the Google Analytics measurement ID in
+  workers.dev hostname, and the Google Analytics measurement IDs in
   `lib/analytics-shared.ts` are identifiers, not credentials.
 - **PII is the bigger hazard than keys.** The historical Google workbook and
   local migration exports contain real member and ticket data. Never copy sheet

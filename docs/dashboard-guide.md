@@ -91,10 +91,10 @@ indexed or measured:
 | `/login/`, `/signup/` | yes | no | yes (bare path, never `?next=`) |
 | `/t/<id>/` | yes | yes — the internal tournament's canonical URL | yes |
 | `/tournaments/` | yes | yes, canonical `/tournaments/` | yes |
-| `/tournaments/?game=<slug>`, `?region=<code>` | yes | yes when exactly one filter has something upcoming (self-canonical); a game+region combination, an empty filter, `GLOBAL` or an unknown slug is noindex | yes (bare path — the query is dropped) |
+| `/tournaments/?game=<slug>`, `?region=<code>` | yes | yes when exactly one filter has something upcoming (self-canonical); a game+region combination, an empty filter, `GLOBAL` or an unknown slug is noindex | yes (bare path — the filter is dropped) |
 | `/tournaments/<name>-<game>-<source>_<rest>/` | yes | yes; canonical is itself (external) or `/t/<id>/` (internal); Discord-sourced, test-named, missing and draft are noindex. The old `/tournaments/startgg%3A…/` form 308s here | yes |
 | `/tournaments/discovery/…` | yes | no (noindex, but not disallowed) | yes |
-| `/weekly/` | yes | yes, canonical `/weekly/` (weeks are `#fragments`, one URL) | yes (title "Weekly Roundup") |
+| `/weekly/` | yes | yes, canonical `/weekly/` (weeks are `#fragments`, one URL) | yes (title "Weekly Roundup"), plus arrivals and every click out of a week |
 | `/join/<token>/`, `/consent/<token>/`, `/f/<id>/` | yes | no | **never** |
 | Every member tab | no | no | **never** |
 
@@ -123,14 +123,104 @@ indexed or measured:
   claimant's user id) stays off the page. The actions and APIs behind every
   hidden control re-check the session themselves.
 - **Measured means allowlisted.** `isTrackedPath` (`lib/analytics-shared.ts`)
-  lists the measured pages; `components/Analytics.tsx` sends a page view for
-  those only, as the bare path, and keeps Google switched off everywhere else.
-  The `/join/`, `/consent/` and `/f/` URLs are credentials or private links in
-  themselves, and `?next=` can carry one, so a new public page is measured only
-  when it is added to that list — and a tracked page whose `?next=` points at an
-  untracked one is not measured. GA admin must keep Enhanced measurement off
-  entirely for the web stream: its history, form and outbound-click events carry
-  full URLs (CLAUDE.md, "Public tournament pages, indexing and analytics").
+  lists the measured pages; `lib/analytics-client.ts` sends a page view for
+  those only, as the bare path, and sends nothing anywhere else. The `/join/`,
+  `/consent/` and `/f/` URLs are credentials or private links in themselves,
+  and `?next=` can carry one, so a new public page is measured only when it is
+  added to that list — and a tracked page whose `?next=` points at an untracked
+  one is not measured.
+
+### Google Analytics
+
+What is measured, and the reasoning behind each rule, is in CLAUDE.md ("Public
+tournament pages, indexing and analytics"). This is the working reference: the
+events, the link format posts use, and what has to exist in Google's admin.
+
+**Events.** Every event, page views included, carries `entry_channel` and
+`entry_source` — where the visit came from (`discord`, `social`, `search`,
+`website`, `share`, `email`, `campaign`, `referral`, `direct`).
+
+| Event | Sent when | Parameters |
+| ----- | --------- | ---------- |
+| `page_view` | A measured page is opened or navigated to | bare path, a fixed title per kind of page |
+| `roundup_arrival` | A link to `/weekly/` is followed (not a reload, not a click from inside the site, not the way back from signing in) | `week_id` (`2026-w50`, or `latest`) |
+| `tournament_click` | A tournament link in the roundup is followed | `tournament_id`, `tournament_name`, `game`, `organizer`, `platform`, `week_id`, `link_position`, `click_surface` |
+| `roundup_more_click` | "+N more" or "See ongoing tournaments" | `week_id`, `game`, `link_kind` (`more` / `ongoing`) |
+| `tournament_view` | A tournament page is opened, however it was reached (`/tournaments/<id>/`, a series' tournament, or `/t/<id>/`) | `tournament_id`, `tournament_name`, `game`, `organizer`, `platform` |
+| `outbound_click` | A link leaves a tournament page | the tournament parameters, `link_kind` (`provider`, `match`, `stream`, `organizer`, `rules`, `social`, `contact`, `other`), `outbound_domain` |
+| `share` | A share control is used | `method`, `content_type` (`weekly_roundup` / `tournament`), `item_id`, the tournament parameters on a tournament page |
+
+- **Adding a tracked link.** In a client component, spread
+  `onLinkClick(() => trackEvent(...))` onto the `<Link>`: it covers a plain
+  click and a middle click, and `trackEvent` does nothing wherever the page
+  isn't measured, so callers never check. On a tournament page do nothing at
+  all: `TournamentLinkTracker` reports every link inside `.ff-tview` that
+  leaves the site. Give a new kind of link a `data-ga-link` from
+  `OUTBOUND_KINDS` so it isn't filed under `other`. A tournament page that
+  isn't built on `.ff-tview` (the public bracket, `/t/<id>/`) mounts the
+  tracker itself and marks its content with `data-ga-scope`.
+- **Parameters are names and ids.** Never a URL of this site, an email address
+  or anything a visitor typed: nothing strips an event parameter on its way
+  out. `outboundLink` exists so that an outbound click reports a domain.
+- **No one is identified.** There is no member id, signed-in flag or User-ID,
+  by decision; "who clicked" is not something Analytics is asked here.
+
+**Linking to the roundup.** A link names where it was posted, so a click on it
+is counted for that place. Lowercase, the query before the fragment, the
+trailing slash kept:
+
+```
+https://commons.fault.foundation/weekly/?utm_source=<where>&utm_medium=social&utm_campaign=weekly-roundup&utm_content=<week>#<week>
+```
+
+| Posted on | `utm_source` | `utm_medium` |
+| --------- | ------------ | ------------ |
+| Discord (any server or DM) | `discord` | `social` |
+| X | `x` | `social` |
+| Bluesky | `bluesky` | `social` |
+| Facebook | `facebook` | `social` |
+| LinkedIn | `linkedin` | `social` |
+| Instagram (bio link: `utm_content=bio`, no fragment) | `instagram` | `social` |
+| An email or newsletter | `newsletter` | `email` |
+| The page's own Share button (built by `weeklyShareUrl`) | `share` | `referral` |
+
+`<week>` is the week's id, the one in its share link (`2026-w50`). Discord is
+the one that cannot be skipped: a click from Discord carries no referrer, so an
+untagged link is indistinguishable from a typed address. Links from Google
+search and from fault.foundation are left untagged; the referrer names them. A
+value is read only as a short slug (letters, digits, `.`, `_`, `-`), so a typo
+with a space in it reads as no tag at all.
+
+**In Google's admin** (none of this is in the repo):
+
+- Each parameter above is visible in reports only once it is registered as an
+  event-scoped custom dimension (Admin → Custom definitions), and only from
+  that day on: `entry_channel`, `entry_source`, `week_id`, `tournament_name`,
+  `organizer`, `game`, `link_kind`, then `tournament_id`, `platform`,
+  `outbound_domain`, `click_surface`, `method`. `link_position` is a custom
+  metric if it is wanted at all.
+- The Foundation has one Analytics property with two web data streams. The
+  Commons reports to its own (`GA_MEASUREMENT_ID`, `G-30LNQEGVTY`) and is
+  blocked from sending anything to the marketing site's (`G-Z2WXL1G9FP`,
+  `GA_BLOCKED_DESTINATION_IDS`). Custom dimensions belong to the property, so
+  registering them once covers both.
+- The marketing site's own Google tag delivers to both streams, so each of its
+  page views is counted twice in the property until the Commons' stream is
+  removed from that tag (Admin → Data streams → the marketing site's stream →
+  Configure tag settings → Admin → Manage Google tag → Destinations). Until
+  then, read the Commons by its stream or hostname. The Commons' own events
+  are sent by the Commons only.
+- The site's privacy rules do not depend on the stream's Enhanced measurement
+  setting: the sender drops whatever the tag raises by itself.
+
+**Checking a change.** `node --test scripts/analytics.test.mjs` covers the
+rules and the sender against a fake tag. `node scripts/ga-check.mjs` (with
+`npm run dev` running; needs Chrome) loads the real tag under the production
+hostname, intercepts every request to Google before it leaves, and fails if
+anything but our own events, for public pages, would have been sent, or if a
+private URL or the blocked data stream appears in any of them. Run it after any change to
+`lib/analytics-client.ts`: the sender relies on how the tag behaves, and the
+script is what notices if that changes.
 
 ## Type scale
 
@@ -997,7 +1087,11 @@ N new tournaments", and each row "Starts Sat, Dec 19 · Sign-ups close Dec 18 ·
   over every Friday, so a remembered set would reopen old weeks.
 - **Share is `ShareButton`**, the tournament `ShareBar`'s Share action on its own
   (same flat icon, OS share sheet, copy + "Link copied" fallback), one per week.
-  The link it shares is the week's fragment URL.
+  The link it shares is the week's fragment URL with the share tags in front
+  (`weeklyShareUrl`), so a click on a shared link is counted as one.
+- **Every link out of a week reports its click** (`tournament_click`,
+  `roundup_more_click`; see "Google Analytics" above). A new link added to a
+  week should too.
 - Tournament names link inside the portal (same tab), `prefetch={false}` like
   every dense link list. "+N more" and "See ongoing tournaments" are the accent
   arrow links (`.ff-tfin__more`'s treatment). An item running several titles of
@@ -1229,7 +1323,8 @@ and the page's canonical and robots tags agree (`curl -s <url> | grep -oE
 Local data is often all in the past, so every filter view reads noindex
 ("nothing upcoming") until a future-dated tournament exists; the indexable case
 is covered by `node --test scripts/seo.test.mjs`. The Google tag only loads on the production
-host, so `npm run dev` never contacts Google. Discord flows need `DISCORD_CLIENT_ID/SECRET` in `.dev.vars`;
+host, so `npm run dev` never contacts Google (`scripts/ga-check.mjs` is how the
+analytics are exercised locally; see "Google Analytics"). Discord flows need `DISCORD_CLIENT_ID/SECRET` in `.dev.vars`;
 verification codes print to the terminal without
 `SUPPORT_EMAIL_APP_PASSWORD`.
 Inspect local D1 with

@@ -81,6 +81,7 @@ export function ResultCard({ row }: { row: ResultRow }) {
       href={row.url}
       target="_blank"
       rel="noreferrer noopener"
+      data-ga-link="match"
     >
       {inner}
     </a>

@@ -196,6 +196,7 @@ export default async function SeriesProfileLayout({
       cancelled: t.status === "cancelled",
       dateLabel: stripDate(t.startsAt),
       game: t.game ?? null,
+      organizer: t.organizer?.trim() || null,
       gameLogoUrl: t.gameLogoUrl ?? null,
       source,
       stats: heroStats(t),

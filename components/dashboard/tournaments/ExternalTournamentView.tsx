@@ -11,6 +11,7 @@ import { RoundRobinView, RoundRobinRounds } from "@/components/dashboard/tournam
 import { Markdown } from "@/components/dashboard/tournaments/Markdown";
 import { ExternalTournamentRefresh } from "@/components/dashboard/tournaments/ExternalTournamentRefresh";
 import { ShareBar } from "@/components/dashboard/tournaments/ShareBar";
+import { TournamentLinkTracker } from "@/components/dashboard/tournaments/TournamentLinkTracker";
 import {
   TournamentChrome,
   type TournamentTab,
@@ -142,7 +143,7 @@ function contactNode(contact: string, contactType: string | null): ReactNode {
             ? `${type[0].toUpperCase()}${type.slice(1)} ↗`
             : "Website ↗";
     return (
-      <a href={contact} target="_blank" rel="noreferrer noopener">
+      <a href={contact} target="_blank" rel="noreferrer noopener" data-ga-link="contact">
         {label}
       </a>
     );
@@ -645,7 +646,7 @@ export function ExternalTournamentView({
     details.push({
       label: "Stream",
       node: (
-        <a href={tournament.streamUrl} target="_blank" rel="noreferrer noopener">
+        <a href={tournament.streamUrl} target="_blank" rel="noreferrer noopener" data-ga-link="stream">
           Watch live ↗
         </a>
       ),
@@ -664,7 +665,12 @@ export function ExternalTournamentView({
     details.push({
       label: "Organized by",
       node: tournament.organizerUrl ? (
-        <a href={tournament.organizerUrl} target="_blank" rel="noreferrer noopener">
+        <a
+          href={tournament.organizerUrl}
+          target="_blank"
+          rel="noreferrer noopener"
+          data-ga-link="organizer"
+        >
           {tournament.organizer} ↗
         </a>
       ) : (
@@ -680,7 +686,7 @@ export function ExternalTournamentView({
           {tournament.links.map((link, index) => (
             <Fragment key={link.url}>
               {index > 0 ? " · " : ""}
-              <a href={link.url} target="_blank" rel="noreferrer noopener">
+              <a href={link.url} target="_blank" rel="noreferrer noopener" data-ga-link="social">
                 {link.label} ↗
               </a>
             </Fragment>
@@ -743,6 +749,7 @@ export function ExternalTournamentView({
               href={tournament.url}
               target="_blank"
               rel="noreferrer noopener"
+              data-ga-link="provider"
             >
               View on {sourceLabel}
             </a>
@@ -926,14 +933,14 @@ export function ExternalTournamentView({
     <Bubble title="Rules" span="full">
       {rulesUrl ? (
         <p className="ff-ext-about">
-          <a href={rulesUrl} target="_blank" rel="noreferrer noopener">
+          <a href={rulesUrl} target="_blank" rel="noreferrer noopener" data-ga-link="rules">
             View the full ruleset ↗
           </a>
         </p>
       ) : tournament.url ? (
         <p className="ff-auth__hint">
           Full rules and eligibility are posted on the organizer&apos;s{" "}
-          <a href={tournament.url} target="_blank" rel="noreferrer noopener">
+          <a href={tournament.url} target="_blank" rel="noreferrer noopener" data-ga-link="provider">
             {sourceLabel} page ↗
           </a>
           .
@@ -959,6 +966,19 @@ export function ExternalTournamentView({
     />
   );
 
-  // Inside a series the shell already provides `.ff-tview`.
-  return embedded ? chrome : <div className="ff-tview">{chrome}</div>;
+  // Inside a series the shell already provides `.ff-tview` — and the click
+  // tracker, for whichever tournament its strip has selected.
+  return embedded ? (
+    chrome
+  ) : (
+    <div className="ff-tview">
+      <TournamentLinkTracker
+        id={tournament.id}
+        name={tournament.name}
+        game={tournament.game}
+        organizer={tournament.organizer}
+      />
+      {chrome}
+    </div>
+  );
 }

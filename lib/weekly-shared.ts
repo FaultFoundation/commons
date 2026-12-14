@@ -4,7 +4,7 @@
 // and client-safe (the `*-shared` rule): the page
 // builds the roundup on the server from `loadTournamentEntries()`, and the
 // client component imports only the types, `packGameColumns` and the share
-// text. scripts/weekly.test.mjs runs the bucketing against fixed dates.
+// text and link. scripts/weekly.test.mjs runs the bucketing against fixed dates.
 //
 // Everything is computed on EASTERN calendar days (ORG_TIME_ZONE), the same
 // clock every published date uses: Workers run in UTC, so bucketing on UTC
@@ -142,6 +142,11 @@ export type WeeklyTournament = {
   /** Which titles of a family it runs ("Ultimate", "Melee"), biggest event
       first; empty outside a family. */
   tags: string[];
+  /** The game and organizer as the provider names them. Not shown: they name
+      the tournament in the click the list reports (lib/analytics-shared.ts,
+      `tournament_click`), which is how a click is counted for an organizer. */
+  game: string | null;
+  organizer: string | null;
 };
 
 export type WeeklyGame = {
@@ -187,6 +192,7 @@ export type WeeklyEntry = {
   addedAt?: number | null;
   registrationClosesAt?: number | null;
   entrantCount: number;
+  organizer?: string | null;
   /** A start.gg tournament projects one row per game, all sharing this id
       (CLAUDE.md, "External tournaments"); it is how those rows are folded
       back into one tournament within a game card. */
@@ -467,6 +473,8 @@ export function buildWeeklyRoundup(
           href: tournamentPagePath(lead.id, lead.name, lead.game),
           meta: metaLine(lead),
           tags: titleTags(def, rows),
+          game: lead.game ?? null,
+          organizer: lead.organizer?.trim() || null,
         })),
         more: fresh.length - listed.length,
         moreHref: onlyGame ? tournamentListPath({ game: onlyGame }) : "/tournaments/",
@@ -527,6 +535,26 @@ export function weeklyShareTitle(week: Pick<WeeklyWeek, "dateLabel">): string {
     `tournamentShareText`. */
 export function weeklyShareText(week: Pick<WeeklyWeek, "dateLabel" | "total">): string {
   return `${plural(week.total, "new tournament", "new tournaments")} added the week of ${week.dateLabel}. See the roundup at The Fault Foundation 🎮`;
+}
+
+/** The campaign every tagged link to the roundup names: the Share button's
+    here, and the ones written into each week's posts (docs/dashboard-guide.md,
+    "Linking to the roundup"). One name, so Analytics reads them as one
+    campaign split by source. */
+export const WEEKLY_CAMPAIGN = "weekly-roundup";
+
+/**
+ * The link a week's Share button hands out. The fragment opens the week; the
+ * tags are how a click on it is counted as coming from a shared link
+ * (lib/analytics-shared.ts files `utm_source=share` under its own channel) —
+ * a link pasted into Discord or a group chat arrives with no referrer, so
+ * without them it would be indistinguishable from a typed address. The query
+ * goes BEFORE the fragment, or it would be part of the fragment and never
+ * read. lib/analytics-client.ts takes the tags back out of the address bar on
+ * arrival, so they aren't copied on from there.
+ */
+export function weeklyShareUrl(origin: string, weekId: string): string {
+  return `${origin}${WEEKLY_PATH}?utm_source=share&utm_medium=referral&utm_campaign=${WEEKLY_CAMPAIGN}#${weekId}`;
 }
 
 export const WEEKLY_TITLE = `${SITE_NAME} | Weekly Tournament Roundup`;

@@ -1,6 +1,7 @@
 import { SignInLink } from "@/components/auth/SignInLink";
 import { Bubble } from "@/components/dashboard/bubbles/Bubble";
 import { ShareBar } from "@/components/dashboard/tournaments/ShareBar";
+import { TournamentLinkTracker } from "@/components/dashboard/tournaments/TournamentLinkTracker";
 import { TournamentRegister } from "@/components/dashboard/tournaments/TournamentRegister";
 import { BracketView } from "@/components/tournaments/BracketView";
 import {
@@ -14,6 +15,7 @@ import type {
   FinisherEntry,
   ResultRow,
 } from "@/components/dashboard/tournaments/tournament-view-shared";
+import { gameName } from "@/lib/seo";
 import { formatViewKind } from "@/lib/tournament-format";
 import { rrGroupsFromSnapshot } from "@/lib/round-robin-shared";
 import {
@@ -147,7 +149,7 @@ export async function InternalTournamentView({
   tabStorageKey?: string;
 }) {
   const generated = Boolean(tournament.bracketGeneratedAt);
-  const [participants, registerableTeams, snapshot] = await Promise.all([
+  const [participants, registerableTeams, snapshot, game] = await Promise.all([
     listParticipantsWithTeams(tournament.id),
     // Only the standalone header shows the register control, and only a member
     // has teams to register — so neither an embedded view nor a signed-out
@@ -156,6 +158,10 @@ export async function InternalTournamentView({
       ? listRegisterableTeams(userId, tournament)
       : Promise.resolve<Awaited<ReturnType<typeof listRegisterableTeams>>>([]),
     generated ? getOrRefreshSnapshot(tournament) : Promise.resolve(null),
+    // Names the tournament in the clicks the standalone page reports. The
+    // page's metadata has already read it (React `cache`), so this costs no
+    // query of its own; embedded, the series shell reports instead.
+    !embedded && tournament.gameId ? gameName(tournament.gameId) : Promise.resolve(null),
   ]);
 
   const registrationOpen = isRegistrationOpen(
@@ -356,6 +362,7 @@ export async function InternalTournamentView({
                 href={tournament.externalUrl}
                 target="_blank"
                 rel="noreferrer noopener"
+                data-ga-link="provider"
               >
                 View on Challonge
               </a>
@@ -394,7 +401,7 @@ export async function InternalTournamentView({
     <Bubble title="Rules" span="full">
       {tournament.rulesUrl ? (
         <p className="ff-ext-about">
-          <a href={tournament.rulesUrl} target="_blank" rel="noreferrer noopener">
+          <a href={tournament.rulesUrl} target="_blank" rel="noreferrer noopener" data-ga-link="rules">
             View the full ruleset ↗
           </a>
         </p>
@@ -420,5 +427,12 @@ export async function InternalTournamentView({
   );
 
   // Inside a series the shell already provides `.ff-tview` and the heading.
-  return embedded ? chrome : <div className="ff-tview">{chrome}</div>;
+  return embedded ? (
+    chrome
+  ) : (
+    <div className="ff-tview">
+      <TournamentLinkTracker id={tournament.id} name={tournament.name} game={game} />
+      {chrome}
+    </div>
+  );
 }

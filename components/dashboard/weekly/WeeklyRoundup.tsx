@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { ShareButton } from "@/components/dashboard/tournaments/ShareBar";
+import { onLinkClick, trackEvent } from "@/lib/analytics-client";
+import { tournamentParams } from "@/lib/analytics-shared";
 import {
-  WEEKLY_PATH,
   packGameColumns,
   weeklyShareText,
   weeklyShareTitle,
+  weeklyShareUrl,
   type WeeklyGame,
   type WeeklyWeek,
 } from "@/lib/weekly-shared";
@@ -27,6 +29,12 @@ import {
  *
  * Links are `prefetch={false}`, like every dense list in the portal: an open
  * week holds dozens, and each prefetch is a Worker render of a tournament page.
+ *
+ * Every link out of a week reports its click to Analytics (`trackEvent`, which
+ * does nothing wherever the page isn't measured): a tournament link names the
+ * tournament, its organizer and the week it was listed under — the count an
+ * organizer is shown. Arrivals on the page itself are counted by
+ * lib/analytics-client.ts, from the link that was followed.
  */
 export function WeeklyRoundup({
   weeks,
@@ -109,7 +117,7 @@ export function WeeklyRoundup({
           latest={i === 0}
           isOpen={open.includes(week.id)}
           isLinked={linked === week.id}
-          shareUrl={`${origin}${WEEKLY_PATH}#${week.id}`}
+          shareUrl={weeklyShareUrl(origin, week.id)}
           onToggle={() => toggle(week.id)}
         />
       ))}
@@ -205,6 +213,13 @@ function WeekBubble({
           title={weeklyShareTitle(week)}
           message={weeklyShareText(week)}
           label={`Share the week of ${week.dateLabel}`}
+          onShare={() =>
+            trackEvent("share", {
+              method: "share_button",
+              content_type: "weekly_roundup",
+              item_id: week.id,
+            })
+          }
         />
       </header>
 
@@ -228,7 +243,14 @@ function WeekBubble({
               {week.games.map((g) => `${g.name} ${g.ongoing}`).join(" · ")}
             </span>
           </p>
-          <Link className="ff-weekly__more" href="/tournaments/" prefetch={false}>
+          <Link
+            className="ff-weekly__more"
+            href="/tournaments/"
+            prefetch={false}
+            {...onLinkClick(() =>
+              trackEvent("roundup_more_click", { week_id: week.id, link_kind: "ongoing" }),
+            )}
+          >
             See ongoing tournaments →
           </Link>
         </div>
@@ -263,9 +285,21 @@ function GameCard({ weekId, game }: { weekId: string; game: WeeklyGame }) {
       </header>
       {game.items.length > 0 ? (
         <ol className="ff-weekly__list">
-          {game.items.map((t) => (
+          {game.items.map((t, i) => (
             <li key={t.id} className="ff-weekly__item">
-              <Link className="ff-weekly__name" href={t.href} prefetch={false}>
+              <Link
+                className="ff-weekly__name"
+                href={t.href}
+                prefetch={false}
+                {...onLinkClick(() =>
+                  trackEvent("tournament_click", {
+                    ...tournamentParams(t),
+                    week_id: weekId,
+                    link_position: i + 1,
+                    click_surface: "weekly_roundup",
+                  }),
+                )}
+              >
                 {t.name}
               </Link>
               <span className="ff-weekly__meta">
@@ -283,7 +317,18 @@ function GameCard({ weekId, game }: { weekId: string; game: WeeklyGame }) {
         <p className="ff-weekly__empty">No new {game.name} tournaments this week.</p>
       )}
       {game.more > 0 ? (
-        <Link className="ff-weekly__more" href={game.moreHref} prefetch={false}>
+        <Link
+          className="ff-weekly__more"
+          href={game.moreHref}
+          prefetch={false}
+          {...onLinkClick(() =>
+            trackEvent("roundup_more_click", {
+              week_id: weekId,
+              game: game.name,
+              link_kind: "more",
+            }),
+          )}
+        >
           +{game.more} more {game.name} tournaments →
         </Link>
       ) : null}

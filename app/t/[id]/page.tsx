@@ -4,9 +4,10 @@ import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/JsonLd";
 import { BracketView } from "@/components/tournaments/BracketView";
 import { RoundRobinView } from "@/components/dashboard/tournaments/RoundRobinView";
+import { TournamentLinkTracker } from "@/components/dashboard/tournaments/TournamentLinkTracker";
 import { formatViewKind } from "@/lib/tournament-format";
 import { rrGroupsFromSnapshot } from "@/lib/round-robin-shared";
-import { internalTournamentSeo } from "@/lib/seo";
+import { gameName, internalTournamentSeo } from "@/lib/seo";
 import { getOrRefreshSnapshot, getTournament } from "@/lib/tournaments";
 import {
   TOURNAMENT_FORMAT_LABELS,
@@ -61,9 +62,12 @@ export default async function PublicBracketPage({
   // out of the answer.
   if (!tournament || !isPublic(tournament.status)) notFound();
 
-  const [snapshot, seo] = await Promise.all([
+  const [snapshot, seo, game] = await Promise.all([
     getOrRefreshSnapshot(tournament),
     internalTournamentSeo(tournament),
+    // The same cached read the SEO helper makes; here it names the game in
+    // the page's analytics events.
+    tournament.gameId ? gameName(tournament.gameId) : Promise.resolve(null),
   ]);
   const initial: BracketSnapshot = {
     ...snapshot.payload,
@@ -81,8 +85,12 @@ export default async function PublicBracketPage({
   const isRoundRobin = formatViewKind(tournament.format) === "roundrobin";
 
   return (
-    <main className="ff-bracket-page">
+    <main className="ff-bracket-page" data-ga-scope>
       <JsonLd data={seo.jsonLd} />
+      {/* This is the URL a shared or searched-for internal tournament lands
+          on, so its views and outbound clicks are reported like the portal
+          page's (the tracker counts clicks inside `data-ga-scope`). */}
+      <TournamentLinkTracker id={tournament.id} name={tournament.name} game={game} />
       <header className="ff-bracket-page__head">
         <h1 className="ff-bracket-page__title">{tournament.name}</h1>
         <p className="ff-bracket-page__sub">
@@ -103,6 +111,7 @@ export default async function PublicBracketPage({
             href={tournament.rulesUrl}
             target="_blank"
             rel="noreferrer noopener"
+            data-ga-link="rules"
           >
             Rules
           </a>

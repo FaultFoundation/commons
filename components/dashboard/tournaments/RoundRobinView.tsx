@@ -439,6 +439,7 @@ function MatchDetailPopup({
               href={match.url}
               target="_blank"
               rel="noreferrer noopener"
+              data-ga-link="match"
             >
               View match ↗
             </a>

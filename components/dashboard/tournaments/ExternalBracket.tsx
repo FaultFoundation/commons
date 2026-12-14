@@ -194,6 +194,7 @@ function MatchCard({ match }: { match: ExternalTournamentMatch }) {
       href={match.url}
       target="_blank"
       rel="noreferrer noopener"
+      data-ga-link="match"
     >
       {card}
     </a>

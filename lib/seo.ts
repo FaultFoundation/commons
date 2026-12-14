@@ -237,7 +237,7 @@ export function externalTournamentSeo(t: ExternalTournamentDetail): TournamentSe
 
 /** The game registry is a small seeded table; one read per request, shared by
     a page and its metadata. */
-const gameName = cache(async (gameId: string): Promise<string | null> => {
+export const gameName = cache(async (gameId: string): Promise<string | null> => {
   try {
     return (await listGames()).find((g) => g.id === gameId)?.name ?? null;
   } catch {

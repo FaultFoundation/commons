@@ -3,18 +3,32 @@
 import Link from "next/link";
 import { TournamentBannerImage as BannerImage } from "./TournamentBannerImage";
 import { Count, DiscoveryFilters, useDiscoveryFacets } from "./DiscoveryFilters";
-import {
-  EMPTY_FILTERS,
-  asDiscoveryFilters,
-  matchesDiscovery,
-  discoveryScore,
-  activeFilterCount,
-  type DiscoveryFilters as Filters,
-} from "@/lib/discovery-shared";
+import { activeFilterCount } from "@/lib/discovery-shared";
 import { CorrectionDialog } from "./DiscoveryActions";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { gameSlug, regionSlug } from "@/lib/seo-shared";
+import {
+  cachedTournamentList,
+  fetchTournamentList,
+  type LoadedTournamentList,
+} from "@/lib/tournament-list-client";
+import {
+  DEFAULT_LIST_STATE,
+  LIST_STATE_KEY,
+  PAGE_SIZE_OPTIONS,
+  VIEWS,
+  deriveListView,
+  fallbackListState,
+  inTournamentView,
+  reviveListState,
+  sameListQuery,
+  withPreset,
+  type ListPresetFilters,
+  type ListState,
+  type ListView,
+  type ViewKey,
+} from "@/lib/tournament-list-shared";
 import { readViewState, usePersistentState } from "@/lib/view-state";
 
 import { GameLogo } from "@/components/brand/GameLogo";
@@ -69,99 +83,19 @@ export type TournamentListEntry = {
   sourceTournamentId?: string | null;
 };
 
-/** All is the complete catalog; Active remains the default working view and
-    Concluded is the archive. */
-export const VIEWS = [
-  { key: "all", label: "All" },
-  { key: "active", label: "Active" },
-  { key: "concluded", label: "Concluded" },
-] as const;
-
-export type ViewKey = (typeof VIEWS)[number]["key"];
-
-/** Per-page choices; 0 means "All" (no pagination). */
-const PAGE_SIZE_OPTIONS = [12, 24, 48, 0] as const;
-const DEFAULT_PAGE_SIZE = 12;
-
-/**
- * Everything the head bar controls, kept as ONE remembered object rather than
- * six `useState`s. Two reasons it's a single value: restoring is then one write
- * and one atomic change (six separate restores would each fire the "a filter
- * changed, go back to page 1" rule and fight each other), and the page number
- * can live alongside the filters that decide whether it's still valid.
- *
- * Layout is deliberately NOT in here — it's a cookie the server renders from
- * (see `TOURNAMENT_LAYOUT_COOKIE`), because it changes the markup on first paint.
- */
-export type ListState = {
-  view: ViewKey;
-  filters: Filters;
-  /** Persisted as an array; the Set the UI wants is derived below. */
-  games: string[];
-  pageSize: number;
-  page: number;
-  showPast: boolean;
+// The list's state, its validator and the function that derives what shows
+// live in lib/tournament-list-shared.ts, because the server derives the first
+// view with them. Re-exported here for the components that have always
+// imported them from the list (the Series tab shares this state).
+export {
+  DEFAULT_LIST_STATE,
+  LIST_STATE_KEY,
+  VIEWS,
+  reviveListState,
+  type ListPresetFilters,
+  type ListState,
+  type ViewKey,
 };
-
-/** Shared by the Tournaments tab, the pinned Home tile AND the Series tab — they
-    are the same universal filter set, so a filter changed on any of them is the
-    filter the others show. */
-export const LIST_STATE_KEY = "tournaments:list";
-
-export const DEFAULT_LIST_STATE: ListState = {
-  view: "active",
-  filters: EMPTY_FILTERS,
-  games: [],
-  pageSize: DEFAULT_PAGE_SIZE,
-  page: 1,
-  showPast: true,
-};
-
-/** Storage is the member's own browser, but a stored blob can still be stale
-    (an older shape, a view we no longer offer) — every field is checked and
-    anything unrecognized falls back to its default. */
-export function reviveListState(stored: unknown): ListState | undefined {
-  if (!stored || typeof stored !== "object") return undefined;
-  const v = stored as Record<string, unknown>;
-  const pageSize = PAGE_SIZE_OPTIONS.includes(v.pageSize as (typeof PAGE_SIZE_OPTIONS)[number])
-    ? (v.pageSize as number)
-    : DEFAULT_PAGE_SIZE;
-  return {
-    view: VIEWS.some((o) => o.key === v.view)
-      ? (v.view as ViewKey)
-      : DEFAULT_LIST_STATE.view,
-    filters: asDiscoveryFilters(v.filters),
-    games: Array.isArray(v.games)
-      ? // Room for whole franchises: picking a game family selects every
-        // title in it (Call of Duty alone is 25).
-        v.games.filter((g): g is string => typeof g === "string").slice(0, 200)
-      : [],
-    pageSize,
-    page:
-      typeof v.page === "number" && Number.isInteger(v.page) && v.page >= 1
-        ? Math.min(v.page, 10_000)
-        : 1,
-    showPast: v.showPast !== false,
-  };
-}
-
-/**
- * The /tournaments/ page's URL filter (`?game=`, `?region=`), already resolved
- * to the names and codes entries carry. It only ever names games and regions;
- * every other facet stays a remembered preference.
- */
-export type ListPresetFilters = { games: string[]; countries: string[] };
-
-/** `base` with the URL's facets laid over it — and only those, so a member's
-    other remembered facets survive following a game link. Back to page 1. */
-function withPreset(base: ListState, preset: ListPresetFilters): ListState {
-  return {
-    ...base,
-    games: preset.games,
-    filters: { ...base.filters, countries: preset.countries },
-    page: 1,
-  };
-}
 
 /** A compact page-number window: first, last, and the pages around the current
     one, with "…" gaps. */
@@ -175,18 +109,6 @@ function pageWindow(current: number, total: number): (number | "…")[] {
     }
   }
   return out;
-}
-
-/** completed/cancelled are the "concluded" states; everything else is active. */
-function isConcluded(status: string): boolean {
-  return status === "completed" || status === "cancelled";
-}
-
-/** Which tournaments a view pill covers — the scope the filter counts use. */
-function inTournamentView(view: ViewKey): (t: TournamentListEntry) => boolean {
-  if (view === "concluded") return (t) => isConcluded(t.status);
-  if (view === "active") return (t) => !isConcluded(t.status);
-  return () => true;
 }
 
 /**
@@ -229,59 +151,60 @@ function startOfTodayMs(): number {
   return d.getTime();
 }
 
-/** Upcoming = dated today-or-later, or undated (TBD sorts in with upcoming). */
-function isUpcoming(entry: TournamentListEntry, today: number): boolean {
-  return entry.startsAt == null || entry.startsAt >= today;
-}
-
-/** Soonest first; undated last. */
-function byStartAsc(a: TournamentListEntry, b: TournamentListEntry): number {
-  if (a.startsAt == null) return 1;
-  if (b.startsAt == null) return -1;
-  return a.startsAt - b.startsAt;
-}
-
-/** Most recent first; undated last. */
-function byStartDesc(a: TournamentListEntry, b: TournamentListEntry): number {
-  if (a.startsAt == null) return 1;
-  if (b.startsAt == null) return -1;
-  return b.startsAt - a.startsAt;
-}
-
-/** Upcoming first (soonest to latest), then past (newest to oldest). */
-function byTimeline(today: number) {
-  return (a: TournamentListEntry, b: TournamentListEntry): number => {
-    const aUpcoming = isUpcoming(a, today);
-    const bUpcoming = isUpcoming(b, today);
-    if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1;
-    return aUpcoming ? byStartAsc(a, b) : byStartDesc(a, b);
-  };
-}
-
-/** A stable default, so the facet counts' memo isn't invalidated every render. */
+/** Stable defaults, so the memos below aren't invalidated every render. */
 const NO_FOLLOWS: string[] = [];
+const NO_TOURNAMENTS: TournamentListEntry[] = [];
+
+/**
+ * Where the list's tournaments come from. Exactly one of the two:
+ *
+ * - `tournaments`: the whole list, handed down by the host. The pinned Home
+ *   tile, a member-only page nothing crawls.
+ * - `initial` + `listVersion`: the /tournaments/ page. The server renders the
+ *   first view (`deriveListView` over the fallback state) and sends only the
+ *   tournaments in it; the rest are fetched once the list is on screen
+ *   (lib/tournament-list-client.ts). The whole list is about 5 MB, and inside
+ *   the page it pushed the title, the canonical tag and every card past the
+ *   2 MB of a page Google reads.
+ */
+export type TournamentListSource =
+  | { tournaments: TournamentListEntry[]; initial?: undefined; listVersion?: undefined }
+  | {
+      tournaments?: undefined;
+      /** The view the server rendered: `firstPaintView(deriveListView(…))`
+          for `fallbackListState(preset)` in `initialLayout`. */
+      initial: ListView;
+      /** Which build of the list `initial` came from
+          (`TournamentListSnapshot.version`). */
+      listVersion: number;
+    };
 
 /**
  * The member's tournament list. **Active** (default) shows a featured hero — the
- * admin-set featured tournament, else the soonest upcoming — then tiles for
+ * admin-set featured tournament, else the best-scoring one — then tiles for
  * tournaments starting today or later (soonest first), with older still-running
- * ones tucked into a "Past tournaments" disclosure. **Concluded** is the archive,
- * most-recent first. Two layouts (modern card grid / compact table) toggle
- * top-right and persist in a cookie so the server can render the saved layout on
- * first paint; the view, filters, games, page and page size persist too, but in
- * the browser (see `ListState` below and lib/view-state.ts) because only the
- * layout changes the server's markup. All filtering is client-side: the server
- * hands down every visible tournament once (the list is small and bounded).
+ * ones tucked into an "Ongoing tournaments" disclosure. **Concluded** is the
+ * archive, most-recent first. Two layouts (modern card grid / compact table)
+ * toggle top-right and persist in a cookie so the server can render the saved
+ * layout on first paint; the view, filters, games, page and page size persist
+ * too, but in the browser (see `ListState` and lib/view-state.ts) because only
+ * the layout changes the server's markup.
+ *
+ * All filtering is client-side, over the whole list (see `TournamentListSource` for how
+ * it gets here). What shows for a given state is one pure function,
+ * `deriveListView`; until the whole list has arrived the component shows the
+ * view the server derived with it.
  */
 export function TournamentList({
   tournaments,
+  initial,
+  listVersion,
   initialLayout,
   follows = NO_FOLLOWS,
   signedIn = true,
   preset = null,
   syncUrl = false,
-}: {
-  tournaments: TournamentListEntry[];
+}: TournamentListSource & {
   initialLayout: TournamentLayout;
   follows?: string[];
   /** False on the signed-out public list. Hides the member-only controls —
@@ -295,14 +218,15 @@ export function TournamentList({
   syncUrl?: boolean;
 }) {
   // The head bar's whole state, restored from the member's last visit (see
-  // lib/view-state.ts). Filtering stays a plain .filter() over the list the
-  // server already sent, so remembering it costs no request and no Worker CPU.
+  // lib/view-state.ts). Filtering stays a plain .filter() over the list in the
+  // browser, so remembering it costs no request and no Worker CPU.
   //
   // With a URL filter the fallback is that filter, so the server renders the
   // filtered list — the HTML a search engine reads for /tournaments/?game=….
+  const fallback = useMemo(() => fallbackListState(preset), [preset]);
   const [state, setState, restored] = usePersistentState<ListState>(
     LIST_STATE_KEY,
-    preset ? withPreset(DEFAULT_LIST_STATE, preset) : DEFAULT_LIST_STATE,
+    fallback,
     reviveListState,
   );
 
@@ -351,12 +275,57 @@ export function TournamentList({
   // Which games to show; empty = no filter (every game shows).
   const selectedGames = useMemo(() => new Set(state.games), [state.games]);
 
+  // The whole list. A host that has it passes it; otherwise it is fetched, and
+  // kept for the document's life so coming back to the list from a tournament
+  // doesn't download it twice. On a document's first render the memory is
+  // empty on both sides, so this matches the server's HTML.
+  const fetches = tournaments === undefined;
+  const wantedVersion = listVersion ?? 0;
+  const [loaded, setLoaded] = useState<LoadedTournamentList | null>(() =>
+    fetches ? cachedTournamentList(wantedVersion) : null,
+  );
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!fetches) return;
+    // Also re-runs when a refresh re-renders the page from a newer build
+    // (`router.refresh()` after a provider sync): the list in hand keeps
+    // showing until the newer one lands.
+    if (cachedTournamentList(wantedVersion)) {
+      setLoaded(cachedTournamentList(wantedVersion));
+      return;
+    }
+    let stale = false;
+    setLoadFailed(false);
+    fetchTournamentList(wantedVersion).then(
+      (list) => {
+        if (!stale) setLoaded(list);
+      },
+      (error) => {
+        console.error("Tournament list failed to load:", error);
+        if (!stale) setLoadFailed(true);
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [fetches, wantedVersion, attempt]);
+  const all = tournaments ?? loaded?.entries ?? null;
+  const retryLoad = () => setAttempt((n) => n + 1);
+
+  /** Every change to the list's state goes through here: if the list failed to
+      load, asking for something new is a reason to try again, so the retry
+      prompt only shows when that attempt fails too. */
+  const update = (next: ListState) => {
+    if (loadFailed) retryLoad();
+    setState(next);
+  };
   /** A change that leaves the result set alone (paging, the archive toggle). */
-  const patch = (next: Partial<ListState>) => setState({ ...state, ...next });
+  const patch = (next: Partial<ListState>) => update({ ...state, ...next });
   /** A change that reshapes the list — always back to page 1, so a shrinking
       result set can never strand the viewer on a page that no longer exists. */
   const refine = (next: Partial<ListState>) =>
-    setState({ ...state, ...next, page: 1 });
+    update({ ...state, ...next, page: 1 });
 
   function chooseLayout(next: TournamentLayout) {
     setLayout(next);
@@ -366,94 +335,46 @@ export function TournamentList({
     document.cookie = `${TOURNAMENT_LAYOUT_COOKIE}=${next}; path=/; max-age=${TOURNAMENT_LAYOUT_COOKIE_MAX_AGE}; samesite=lax`;
   }
 
-  const visibleTournaments = useMemo(() => {
-    const now = Date.now();
-    return tournaments.filter((t) =>
-      matchesDiscovery(t, filters, follows, now, selectedGames),
-    );
-  }, [tournaments, selectedGames, filters, follows]);
-
   // The popover's counts are scoped to the view being shown, so "Overwatch 12"
   // means 12 cards in THIS view — and an option only appears when this view has
-  // tournaments for it.
+  // tournaments for it. They need the whole list: until it is here the popover
+  // says so instead of counting the handful of tournaments the page came with.
   const inView = useMemo(() => inTournamentView(view), [view]);
   const facets = useDiscoveryFacets({
-    items: tournaments,
+    items: all ?? NO_TOURNAMENTS,
     filters,
     games: selectedGames,
     follows,
     inView,
   });
-  const viewCounts = useMemo(() => {
-    const concluded = visibleTournaments.filter((t) => isConcluded(t.status)).length;
-    return {
-      all: visibleTournaments.length,
-      active: visibleTournaments.length - concluded,
-      concluded,
-    };
-  }, [visibleTournaments]);
 
-  const { featured, upcoming, past, concluded, all } = useMemo(() => {
-    const today = startOfTodayMs();
-    const active = visibleTournaments.filter((t) => !isConcluded(t.status));
-    const done = visibleTournaments
-      .filter((t) => isConcluded(t.status))
-      .sort(byStartDesc);
+  // What shows. With the whole list it is derived here, on the visitor's own
+  // clock and midnight. Without it, it is the server's derivation of the
+  // fallback state: exactly right while the state IS the fallback (the
+  // signed-out visitor, the crawler), and a placeholder — dimmed, marked busy —
+  // for the moment between a remembered state being restored, or a control
+  // being used, and the list arriving.
+  const list: ListView = useMemo(() => {
+    if (!all) return initial!;
+    const now = Date.now();
+    return deriveListView({
+      tournaments: all,
+      query: { view, filters, games: state.games, pageSize, page },
+      layout,
+      follows,
+      now,
+      today: startOfTodayMs(),
+    });
+  }, [all, initial, view, filters, state.games, pageSize, page, layout, follows]);
+  const waiting =
+    !all &&
+    !(
+      layout === initialLayout &&
+      sameListQuery({ view, filters, games: state.games, pageSize, page }, fallback)
+    );
 
-    // The hero: the admin-featured one, else the soonest upcoming, else the most
-    // recent active tournament (so the slot is never empty when anything active
-    // exists).
-    const flagged = [...active].sort((a,b) => discoveryScore(b, today) - discoveryScore(a,today) || byStartAsc(a,b))[0];
-    const soonest = active
-      .filter((t) => t.startsAt != null && t.startsAt >= today)
-      .sort(byStartAsc)[0];
-    const hero =
-      flagged ?? soonest ?? [...active].sort(byStartDesc)[0] ?? null;
-
-    const rest = hero ? active.filter((t) => t.id !== hero.id) : active;
-    return {
-      featured: hero,
-      upcoming: rest.filter((t) => isUpcoming(t, today)).sort(byStartAsc),
-      past: rest.filter((t) => !isUpcoming(t, today)).sort(byStartDesc),
-      concluded: done,
-      all: visibleTournaments
-        .filter((t) => t.id !== hero?.id)
-        .sort(byTimeline(today)),
-    };
-  }, [visibleTournaments]);
-
-  const activeEmpty = !featured && upcoming.length === 0 && past.length === 0;
-  const allEmpty = !featured && all.length === 0;
-
-  // The list that paginates for the current view. Active keeps its "Past
-  // tournaments" archive separate (a toggle below), so in card view its primary
-  // list is just `upcoming`; the compact table folds past in.
-  const primary =
-    view === "all"
-      ? all
-      : view === "concluded"
-        ? concluded
-        : layout === "compact"
-          ? [...upcoming, ...past]
-          : upcoming;
-
-  const totalPages =
-    pageSize > 0 ? Math.max(1, Math.ceil(primary.length / pageSize)) : 1;
-  // Clamp so a shrinking list (filtering, a smaller page size) never strands the
-  // viewer on an empty page.
-  const currentPage = Math.min(page, totalPages);
-  const pageItems =
-    pageSize > 0
-      ? primary.slice((currentPage - 1) * pageSize, currentPage * pageSize)
-      : primary;
-
-  const showFeatured = view !== "concluded";
-  const isEmpty =
-    view === "all"
-      ? allEmpty
-      : view === "concluded"
-        ? concluded.length === 0
-        : activeEmpty;
+  const { featured, pageItems, ongoing } = list;
+  const isEmpty = list.matching === 0;
   const emptyMessage =
     view === "all"
       ? "No tournaments yet."
@@ -467,7 +388,7 @@ export function TournamentList({
         <div className="ff-list-head__controls">
           <ViewPills
             view={view}
-            counts={viewCounts}
+            counts={list.viewCounts}
             onView={(next) => refine({ view: next })}
           />
           <span className="ff-list-head__divider" aria-hidden="true" />
@@ -484,6 +405,9 @@ export function TournamentList({
             onGamesChange={(games) => refine({ games })}
             facets={facets}
             signedIn={signedIn}
+            loading={!all}
+            loadFailed={loadFailed}
+            onRetry={retryLoad}
           />
         </div>
 
@@ -530,67 +454,91 @@ export function TournamentList({
       <div className="ff-list-heading">
         <h2>Tournaments</h2>
         <span className="ff-list-count" aria-live="polite">
-          {view === "concluded"
-            ? concluded.length
-            : view === "all"
-              ? all.length + (featured ? 1 : 0)
-              : upcoming.length + past.length + (featured ? 1 : 0)}{" "}
-          matching tournaments
+          {waiting
+            ? loadFailed
+              ? "Couldn't load the full list"
+              : "Loading tournaments…"
+            : `${list.matching} matching tournaments`}
         </span>
       </div>
-      {isEmpty ? (
-        <p className="ff-ticket-empty">{activeFilterCount(filters) > 0 || filters.query || selectedGames.size ? "No tournaments match these filters. Try clearing a filter or choosing All." : emptyMessage}</p>
-      ) : (
-        <>
-          {showFeatured && featured ? (
-            <div className="ff-tcard-wrap ff-tcard-wrap--hero">
-              <FeaturedHero tournament={featured} />
-              <div className="ff-tcard__corner">
-                <BrandMarks t={featured} />
-                {signedIn ? (
-                  <CorrectButton onClick={() => setCorrecting(featured)} />
+      {waiting && loadFailed ? (
+        <p className="ff-list-retry" role="alert">
+          The rest of the tournaments didn&apos;t load, so this is still the
+          first page.
+          <button
+            className="ff-btn ff-btn--outline ff-btn--sm"
+            type="button"
+            onClick={retryLoad}
+          >
+            Try again
+          </button>
+        </p>
+      ) : null}
+      {/* While `waiting`, what's below is the server's first view standing in
+          for the one being asked for: dimmed and marked busy, so nobody takes
+          it for the answer, and still there, so the page doesn't jump. */}
+      <div
+        className={waiting ? "ff-list-results ff-list-results--waiting" : "ff-list-results"}
+        aria-busy={waiting || undefined}
+      >
+        {isEmpty ? (
+          <p className="ff-ticket-empty">
+            {activeFilterCount(filters) > 0 || filters.query || selectedGames.size
+              ? "No tournaments match these filters. Try clearing a filter or choosing All."
+              : emptyMessage}
+          </p>
+        ) : (
+          <>
+            {featured ? (
+              <div className="ff-tcard-wrap ff-tcard-wrap--hero">
+                <FeaturedHero tournament={featured} />
+                <div className="ff-tcard__corner">
+                  <BrandMarks t={featured} />
+                  {signedIn ? (
+                    <CorrectButton onClick={() => setCorrecting(featured)} />
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            {pageItems.length > 0 ? (
+              layout === "modern" ? (
+                <CardGrid tournaments={pageItems} onCorrect={onCorrect} />
+              ) : (
+                <CompactTable tournaments={pageItems} onCorrect={onCorrect} />
+              )
+            ) : null}
+
+            {/* Active card view keeps still-running older tournaments behind a
+                toggle, separate from the paginated upcoming grid. */}
+            {ongoing.length > 0 ? (
+              <div className="ff-tpast">
+                <button
+                  className="ff-tpast__toggle"
+                  type="button"
+                  aria-expanded={showPast}
+                  onClick={() => patch({ showPast: !showPast })}
+                >
+                  <Chevron open={showPast} />
+                  Ongoing tournaments ({list.ongoingTotal})
+                </button>
+                {showPast ? (
+                  <CardGrid tournaments={ongoing} onCorrect={onCorrect} />
                 ) : null}
               </div>
-            </div>
-          ) : null}
+            ) : null}
 
-          {pageItems.length > 0 ? (
-            layout === "modern" ? (
-              <CardGrid tournaments={pageItems} onCorrect={onCorrect} />
-            ) : (
-              <CompactTable tournaments={pageItems} onCorrect={onCorrect} />
-            )
-          ) : null}
-
-          {/* Active card view keeps still-running older tournaments behind a
-              toggle, separate from the paginated upcoming grid. */}
-          {view === "active" && layout === "modern" && past.length > 0 ? (
-            <div className="ff-tpast">
-              <button
-                className="ff-tpast__toggle"
-                type="button"
-                aria-expanded={showPast}
-                onClick={() => patch({ showPast: !showPast })}
-              >
-                <Chevron open={showPast} />
-                Ongoing tournaments ({past.length})
-              </button>
-              {showPast ? (
-                <CardGrid tournaments={past} onCorrect={onCorrect} />
-              ) : null}
-            </div>
-          ) : null}
-
-          <PaginationBar
-            total={primary.length}
-            totalPages={totalPages}
-            page={currentPage}
-            pageSize={pageSize}
-            onPage={(next) => patch({ page: next })}
-            onPageSize={(next) => refine({ pageSize: next })}
-          />
-        </>
-      )}
+            <PaginationBar
+              total={list.total}
+              totalPages={list.totalPages}
+              page={list.page}
+              pageSize={pageSize}
+              onPage={(next) => patch({ page: next })}
+              onPageSize={(next) => refine({ pageSize: next })}
+            />
+          </>
+        )}
+      </div>
       {signedIn ? (
         <CorrectionDialog
           tournament={correcting}

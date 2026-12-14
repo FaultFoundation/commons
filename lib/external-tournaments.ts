@@ -729,8 +729,27 @@ function compareMatches(
 export const getExternalTournament = cache(async function getExternalTournament(
   id: string,
 ): Promise<ExternalTournamentDetail | null> {
+  const read = await readExternalTournament(id);
+  return typeof read === "string" ? null : read;
+});
+
+/**
+ * `getExternalTournament`, without folding its two kinds of nothing together:
+ * `"missing"` is cen-sql answering that no such tournament exists,
+ * `"unavailable"` is cen-sql not answering (no binding, a failed query). A
+ * page renders the same "not found" for both, but only the first may ever
+ * become a 404 status (lib/seo.ts `tournamentPageIsMissing`): answering a
+ * crawler 404 for a real tournament during a database hiccup is how a page
+ * gets dropped from the index.
+ *
+ * The same per-request `cache`, and `getExternalTournament` reads through it,
+ * so calling both in one request is still one batch.
+ */
+export const readExternalTournament = cache(async function readExternalTournament(
+  id: string,
+): Promise<ExternalTournamentDetail | "missing" | "unavailable"> {
   const db = getCenDb();
-  if (!db) return null;
+  if (!db) return "unavailable";
   try {
     // Read the tournament and all its children in ONE db.batch so the branded
     // view always renders a single consistent snapshot — even if the scraper
@@ -758,7 +777,7 @@ export const getExternalTournament = cache(async function getExternalTournament(
         .where(inArray(extMatches.eventId, childEventIds)),
     ]);
     const t = tournamentRows[0];
-    if (!t) return null;
+    if (!t) return "missing";
 
     const byEvent = new Map<string, ExternalTournamentDetail["events"][number]["standings"]>();
     for (const s of standings) {
@@ -877,7 +896,7 @@ export const getExternalTournament = cache(async function getExternalTournament(
     };
   } catch (error) {
     console.error("getExternalTournament failed:", error);
-    return null;
+    return "unavailable";
   }
 });
 

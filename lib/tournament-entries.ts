@@ -130,6 +130,21 @@ async function claimRebuild(now: number): Promise<boolean> {
   return claimed.length > 0;
 }
 
+/** The list plus which build of it this is. */
+export type TournamentListSnapshot = {
+  entries: TournamentListEntry[];
+  /**
+   * When this copy was built (epoch ms): the cache row's `built_at`, or now
+   * for a copy built live. The /tournaments/ page hands it to the browser,
+   * which fetches the whole list separately (`/api/tournaments/list`) and
+   * keeps it while the version it holds is at least this one.
+   *
+   * 0 means "can't say": a stale copy served after a staff edit reset the
+   * row's `built_at`. The browser never reuses a list for version 0.
+   */
+  version: number;
+};
+
 /**
  * The unified tournament list, served from `tournament_list_cache` and rebuilt
  * lazily once the row is older than the TTL.
@@ -143,8 +158,8 @@ async function claimRebuild(now: number): Promise<boolean> {
  * the Tournaments bubble — both hosts must build entries identically, or a
  * pinned list would quietly disagree with the tab it came from.
  */
-export const loadTournamentEntries = cache(
-  async function loadTournamentEntries(): Promise<TournamentListEntry[]> {
+export const loadTournamentList = cache(
+  async function loadTournamentList(): Promise<TournamentListSnapshot> {
     const now = Date.now();
 
     let row:
@@ -163,12 +178,15 @@ export const loadTournamentEntries = cache(
     } catch (error) {
       // Table not migrated yet — build live rather than take the pages down.
       console.error("tournament list cache unavailable", error);
-      return buildTournamentEntries();
+      return { entries: await buildTournamentEntries(), version: now };
     }
 
     const cached = row ? parseCached(row.payload) : null;
-    if (cached && row && now - row.builtAt.getTime() < LIST_CACHE_TTL_MS) {
-      return cached;
+    // `invalidateTournamentEntries` resets built_at to the epoch, so a stale
+    // copy served after it has version 0 (see `TournamentListSnapshot`).
+    const cachedVersion = row ? row.builtAt.getTime() : 0;
+    if (cached && row && now - cachedVersion < LIST_CACHE_TTL_MS) {
+      return { entries: cached, version: cachedVersion };
     }
 
     // Stale (or unparseable). Exactly one reader rebuilds; the rest keep serving
@@ -181,10 +199,13 @@ export const loadTournamentEntries = cache(
       } catch (error) {
         console.error("tournament list cache lease failed", error);
       }
-      if (!mine && cached) return cached;
+      if (!mine && cached) return { entries: cached, version: cachedVersion };
     }
 
     const entries = await buildTournamentEntries();
+    // One timestamp for the row and the version this request reports, so the
+    // next reader of the row names the same build.
+    const builtAt = new Date();
 
     // Best-effort write-back: a cache we failed to store is a slow next request,
     // never a failed one.
@@ -195,18 +216,29 @@ export const loadTournamentEntries = cache(
         .values({
           id: LIST_CACHE_ID,
           payload,
-          builtAt: new Date(),
+          builtAt,
           leaseUntil: null,
         })
         .onConflictDoUpdate({
           target: tournamentListCache.id,
-          set: { payload, builtAt: new Date(), leaseUntil: null },
+          set: { payload, builtAt, leaseUntil: null },
         });
     } catch (error) {
       console.error("tournament list cache write failed", error);
     }
 
-    return entries;
+    return { entries, version: builtAt.getTime() };
+  },
+);
+
+/**
+ * Just the entries: what every caller but the /tournaments/ page and the list
+ * API wants. Same per-request `cache`, so mixing the two in one render is
+ * still one read.
+ */
+export const loadTournamentEntries = cache(
+  async function loadTournamentEntries(): Promise<TournamentListEntry[]> {
+    return (await loadTournamentList()).entries;
   },
 );
 

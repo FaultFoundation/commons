@@ -12,7 +12,30 @@ export default function robots(): MetadataRoute.Robots {
         // series pages under /tournaments/discovery/ stay crawlable too: they
         // are noindex in their own metadata, which a crawler can only read on
         // a page it is allowed to fetch.
-        disallow: ["/home/", "/schedule/", "/teams/", "/account/", "/login/", "/signup/", "/api/"],
+        //
+        // The member tabs are all here because every public page's rail links
+        // to them: left crawlable, each one costs a Worker request to answer
+        // with a redirect to /login/ and shows up in Search Console as "Page
+        // with redirect". /cdn-cgi/ is Cloudflare's own path (its challenge
+        // script is injected into every page); Cloudflare's advice is to
+        // disallow it, since crawlers only meet errors there. /admin/ is
+        // deliberately NOT listed: nothing public links to it, and naming it
+        // here would advertise it.
+        disallow: [
+          "/home/",
+          "/schedule/",
+          "/teams/",
+          "/account/",
+          "/series/",
+          "/statistics/",
+          "/scouting/",
+          "/overfault/",
+          "/forms/",
+          "/login/",
+          "/signup/",
+          "/api/",
+          "/cdn-cgi/",
+        ],
       },
     ],
     sitemap: "https://commons.fault.foundation/sitemap.xml",

@@ -258,6 +258,21 @@ export function tournamentPagePath(
 }
 
 /**
+ * The `[id]` param of a tournament page's path: the one segment after
+ * `/tournaments/`, with or without the trailing slash (a dotted path skips
+ * middleware's slash redirect). Null for anything else: the list itself, the
+ * series pages under `/tournaments/discovery/`, a deeper path, or a path that
+ * isn't under `/tournaments/` at all. Not decoded; `tournamentIdFromParam`
+ * does that.
+ */
+export function tournamentParamFromPath(pathname: string | null | undefined): string | null {
+  if (typeof pathname !== "string") return null;
+  const match = /^\/tournaments\/([^/]+)\/?$/.exec(pathname);
+  if (!match || match[1] === "discovery") return null;
+  return match[1];
+}
+
+/**
  * The tournament id a `/tournaments/[id]` route param names. Accepts all three
  * forms: an internal 6-digit id, the readable `<slug>-<source>_<rest>` form,
  * and a raw (or still percent-encoded) `source:rest` id from before slugs. The

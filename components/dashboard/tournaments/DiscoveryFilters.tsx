@@ -136,6 +136,9 @@ export function DiscoveryFilters({
   facets,
   signedIn = true,
   noun = ["tournament", "tournaments"],
+  loading = false,
+  loadFailed = false,
+  onRetry,
 }: {
   value: Filters;
   onChange: (v: Filters) => void;
@@ -146,6 +149,18 @@ export function DiscoveryFilters({
   signedIn?: boolean;
   /** What the counts count — singular, plural. */
   noun?: [string, string];
+  /**
+   * The items the options are counted over haven't arrived yet (the
+   * /tournaments/ page fetches its list after it opens). The popover then says
+   * so instead of offering options counted over nothing: every count would
+   * read 0, and a facet only appears when something in view has it. Clear and
+   * Done still work.
+   */
+  loading?: boolean;
+  /** With `loading`: the items aren't coming (the fetch failed). The popover
+      says that instead, with `onRetry` behind a button. */
+  loadFailed?: boolean;
+  onRetry?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -242,6 +257,28 @@ export function DiscoveryFilters({
             ) : null}
           </div>
 
+          {loading ? (
+            <div className="ff-filtermenu__body">
+              {loadFailed ? (
+                <p className="ff-filtermenu__loading" role="alert">
+                  The filter options didn&apos;t load.
+                  {onRetry ? (
+                    <button
+                      type="button"
+                      className="ff-btn ff-btn--outline ff-btn--sm"
+                      onClick={onRetry}
+                    >
+                      Try again
+                    </button>
+                  ) : null}
+                </p>
+              ) : (
+                <p className="ff-filtermenu__loading" role="status">
+                  Loading filter options…
+                </p>
+              )}
+            </div>
+          ) : (
           <div className="ff-filtermenu__body">
             {facets.gameGroups.length > 0 ? (
               <Checklist
@@ -349,11 +386,13 @@ export function DiscoveryFilters({
               </FilterSection>
             ) : null}
           </div>
+          )}
 
           <div className="ff-filtermenu__foot">
             <span className="ff-filtermenu__total" aria-live="polite">
-              {formatCount(counts.total)}{" "}
-              {counts.total === 1 ? noun[0] : noun[1]}
+              {loading
+                ? null
+                : `${formatCount(counts.total)} ${counts.total === 1 ? noun[0] : noun[1]}`}
             </span>
             <span className="ff-filtermenu__actions">
               <button

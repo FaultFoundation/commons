@@ -3892,6 +3892,42 @@ a.ff-dash__link--brand:hover {
   font-size: var(--ff-dash-text-sm);
 }
 
+/* Everything under the list's heading: the hero, the grid, the ongoing
+   section and the pager. It lays out as the bubble body it sits in does (same
+   one column, same gap), so wrapping them changed no spacing. The wrapper
+   exists for the state below. */
+.ff-list-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ff-bubble-body-gap);
+  min-width: 0;
+}
+/* The /tournaments/ page arrives with its first view and fetches the rest of
+   the list. Between a visitor asking for a different view (a filter, a page,
+   their remembered state) and that list landing, the first view stays where it
+   is, dimmed and inert: still there so the page doesn't jump, visibly not the
+   answer. Its links are off because they are the wrong tournaments. */
+.ff-list-results--waiting {
+  opacity: 0.45;
+  pointer-events: none;
+  transition: opacity var(--ff-transition);
+}
+/* The fetch failed: one line above the list, with the retry beside it. */
+.ff-list-retry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--ff-text-dim);
+  font-size: var(--ff-dash-text-sm);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ff-list-results--waiting {
+    transition: none;
+  }
+}
+
 /* Compact / modern segmented toggle. */
 .ff-viewtoggle {
   display: inline-flex;
@@ -8422,6 +8458,18 @@ a.ff-dash__link--brand:hover {
   flex-direction: column;
   gap: 16px;
   padding: 4px 18px 16px;
+}
+/* Shown in place of the options while the list they are counted over is
+   still on its way (the /tournaments/ page fetches it after it opens). */
+.ff-filtermenu__loading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 0;
+  color: var(--ff-text-dim);
+  font-size: var(--ff-dash-text-sm);
 }
 .ff-filtermenu__foot {
   display: flex;

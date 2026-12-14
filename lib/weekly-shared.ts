@@ -12,6 +12,7 @@
 
 import { gameFamily } from "@/lib/discovery-shared";
 import { SITE_NAME, isOpenStatus, tournamentListPath } from "@/lib/seo-shared";
+import { shortLinkPath } from "@/lib/short-links";
 import { ORG_TIME_ZONE, tournamentPagePath } from "@/lib/tournaments-shared";
 
 export const WEEKLY_PATH = "/weekly/";
@@ -544,17 +545,17 @@ export function weeklyShareText(week: Pick<WeeklyWeek, "dateLabel" | "total">): 
 export const WEEKLY_CAMPAIGN = "weekly-roundup";
 
 /**
- * The link a week's Share button hands out. The fragment opens the week; the
- * tags are how a click on it is counted as coming from a shared link
- * (lib/analytics-shared.ts files `utm_source=share` under its own channel) —
- * a link pasted into Discord or a group chat arrives with no referrer, so
- * without them it would be indistinguishable from a typed address. The query
- * goes BEFORE the fragment, or it would be part of the fragment and never
- * read. lib/analytics-client.ts takes the tags back out of the address bar on
- * arrival, so they aren't copied on from there.
+ * The link a week's Share button hands out: a short link (lib/short-links.ts),
+ * `/go/share/2026-w50`, which middleware redirects to this week of the roundup
+ * tagged as a shared link (lib/analytics-shared.ts files `utm_source=share`
+ * under its own channel). The tag is how a click on it is counted: a link
+ * pasted into Discord or a group chat arrives with no referrer, so without it
+ * the visit would be indistinguishable from a typed address. It rides in the
+ * path because a link with `utm_` parameters in it is what link-cleaning bots
+ * cut down, and a visitor forwards the link as it was handed to them.
  */
 export function weeklyShareUrl(origin: string, weekId: string): string {
-  return `${origin}${WEEKLY_PATH}?utm_source=share&utm_medium=referral&utm_campaign=${WEEKLY_CAMPAIGN}#${weekId}`;
+  return `${origin}${shortLinkPath("share", weekId)}`;
 }
 
 export const WEEKLY_TITLE = `${SITE_NAME} | Weekly Tournament Roundup`;

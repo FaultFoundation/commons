@@ -16,7 +16,10 @@ import { cache } from "react";
 import { sourceKey } from "@/components/brand/SourceLogo";
 import { SOURCE_LABELS } from "@/components/dashboard/tournaments/tournament-view-shared";
 import { isTestTournamentName } from "@/lib/discovery-audience";
-import type { ExternalTournamentDetail } from "@/lib/external-tournaments";
+import {
+  readExternalTournament,
+  type ExternalTournamentDetail,
+} from "@/lib/external-tournaments";
 import { listGames } from "@/lib/games";
 import {
   SITE_NAME,
@@ -30,8 +33,15 @@ import {
   tournamentVenue,
   type TournamentVenue,
 } from "@/lib/seo-shared";
-import type { TournamentRow } from "@/lib/tournaments";
-import { canonicalTournamentPath, isDiscordSourced } from "@/lib/tournaments-shared";
+import { getTournament, type TournamentRow } from "@/lib/tournaments";
+import {
+  canonicalTournamentPath,
+  isDiscordSourced,
+  isPublic,
+  isTournamentId,
+  tournamentIdFromParam,
+  tournamentParamFromPath,
+} from "@/lib/tournaments-shared";
 
 export type JsonLdObject = Record<string, unknown>;
 
@@ -292,4 +302,36 @@ export async function internalTournamentSeo(t: TournamentRow): Promise<Tournamen
     },
     jsonLd: [...(event ? [event] : []), tournamentBreadcrumb(t.name, game, canonical)],
   };
+}
+
+/**
+ * True when `pathname` is a tournament page (`/tournaments/<id>/`) whose
+ * tournament definitely does not exist: the address of one the provider
+ * deleted, or one that was never there. The portal layout turns that into a
+ * 404 status for crawlers (app/(dashboard)/layout.tsx says why it has to be
+ * the layout, and why only crawlers).
+ *
+ * "Definitely" is the whole contract. A 404 tells a search engine to drop the
+ * page, so only the database answering "no such row" counts: an unbound or
+ * failing cen-sql (`readExternalTournament` → "unavailable") and a failed
+ * website-sql read both return false, and the page renders whatever it would
+ * have. A draft internal tournament counts as missing, as it does on the page.
+ *
+ * Costs a crawler's request nothing extra: these are the page's own
+ * React-`cache`d reads, keyed through the same `tournamentIdFromParam`.
+ */
+export async function tournamentPageIsMissing(
+  pathname: string | null | undefined,
+): Promise<boolean> {
+  const param = tournamentParamFromPath(pathname);
+  if (!param) return false;
+  const id = tournamentIdFromParam(param);
+  try {
+    if (!isTournamentId(id)) return (await readExternalTournament(id)) === "missing";
+    const tournament = await getTournament(id);
+    return !tournament || !isPublic(tournament.status);
+  } catch (error) {
+    console.error("tournamentPageIsMissing failed:", error);
+    return false;
+  }
 }

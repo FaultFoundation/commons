@@ -6,7 +6,7 @@ import {
 import {
   TournamentList,
   type ListPresetFilters,
-  type TournamentListEntry,
+  type TournamentListSource,
 } from "@/components/dashboard/tournaments/TournamentList";
 import type { TournamentLayout } from "@/lib/tournaments-shared";
 
@@ -15,17 +15,20 @@ import type { TournamentLayout } from "@/lib/tournaments-shared";
  * (Challonge) + external (cen-sql) list, with its own view/layout/game filters
  * intact. Home mounts this same component, so a member who pins Tournaments
  * gets the real list rather than a trimmed copy of it.
+ *
+ * The two hosts hand it the list differently (`TournamentListSource`): Home
+ * passes the whole list, the /tournaments/ page passes the first view it
+ * rendered and lets the list fetch the rest.
  */
 export function TournamentsPanel({
-  tournaments,
   initialLayout,
   chrome,
   follows = [],
   signedIn = true,
   preset = null,
   syncUrl = false,
-}: {
-  tournaments: TournamentListEntry[];
+  ...source
+}: TournamentListSource & {
   initialLayout: TournamentLayout;
   chrome?: PanelChrome;
   follows?: string[];
@@ -46,7 +49,7 @@ export function TournamentsPanel({
       {...mergeChrome(chrome, { span: "full" })}
     >
       <TournamentList
-        tournaments={tournaments}
+        {...source}
         initialLayout={initialLayout}
         follows={follows}
         signedIn={signedIn}

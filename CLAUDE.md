@@ -93,10 +93,12 @@ run with `node --test scripts/*.test.mjs` (Node 22.13+ for `node:sqlite`); they
 execute the real Drizzle queries against real SQLite with mocked provider I/O —
 `server-efficiency`, `discovery`, `statistics-formats`, `faceit-scouting`,
 `signup-forms`, `seo` (readable tournament URLs, list filter presets and their
-indexing rules), `analytics` (what Google Analytics may be sent, and the sender
+indexing rules, the first view the list page is rendered with, which clients
+count as crawlers and when a tournament URL is a 404), `analytics` (what Google Analytics may be sent, and the sender
 driven against a fake window and a fake Google tag), `weekly` (the Weekly Roundup's upload-date bucketing on Eastern
 days and the `/weekly/` public-path entry), `tournament-status` (external status
-derivation, including the Cancelled state, and upload-date precedence), and the
+derivation, including the Cancelled state, upload-date precedence, and a
+missing tournament told apart from an unreachable cen-sql), and the
 legacy import's own
 `migrate-legacy-bot-data`. The
 `leagueos` "screenshot leagues group…" case already fails on the Oct 7 2026
@@ -226,9 +228,11 @@ row, not by column. Layer comments in the file mark the tiers.
 `lib/teams-shared.ts`, `staff-shared.ts`, `tickets-shared.ts`,
 `registration-shared.ts`, `lfg-shared.ts`, `integrations-shared.ts`,
 `signup-forms-shared.ts`, `analytics-shared.ts`, `seo-shared.ts`,
-`weekly-shared.ts` are importable from **client**
+`weekly-shared.ts`, `tournament-list-shared.ts` are importable from **client**
 components: they must stay free of server-only imports (db, cloudflare context).
-`next-path.ts` and `public-paths.ts` follow the same rule without the suffix.
+`next-path.ts`, `public-paths.ts` and `crawlers.ts` follow the same rule without
+the suffix (`crawlers.ts` is also imported by `next.config.ts`, so it must not
+import anything at all).
 Constants, enums, labels, and pure validators live there; the server-only
 counterpart (`teams.ts`, `staff.ts`, `tickets.ts`) does the D1 work.
 
@@ -331,10 +335,66 @@ tile shares `tournaments:list` and must never rewrite `/home/`'s URL. Every
 other facet — venue, search, paging, view — stays out of the URL.
 
 `TournamentList` keeps its whole head-bar state in ONE persisted object
-(`ListState`) rather than six `useState`s — restoring is then one atomic change,
+(`ListState`, in [lib/tournament-list-shared.ts](lib/tournament-list-shared.ts))
+rather than six `useState`s — restoring is then one atomic change,
 and "a filter changed, go back to page 1" is a property of the two setters
 (`refine` resets the page, `patch` doesn't) instead of an effect that would fight
 the restore.
+
+### The tournaments page carries its first view, not the list
+
+The whole list is about 7,000 tournaments and 5 MB. Until December 2026 the
+`/tournaments/` page sent all of it inside its HTML for the browser to filter,
+which made every list URL a 5.4 MB page: Google reads only the first 2 MB of a
+page's HTML, so it never reached the title, the canonical tag or a single
+tournament link (they came after the data), and each render cost seconds of
+Worker CPU serializing it. **The size of that page must not depend on the size
+of the catalog.**
+
+- **One function decides what the list shows.** `deriveListView`
+  ([lib/tournament-list-shared.ts](lib/tournament-list-shared.ts)) turns (the
+  list, a `ListState`, the layout) into the hero, one page of cards, the
+  "Ongoing" section and every number around them. The page runs it on the
+  server for `fallbackListState(preset)`, the state every visitor starts in,
+  and passes that `ListView` as `initial`: about 220 KB of HTML at production
+  scale. `TournamentList` runs the same function in the browser once it holds
+  the list. One function, so what a search engine reads and what a visitor
+  filters cannot disagree. `firstPaintView` caps the unpaged ongoing section
+  (60) so the bound holds as leagues accumulate; the toggle still names the
+  real total.
+- **The list itself is fetched**: `GET /api/tournaments/list?v=<version>`
+  ([lib/tournament-list-client.ts](lib/tournament-list-client.ts)), public like
+  the page, without Discord-sourced tournaments, in the same packed form
+  (`lib/tournament-wire.ts`). `version` is when the cached list was built
+  (`loadTournamentList()`); the browser keeps the list for the document's life
+  and reuses it while what it holds is at least the version the page was
+  rendered from, so list → tournament → back costs no second download. The
+  response is cacheable (five minutes) only when the URL names the build it
+  returns; anything else is `no-store`, because a response cached under a URL
+  that means a different build could hand a later page an older list than its
+  HTML. `/api/` is disallowed in robots.txt, so a crawler renders the first
+  view and never downloads the list.
+- **Until the list arrives the server's view stands in.** While the state is
+  still the fallback (a first-time or signed-out visitor, a crawler) that view
+  is exactly right and nothing shows a loading state. When the state differs
+  (a remembered filter restored, a control used before the fetch lands), the
+  first view stays in place dimmed and `aria-busy` (`.ff-list-results--waiting`)
+  rather than vanishing, and the Filter popover says its options are loading
+  instead of counting over nothing. A failed fetch is silent on the fallback
+  state (the page is a healthy first page); otherwise it shows one line with a
+  retry, and any new action retries by itself.
+- **Two sources, one component** (`TournamentListSource`). The Home board's
+  pinned tile and the Series tab still get the whole list from their server
+  render (`tournaments`): they are member-only pages nothing crawls. Moving
+  them to the fetch is possible, but is a cost question, not an indexing one.
+- **"Today" on the server is Eastern** (`startOfDayIn(ORG_TIME_ZONE)`); the
+  Worker's clock is UTC, where the day turns over mid-evening in North
+  America. The browser re-derives with the visitor's own midnight once it has
+  the list, so a tournament starting today can move between "upcoming" and
+  "ongoing" at that moment for a visitor far from Eastern time.
+- `next dev` is misleading about this page's size: React's development build
+  can serialize the awaited D1 row (all 5 MB) into the page as debug
+  information. Measure with `npm run preview`.
 
 ### The Home board is made of the site's real bubbles
 
@@ -531,10 +591,40 @@ has no dotted URL, so the main matcher covers it.
   hand every visitor the edit form. The shell writes the density cookie only for
   members: writing the default for a visitor would mask a member's saved
   `profiles.density` after they sign in, since the cookie is read first.
-- **Indexing.** robots.txt no longer disallows `/tournaments/`. The vocabulary
+- **Indexing.** robots.txt no longer disallows `/tournaments/`. What it does
+  disallow is every member tab (each is linked from the rail on every public
+  page, and left crawlable each costs a Worker request to answer with a
+  redirect to `/login/`), `/api/` and Cloudflare's `/cdn-cgi/`; `/admin/` is
+  deliberately not named there. The vocabulary
   (site name, titles, descriptions, filter URLs, region labels) is
   [lib/seo-shared.ts](lib/seo-shared.ts); JSON-LD and the per-tournament metadata
   both tournament routes share are [lib/seo.ts](lib/seo.ts).
+  - **Crawlers get the `<head>` whole, and a real status code.** Next streams
+    `<title>`, the canonical and the robots tag into the body once
+    `generateMetadata` resolves, for every client it believes runs JavaScript,
+    Googlebot included. Google reads the raw HTML first and may disregard a
+    canonical outside `<head>`. `htmlLimitedBots` in `next.config.ts` is
+    [lib/crawlers.ts](lib/crawlers.ts) `HEAD_FIRST_CLIENTS`: Next's own list
+    (which setting the option REPLACES; `scripts/seo.test.mjs` fails if an
+    upgrade adds to it) plus Googlebot and anything calling itself a bot,
+    crawler or spider. Those clients wait for the metadata and get it in
+    `<head>`; browsers keep the streamed shell.
+  - **A tournament URL that names nothing is a 404, for those same clients.**
+    A page below the dashboard loading boundary cannot change the status: the
+    shell has already gone out with a 200, so its `notFound()` only swaps the
+    content, and a deleted tournament's address kept answering 200 (a "soft
+    404" a search engine keeps). So [app/(dashboard)/layout.tsx](app/(dashboard)/layout.tsx),
+    the last place the status can still be chosen, calls `notFound()` when
+    `tournamentPageIsMissing` (lib/seo.ts) says so, only for
+    `isHeadFirstClient` user agents. Those requests already wait on the same
+    React-`cache`d tournament read for their metadata, so it costs them
+    nothing; for a browser it would hold back the shell on every tournament
+    page, so a person still gets the not-found content with a 200. **Only a
+    definite "no such row" is a 404**: `readExternalTournament` tells
+    `"missing"` from `"unavailable"` (no binding, a failed query), and a
+    database hiccup must never tell a search engine to drop a real page.
+  - **The list page is bounded in size** (previous section, "The tournaments
+    page carries its first view, not the list"): Google reads 2 MB of a page.
   - **Titles are brand-first and absolute**: "Esports Commons | Overwatch –
     {Tournament} Results and Bracket", "Esports Commons | {Game} Tournaments:
     Upcoming Brackets and Results", "Esports Commons: Every Tournament in One
@@ -600,15 +690,16 @@ has no dotted URL, so the main matcher covers it.
   - Each tournament page's visible title is its one `<h1>` (the hero); embedded
     in a series, the series shell owns the hero instead.
   - Missing or draft → `{ title, robots: noindex }` and no canonical (the
-    `/t/[id]` pattern). Discord-sourced and test-named tournaments are noindex,
+    `/t/[id]` pattern), and a 404 for crawlers (above). Discord-sourced and test-named tournaments are noindex,
     and so are the series pages — which must stay crawlable, because a crawler
     only reads a noindex on a page it is allowed to fetch.
   - A page can't export both `metadata` and `generateMetadata`; `next build`
     catches that, `tsc` does not.
   - `getExternalTournament` is React-`cache`d so the metadata and the page share
     one cen-sql batch. The cache key is the decoded id, so both go through
-    `tournamentIdFromParam`. The list's metadata and page share
-    `loadTournamentEntries()` the same way.
+    `tournamentIdFromParam` (and so does the layout's 404 check, through
+    `readExternalTournament`, which `getExternalTournament` reads through). The
+    list's metadata and page share `loadTournamentList()` the same way.
   - **Outside this repo:** Cloudflare's managed robots.txt prepends its own
     `User-agent: *` group (Content-Signal + AI-bot blocks) above `app/robots.ts`'s.
     Compliant crawlers merge same-agent groups, so it's harmless, but it lives
@@ -1184,7 +1275,9 @@ local dev).
   `discovery_*` overlay, and the per-member `follows` is a separate query — so it
   is cached as one row in `tournament_list_cache` (website-sql) and rebuilt
   lazily past a 10-minute TTL, the same seam as `tournament_brackets` one level
-  up. Whichever reader claims `lease_until` rebuilds; the rest serve the stale
+  up. `loadTournamentList()` is the same read plus the row's `built_at` as a
+  `version`, for the `/tournaments/` page and the list API (see "The
+  tournaments page carries its first view, not the list"). Whichever reader claims `lease_until` rebuilds; the rest serve the stale
   copy rather than stampeding cen-sql (the `claimSync` idiom in
   [lib/schedule.ts](lib/schedule.ts)). Admin tournament mutations call
   `invalidateTournamentEntries()` so a staff edit doesn't wait out the TTL —
@@ -1825,7 +1918,10 @@ capability re-read from D1 plus a fresh 2FA unlock (above). Every action
 re-derives authorization server-side; nothing trusts a client claim. The public
 tournament pages and the Weekly Roundup render with no session at all; they are
 read-only, and every
-write or refresh behind them still requires one. The site → Google Analytics
+write or refresh behind them still requires one. `GET /api/tournaments/list` is
+the one session-less API route behind them: it returns the same list the public
+page shows (it used to be embedded in that page), takes no input but a cache
+version, and reads only the cached row. The site → Google Analytics
 flow carries only allowlisted public paths, validated campaign tags and the
 events lib/analytics-shared.ts builds, and never anything that identifies a
 member (see "Public tournament pages, indexing and analytics").

@@ -273,7 +273,9 @@ function arrivedByNavigation(): boolean {
  * they paste it. `history.replaceState`, which Next syncs its router with (the
  * tournament list's filter URL does the same) — but a tick later: this runs
  * in the first effect pass, and Next installs that sync in an effect of its
- * own, further up the tree, that hasn't run yet.
+ * own, further up the tree, that hasn't run yet. That tick is also what keeps
+ * the order right: whoever reads the tags does so in the same call that
+ * schedules this, so they are always read before they are removed.
  */
 function stripCampaignFromAddressBar(): void {
   window.setTimeout(() => {
@@ -346,7 +348,14 @@ function send(name: AnalyticsEvent, params: EventParams): void {
  */
 export function pageView(pathname: string | null): void {
   if (typeof window === "undefined") return;
-  if (landing === undefined) landing = pathname;
+  if (landing === undefined) {
+    landing = pathname;
+    // For every visitor, measured or not: someone with Do Not Track on, or on
+    // a page that isn't measured, would otherwise keep the tags in the bar
+    // and pass them on with the URL, and that click would then be counted
+    // for a place the link was never posted.
+    stripCampaignFromAddressBar();
+  }
   if (!active()) return;
 
   const path = currentPath(pathname);

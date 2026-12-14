@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+import { HEAD_FIRST_CLIENTS } from "./lib/crawlers";
+
 const nextConfig: NextConfig = {
   // Every URL ends in "/", matching fault.foundation.
   trailingSlash: true,
@@ -15,6 +17,12 @@ const nextConfig: NextConfig = {
   // Keep running `npx tsc --noEmit` before deploying — it's still the gate.
   typescript: { ignoreBuildErrors: true },
   eslint: { ignoreDuringBuilds: true },
+  // Crawlers get `<title>`, the canonical and the robots tag in `<head>`,
+  // before anything else is sent, instead of streamed into the body. Which
+  // clients, and why Googlebot is among them, is lib/crawlers.ts: the portal
+  // layout matches the same pattern (a tournament URL that names nothing
+  // answers those clients with a real 404).
+  htmlLimitedBots: HEAD_FIRST_CLIENTS,
 };
 
 export default nextConfig;

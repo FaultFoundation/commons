@@ -13,9 +13,11 @@ import ts from "typescript";
 // and cache dependencies are mocked; both derivations are pure.
 const require = createRequire(import.meta.url);
 const root = resolve(import.meta.dirname, "..");
+/** The cen-sql handle the module sees; null is "no binding". */
+let cenDb = null;
 const mocks = {
   react: { cache: (f) => f },
-  "@/lib/cen-db": { getCenDb: () => null },
+  "@/lib/cen-db": { getCenDb: () => cenDb },
   "@/lib/public-schedule-cache": { cachedPublicSchedule: async (build) => build() },
   "@/lib/discord-tournaments": { discordSupplement: async () => null },
 };
@@ -30,10 +32,16 @@ function load(id) {
   }).outputText;
   const exports = {};
   modules.set(id, exports);
-  runInNewContext(code, { exports, require: load, Date, console, URL }, { filename: path });
+  runInNewContext(
+    code,
+    { exports, require: load, Date, console: { ...console, error() {} }, URL },
+    { filename: path },
+  );
   return exports;
 }
-const { deriveStatus, uploadedAt } = load("@/lib/external-tournaments");
+const { deriveStatus, uploadedAt, readExternalTournament, getExternalTournament } = load(
+  "@/lib/external-tournaments",
+);
 
 const DAY = 86_400_000;
 const future = () => new Date(Date.now() + 3 * DAY);
@@ -64,4 +72,34 @@ test("upload date: the provider's creation date beats the scraper's first sighti
   assert.equal(uploadedAt({ sourceCreatedAt: created, firstSeenAt: seen }), created);
   assert.equal(uploadedAt({ sourceCreatedAt: null, firstSeenAt: seen }), seen, "FACEIT / LeagueOS");
   assert.equal(uploadedAt({ sourceCreatedAt: null, firstSeenAt: null }), null, "pre-tracking: unknown");
+});
+
+
+// A page shows the same "not found" whether cen-sql says a tournament doesn't
+// exist or cen-sql didn't answer, but only the first may become a 404 status
+// for crawlers (lib/seo.ts `tournamentPageIsMissing`).
+test("a tournament cen-sql doesn't have is missing; an unreachable cen-sql is not", async () => {
+  // A stand-in for the Drizzle handle: any query builds, and the batch answers.
+  const query = () =>
+    new Proxy(function () {}, {
+      get: (_, key) => (key === "then" ? undefined : query()),
+      apply: () => query(),
+    });
+  const cen = (batch) => ({ select: () => query(), batch });
+
+  cenDb = null;
+  assert.equal(await readExternalTournament("startgg:1"), "unavailable", "no binding");
+  assert.equal(await getExternalTournament("startgg:1"), null);
+
+  cenDb = cen(async () => {
+    throw new Error("D1_ERROR");
+  });
+  assert.equal(await readExternalTournament("startgg:1"), "unavailable", "the query failed");
+  assert.equal(await getExternalTournament("startgg:1"), null);
+
+  cenDb = cen(async () => [[], [], [], []]);
+  assert.equal(await readExternalTournament("startgg:1"), "missing", "cen-sql answered: no row");
+  assert.equal(await getExternalTournament("startgg:1"), null);
+
+  cenDb = null;
 });

@@ -321,8 +321,10 @@ evicted first) and wrapped so a blocked store simply means "no memory".
 That is the whole rule. The tournament card/table layout stays a cookie because
 the server has to know it before first paint. The list's view, filters, games,
 page and page size — and every tab below — are applied client-side over data the
-server already sent, so putting them in a cookie would tax *every* request to the
-Worker (assets, poll routes, auth) forever, for state it never reads. The
+browser holds (for the tournaments page, the list it fetches after opening; see
+"The list" under Tournaments), so putting them in a cookie would tax *every*
+request to the Worker (assets, poll routes, auth) forever, for state it never
+reads. The
 per-tournament tab keys are unbounded on top of that.
 
 The cost is one frame: the first client render has to reproduce the server's
@@ -1155,15 +1157,37 @@ lazy TTL). Portal conventions specific to this surface:
   internal tournament gets it from its lifecycle; an external one when the
   provider called off every event (CLAUDE.md, "External tournaments").
   Everything else is the neutral pill.
-- **The list** (`/tournaments/`, `TournamentList`) is all client-side over the
-  one payload the server hands down: view tabs (All / Active / Concluded, each
+- **The list** (`/tournaments/`, `TournamentList`) filters and pages entirely
+  in the browser: view tabs (All / Active / Concluded, each
   with its count under the current filters), a `Filter` popover (see "Tournament
   Discovery" below), an inline search box, a
   card/compact layout toggle (cookie-persisted), and **pagination** —
   page numbers plus a per-page dropdown (12 / 24 / 48 / All) at the bottom
   (`PaginationBar`). Paginating in memory keeps a big catalog off Worker CPU;
   the page resets on any view/filter/size change and clamps so a shrinking list
-  never strands the viewer on an empty page. The featured hero sits above the
+  never strands the viewer on an empty page.
+  - **The page arrives with its first view; the list follows.** The whole list
+    (about 7,000 tournaments, 5 MB) is not in the page: the server renders the
+    hero, the first page of cards and the ongoing section, and the browser then
+    fetches the list (`/api/tournaments/list`). Why, and the rules that keep it
+    that way, are in CLAUDE.md ("The tournaments page carries its first view,
+    not the list"). What it means for the UI: a visitor on the default view
+    never sees a loading state. One whose remembered filters differ, or who
+    clicks before the list lands, sees the first view dim
+    (`.ff-list-results--waiting`, `aria-busy`) with "Loading tournaments…" in
+    place of the count, and the Filter popover reads "Loading filter options…"
+    rather than offering options counted over nothing. If the fetch fails there
+    is one line with **Try again** above the list (and in the popover); any new
+    click retries by itself. Never hide the first view while waiting: it is the
+    page a crawler reads, and keeping it in place stops the layout jumping.
+  - What the list shows for a given state is one pure function,
+    `deriveListView` (`lib/tournament-list-shared.ts`), shared by the server's
+    first view and the browser. A change to ordering, the hero or the counts
+    goes there (with a case in `scripts/seo.test.mjs`), never into the
+    component, or the HTML and the hydrated list drift apart.
+  - The Home board's pinned Tournaments tile is the same component handed the
+    whole list by its server render (a member-only page), so it has no loading
+    state. The featured hero sits above the
   paged grid; Active card-view shows older still-running events in an expanded
   "Ongoing tournaments" section. Cards show the **date + start time** (`startsAt`
   carries the full timestamp; midnight — i.e. date-only data — hides the time),
@@ -1322,7 +1346,14 @@ and the page's canonical and robots tags agree (`curl -s <url> | grep -oE
 '<title>[^<]*|rel="canonical"[^>]*|name="robots"[^>]*|application/ld\+json'`).
 Local data is often all in the past, so every filter view reads noindex
 ("nothing upcoming") until a future-dated tournament exists; the indexable case
-is covered by `node --test scripts/seo.test.mjs`. The Google tag only loads on the production
+is covered by `node --test scripts/seo.test.mjs`. Check what a crawler gets with
+a crawler's user agent (`curl -A "Googlebot" -s -o /dev/null -w "%{http_code}
+%{size_download}\n" <url>`): the tags above must sit inside `<head>`, a
+tournament URL that names nothing must answer 404 (a browser's user agent gets
+the not-found content with a 200, by design), and `/tournaments/` must stay far
+below 2 MB. Measure that size on `npm run preview`, not `npm run dev`: React's
+development build can write the whole cached list into the page as debug
+information. The Google tag only loads on the production
 host, so `npm run dev` never contacts Google (`scripts/ga-check.mjs` is how the
 analytics are exercised locally; see "Google Analytics"). Discord flows need `DISCORD_CLIENT_ID/SECRET` in `.dev.vars`;
 verification codes print to the terminal without

@@ -303,6 +303,55 @@ test('Challonge community links survive the database-to-discovery path without c
   } finally {f.sqlite.close();}
 });
 
+test('the cached list names its build, and the list API serves exactly that build', async () => {
+  const f = fixture();
+  try {
+    const { loadTournamentList } = f.load('@/lib/tournament-entries');
+    const { packTournamentEntries, unpackTournamentEntries } = f.load('@/lib/tournament-wire');
+    const { GET } = f.load('@/app/api/tournaments/list/route');
+    const entries = [
+      { id: 'public:1', name: 'Listed', status: 'active', startsAt: null, featured: false },
+      { id: 'discord:1', name: 'Series only', status: 'active', startsAt: null, featured: false, source: 'discord' },
+    ];
+    const builtAt = Date.now() - 60_000;
+    f.sqlite.prepare('INSERT INTO tournament_list_cache (id,payload,built_at) VALUES (?,?,?)')
+      .run('default', JSON.stringify({ version: 7, data: packTournamentEntries(entries) }), builtAt);
+
+    // A fresh row: the version is when it was built, so every reader of the
+    // row names the same build.
+    const snapshot = await loadTournamentList();
+    assert.equal(snapshot.version, builtAt);
+    assert.equal(snapshot.entries.length, 2);
+
+    const get = async (query) => {
+      const response = await GET(new Request(`https://commons.fault.foundation/api/tournaments/list${query}`));
+      return { response, body: await response.json() };
+    };
+    // The page asks for the build it rendered from: cacheable, and without
+    // the Discord-sourced tournaments the list never shows.
+    const asked = await get(`?v=${builtAt}`);
+    assert.equal(asked.response.status, 200);
+    assert.equal(asked.response.headers.get('cache-control'), 'public, max-age=300');
+    assert.equal(asked.body.version, builtAt);
+    assert.deepEqual(unpackTournamentEntries(asked.body.data).map(t => t.id), ['public:1']);
+    // Any other URL could be cached under a name that means a different
+    // build, so it is never cached.
+    for (const query of ['', '?v=1', `?v=${builtAt + 1}`, '?v=abc']) {
+      const other = await get(query);
+      assert.equal(other.response.headers.get('cache-control'), 'no-store', query);
+      assert.equal(other.body.version, builtAt);
+    }
+
+    // No usable row: the list is built live, stored, and the version returned
+    // is the stored row's.
+    f.sqlite.prepare("DELETE FROM tournament_list_cache").run();
+    const built = await loadTournamentList();
+    const row = f.sqlite.prepare("SELECT built_at FROM tournament_list_cache WHERE id = 'default'").get();
+    assert.equal(built.version, row.built_at);
+    assert.ok(built.version >= builtAt);
+  } finally { f.sqlite.close(); }
+});
+
 test('tournament list cache rebuilds old discovery versions and reuses current snapshots', async () => {
   const f = fixture();
   try {

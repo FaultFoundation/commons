@@ -7,12 +7,25 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
 // Readable tournament URLs, the /tournaments/ filter presets and their
-// indexing rules (lib/tournaments-shared.ts, lib/seo-shared.ts). Pure modules,
-// loaded the same way as statistics-formats.test.mjs.
+// indexing rules (lib/tournaments-shared.ts, lib/seo-shared.ts), the first
+// view the list page is rendered with (lib/tournament-list-shared.ts), and what
+// a crawler is answered (lib/crawlers.ts, lib/seo.ts `tournamentPageIsMissing`).
+// Pure modules, loaded the same way as statistics-formats.test.mjs.
 const require = createRequire(import.meta.url);
 const root = resolve(import.meta.dirname, "..");
 const cache = new Map();
+/** Stand-ins for the server-only modules lib/seo.ts imports. Its tournament
+    reads are the two functions below, set by the test that needs them. */
+const reads = { external: async () => "missing", internal: async () => null };
+const mocks = {
+  react: { cache: (f) => f },
+  "@/components/brand/SourceLogo": { sourceKey: (source) => source },
+  "@/lib/games": { listGames: async () => [] },
+  "@/lib/external-tournaments": { readExternalTournament: (id) => reads.external(id) },
+  "@/lib/tournaments": { getTournament: (id) => reads.internal(id) },
+};
 function load(name) {
+  if (name in mocks) return mocks[name];
   if (!name.startsWith("@/")) return require(name);
   if (cache.has(name)) return cache.get(name);
   const source = readFileSync(resolve(root, name.slice(2) + ".ts"), "utf8");
@@ -21,7 +34,14 @@ function load(name) {
   const code = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  runInNewContext(code, { module, exports: module.exports, require: load, console, URL, Date });
+  runInNewContext(code, {
+    module,
+    exports: module.exports,
+    require: load,
+    console: { ...console, error() {} },
+    URL,
+    Date,
+  });
   return module.exports;
 }
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -166,4 +186,336 @@ test("tournament titles and descriptions use only structured facts", () => {
     }),
     "Esports tournament, online. Hosted on FACEIT. See the bracket, standings and results.",
   );
+});
+
+// ---------------------------------------------------------------------------
+// The list page's first view (lib/tournament-list-shared.ts)
+// ---------------------------------------------------------------------------
+
+const list = load("@/lib/tournament-list-shared");
+const { EMPTY_FILTERS } = load("@/lib/discovery-shared");
+
+const DAY = 86_400_000;
+// Noon UTC on a fixed day; "today" starts at that day's Eastern midnight.
+const NOW = Date.UTC(2026, 11, 14, 17, 0, 0);
+const TODAY = list.startOfDayIn("America/New_York", NOW);
+/** A list entry with just the fields the list reads. */
+function entry(id, { status = "registration", startsIn = 1, game = "Overwatch", country = "US", ...rest } = {}) {
+  return {
+    id,
+    name: `Tournament ${id}`,
+    format: "single_elim",
+    status,
+    entrantCount: 0,
+    maxParticipants: null,
+    startsAt: startsIn == null ? null : TODAY + startsIn * DAY + 3_600_000,
+    bannerUrl: null,
+    featured: false,
+    game,
+    country,
+    source: "startgg",
+    ...rest,
+  };
+}
+const derive = (tournaments, state = {}, layout = "modern") =>
+  list.deriveListView({
+    tournaments,
+    query: { ...list.DEFAULT_LIST_STATE, ...state },
+    layout,
+    follows: [],
+    now: NOW,
+    today: TODAY,
+  });
+// Array.from, not .map: an array built inside the loaded module belongs to its
+// own realm, and so would the array .map returns.
+const ids = (entries) => Array.from(entries, (t) => t.id);
+
+test("the start of the organization's day is Eastern midnight, not UTC's", () => {
+  // 17:00 UTC on Dec 14 is noon Eastern (UTC-5): midnight was 05:00 UTC.
+  assert.equal(TODAY, Date.UTC(2026, 11, 14, 5, 0, 0));
+  // 02:00 UTC on Dec 15 is still Dec 14 in New York.
+  assert.equal(list.startOfDayIn("America/New_York", Date.UTC(2026, 11, 15, 2, 0, 0)), TODAY);
+  // Summer time (UTC-4).
+  assert.equal(
+    list.startOfDayIn("America/New_York", Date.UTC(2026, 6, 4, 12, 30, 15, 250)),
+    Date.UTC(2026, 6, 4, 4, 0, 0),
+  );
+});
+
+test("the active view: a hero, upcoming soonest first, ongoing kept apart", () => {
+  const tournaments = [
+    entry("late", { startsIn: 9 }),
+    entry("soon", { startsIn: 1 }),
+    entry("undated", { startsIn: null }),
+    entry("running", { status: "active", startsIn: -3 }),
+    entry("older", { status: "active", startsIn: -10 }),
+    entry("done", { status: "completed", startsIn: -20 }),
+    entry("off", { status: "cancelled", startsIn: 2 }),
+  ];
+  const view = derive(tournaments);
+  // An active tournament outscores one still taking sign-ups; the soonest
+  // start breaks the tie between the two that are running.
+  assert.equal(view.featured.id, "older");
+  assert.deepEqual(ids(view.pageItems), ["soon", "late", "undated"]);
+  assert.deepEqual(ids(view.ongoing), ["running"]);
+  assert.equal(view.ongoingTotal, 1);
+  assert.deepEqual(plain(view.viewCounts), { all: 7, active: 5, concluded: 2 });
+  assert.equal(view.matching, 5, "hero + upcoming + ongoing");
+  assert.equal(view.total, 3);
+  assert.equal(view.totalPages, 1);
+
+  // The compact table has no separate ongoing section: they follow upcoming.
+  const compact = derive(tournaments, {}, "compact");
+  assert.deepEqual(ids(compact.pageItems), ["soon", "late", "undated", "running"]);
+  assert.deepEqual(plain(compact.ongoing), []);
+  assert.equal(compact.matching, 5);
+});
+
+test("concluded is the archive, newest first, with no hero; all is one timeline", () => {
+  const tournaments = [
+    entry("soon", { startsIn: 1 }),
+    entry("done-old", { status: "completed", startsIn: -30 }),
+    entry("done-new", { status: "completed", startsIn: -2 }),
+    entry("off", { status: "cancelled", startsIn: 5 }),
+  ];
+  const concluded = derive(tournaments, { view: "concluded" });
+  assert.equal(concluded.featured, null);
+  assert.deepEqual(ids(concluded.pageItems), ["off", "done-new", "done-old"]);
+  assert.equal(concluded.matching, 3);
+
+  const all = derive(tournaments, { view: "all" });
+  assert.equal(all.featured.id, "soon");
+  // Upcoming first (soonest to latest), then past (newest to oldest).
+  assert.deepEqual(ids(all.pageItems), ["off", "done-new", "done-old"]);
+  assert.equal(all.matching, 4);
+});
+
+test("paging: a page of the main list, and a page past the end is clamped", () => {
+  const tournaments = Array.from({ length: 30 }, (_, i) => entry(`t${i}`, { startsIn: i + 1 }));
+  const first = derive(tournaments);
+  // t0 is the hero (every score ties; the soonest start wins), so 29 paginate.
+  assert.equal(first.featured.id, "t0");
+  assert.equal(first.pageItems.length, 12);
+  assert.equal(first.pageItems[0].id, "t1");
+  assert.equal(first.total, 29);
+  assert.equal(first.totalPages, 3);
+  assert.equal(first.page, 1);
+
+  const last = derive(tournaments, { page: 3 });
+  assert.equal(last.pageItems.length, 5);
+  const beyond = derive(tournaments, { page: 99 });
+  assert.equal(beyond.page, 3);
+  assert.deepEqual(ids(beyond.pageItems), ids(last.pageItems));
+
+  const everything = derive(tournaments, { pageSize: 0 });
+  assert.equal(everything.pageItems.length, 29);
+  assert.equal(everything.totalPages, 1);
+});
+
+test("the URL's filter is the state the server renders, and only its facets", () => {
+  assert.equal(list.fallbackListState(null), list.DEFAULT_LIST_STATE);
+  const preset = { games: ["Overwatch"], countries: ["US"] };
+  const state = list.fallbackListState(preset);
+  assert.deepEqual(plain(state.games), ["Overwatch"]);
+  assert.deepEqual(plain(state.filters.countries), ["US"]);
+  assert.equal(state.view, "active");
+  assert.equal(state.page, 1);
+
+  const tournaments = [
+    entry("ow-us", { startsIn: 1 }),
+    entry("ow-fr", { startsIn: 2, country: "FR" }),
+    entry("rl-us", { startsIn: 3, game: "Rocket League" }),
+  ];
+  const view = list.deriveListView({
+    tournaments,
+    query: state,
+    layout: "modern",
+    follows: [],
+    now: NOW,
+    today: TODAY,
+  });
+  assert.equal(view.featured.id, "ow-us");
+  assert.equal(view.matching, 1);
+  assert.deepEqual(plain(view.viewCounts), { all: 1, active: 1, concluded: 0 });
+
+  // A remembered venue survives a game link; the page does not.
+  const remembered = {
+    ...list.DEFAULT_LIST_STATE,
+    page: 4,
+    filters: { ...EMPTY_FILTERS, venue: "online" },
+  };
+  const merged = list.withPreset(remembered, preset);
+  assert.equal(merged.filters.venue, "online");
+  assert.equal(merged.page, 1);
+});
+
+test("the same query is recognised, a different one never is", () => {
+  const base = list.DEFAULT_LIST_STATE;
+  assert.equal(list.sameListQuery(base, { ...base, filters: { ...EMPTY_FILTERS }, games: [] }), true);
+  // The archive toggle only folds a section that is rendered either way.
+  assert.equal(list.sameListQuery(base, { ...base, showPast: false }), true);
+  // Order inside a multi-choice facet doesn't matter.
+  assert.equal(
+    list.sameListQuery(
+      { ...base, games: ["A", "B"], filters: { ...EMPTY_FILTERS, countries: ["US", "FR"] } },
+      { ...base, games: ["B", "A"], filters: { ...EMPTY_FILTERS, countries: ["FR", "US"] } },
+    ),
+    true,
+  );
+  for (const other of [
+    { view: "all" },
+    { page: 2 },
+    { pageSize: 24 },
+    { games: ["Overwatch"] },
+    { filters: { ...EMPTY_FILTERS, query: "cup" } },
+    { filters: { ...EMPTY_FILTERS, venue: "online" } },
+    { filters: { ...EMPTY_FILTERS, countries: ["US"] } },
+    { filters: { ...EMPTY_FILTERS, following: true } },
+  ]) {
+    assert.equal(list.sameListQuery(base, { ...base, ...other }), false, JSON.stringify(other));
+  }
+});
+
+test("the page's first view carries a capped ongoing section and its real total", () => {
+  const tournaments = [
+    entry("soon", { startsIn: 1 }),
+    ...Array.from({ length: list.FIRST_PAINT_ONGOING + 25 }, (_, i) =>
+      entry(`run${i}`, { status: "active", startsIn: -(i + 1) }),
+    ),
+  ];
+  const view = derive(tournaments);
+  // One running tournament is the hero; the rest are ongoing.
+  assert.equal(view.ongoing.length, list.FIRST_PAINT_ONGOING + 24);
+  const sent = list.firstPaintView(view);
+  assert.equal(sent.ongoing.length, list.FIRST_PAINT_ONGOING);
+  assert.equal(sent.ongoingTotal, list.FIRST_PAINT_ONGOING + 24, "the toggle still names them all");
+  assert.equal(sent.matching, view.matching);
+  assert.deepEqual(ids(sent.ongoing), ids(view.ongoing).slice(0, list.FIRST_PAINT_ONGOING));
+  // Under the cap nothing is copied or cut.
+  const small = derive([entry("soon"), entry("run", { status: "active", startsIn: -1 })]);
+  assert.equal(list.firstPaintView(small), small);
+});
+
+test("a stored list state is validated field by field", () => {
+  assert.equal(list.reviveListState(null), undefined);
+  assert.equal(list.reviveListState("active"), undefined);
+  const revived = list.reviveListState({
+    view: "gone",
+    filters: { venue: "online", nonsense: 1 },
+    games: ["Overwatch", 7],
+    pageSize: 13,
+    page: -2,
+  });
+  assert.equal(revived.view, "active");
+  assert.equal(revived.filters.venue, "online");
+  assert.deepEqual(plain(revived.games), ["Overwatch"]);
+  assert.equal(revived.pageSize, 12);
+  assert.equal(revived.page, 1);
+  assert.equal(revived.showPast, true);
+});
+
+// ---------------------------------------------------------------------------
+// What a crawler is answered (lib/crawlers.ts, lib/seo.ts)
+// ---------------------------------------------------------------------------
+
+const crawlers = load("@/lib/crawlers");
+
+test("crawlers are recognised; browsers are not", () => {
+  for (const agent of [
+    "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    "Googlebot-Image/1.0",
+    "Mozilla/5.0 (compatible; GoogleOther)",
+    "Mozilla/5.0 (compatible; Google-InspectionTool/1.0)",
+    "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+    "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
+    "Mozilla/5.0 (compatible; SemrushBot/7~bl; +http://www.semrush.com/bot.html)",
+    "SomeCrawler/1.0",
+  ]) {
+    assert.equal(crawlers.isHeadFirstClient(agent), true, agent);
+  }
+  for (const agent of [
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+    "",
+    null,
+    undefined,
+  ]) {
+    assert.equal(crawlers.isHeadFirstClient(agent), false, String(agent));
+  }
+});
+
+test("our crawler list still holds everything on Next's own", () => {
+  // Setting `htmlLimitedBots` REPLACES Next's default list, so ours has to
+  // carry it. If a Next upgrade adds a client, this names it.
+  const next = require("next/dist/shared/lib/router/utils/html-bots.js").HTML_LIMITED_BOT_UA_RE;
+  const ours = new Set(crawlers.HEAD_FIRST_CLIENTS.source.split("|"));
+  const missing = next.source.split("|").filter((alternative) => !ours.has(alternative));
+  assert.deepEqual(missing, []);
+  assert.equal(crawlers.HEAD_FIRST_CLIENTS.flags, "i");
+});
+
+test("only a single tournament page's path names a tournament", () => {
+  const param = shared.tournamentParamFromPath;
+  assert.equal(param("/tournaments/winter-clash-overwatch-startgg_956899_g44087/"), "winter-clash-overwatch-startgg_956899_g44087");
+  assert.equal(param("/tournaments/123456"), "123456", "no trailing slash (a dotted path skips the redirect)");
+  assert.equal(param("/tournaments/"), null);
+  assert.equal(param("/tournaments"), null);
+  assert.equal(param("/tournaments/discovery/"), null);
+  assert.equal(param("/tournaments/discovery/series:abc/"), null);
+  assert.equal(param("/tournaments/123456/extra/"), null);
+  assert.equal(param("/admin/tournaments/123456/"), null);
+  assert.equal(param("/t/123456/"), null);
+  assert.equal(param(null), null);
+  assert.equal(param(undefined), null);
+});
+
+test("a tournament page is missing only when the database says so", async () => {
+  const { tournamentPageIsMissing } = load("@/lib/seo");
+  const asked = [];
+  reads.external = async (id) => {
+    asked.push(id);
+    return "missing";
+  };
+  reads.internal = async (id) => {
+    asked.push(id);
+    return null;
+  };
+
+  // The provider deleted it, or it never existed.
+  assert.equal(await tournamentPageIsMissing("/tournaments/old-name-startgg_1_g2/"), true);
+  assert.equal(await tournamentPageIsMissing("/tournaments/123456/"), true);
+  // The id is read out of the slug the same way the page reads it.
+  assert.deepEqual(asked, ["startgg:1:g2", "123456"]);
+
+  // The database couldn't answer: never a 404.
+  reads.external = async () => "unavailable";
+  assert.equal(await tournamentPageIsMissing("/tournaments/old-name-startgg_1_g2/"), false);
+  reads.external = async () => {
+    throw new Error("cen-sql is down");
+  };
+  assert.equal(await tournamentPageIsMissing("/tournaments/old-name-startgg_1_g2/"), false);
+  reads.internal = async () => {
+    throw new Error("website-sql is down");
+  };
+  assert.equal(await tournamentPageIsMissing("/tournaments/123456/"), false);
+
+  // It exists.
+  reads.external = async () => ({ id: "startgg:1:g2", name: "Winter Clash" });
+  assert.equal(await tournamentPageIsMissing("/tournaments/old-name-startgg_1_g2/"), false);
+  reads.internal = async () => ({ id: "123456", status: "active" });
+  assert.equal(await tournamentPageIsMissing("/tournaments/123456/"), false);
+  // A draft is staff-only: the page answers "not found" for it too.
+  reads.internal = async () => ({ id: "123456", status: "draft" });
+  assert.equal(await tournamentPageIsMissing("/tournaments/123456/"), true);
+
+  // Not a tournament page: nothing is read at all.
+  asked.length = 0;
+  reads.external = reads.internal = async (id) => {
+    asked.push(id);
+    return null;
+  };
+  for (const path of ["/tournaments/", "/tournaments/discovery/x/", "/weekly/", "/home/", null]) {
+    assert.equal(await tournamentPageIsMissing(path), false, String(path));
+  }
+  assert.deepEqual(asked, []);
 });

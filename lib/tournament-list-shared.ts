@@ -1,0 +1,356 @@
+// The tournament list's remembered state, and the one function that turns
+// (the list, that state) into what the list shows. Pure and client-safe (the
+// `*-shared.ts` rule): the /tournaments/ page runs `deriveListView` on the
+// server to render the first view, and `TournamentList` runs the same function
+// in the browser once it holds the whole list. One function, so the HTML a
+// search engine reads and the list a visitor filters cannot disagree.
+//
+// Why the server needs it at all: the whole list is about 7,000 tournaments
+// and 5 MB. Sent inside the page (as it was until December 2026) it put the
+// title, the canonical tag and every card behind 5 MB of data, and Google
+// reads only the first 2 MB of a page. So the page now carries one view's
+// worth of tournaments and the browser fetches the rest
+// (lib/tournament-list-client.ts).
+
+import type { TournamentListEntry } from "@/components/dashboard/tournaments/TournamentList";
+import {
+  EMPTY_FILTERS,
+  asDiscoveryFilters,
+  discoveryScore,
+  matchesDiscovery,
+  type DiscoveryFilters,
+} from "@/lib/discovery-shared";
+import type { TournamentLayout } from "@/lib/tournaments-shared";
+
+/** All is the complete catalog; Active remains the default working view and
+    Concluded is the archive. */
+export const VIEWS = [
+  { key: "all", label: "All" },
+  { key: "active", label: "Active" },
+  { key: "concluded", label: "Concluded" },
+] as const;
+
+export type ViewKey = (typeof VIEWS)[number]["key"];
+
+/** Per-page choices; 0 means "All" (no pagination). */
+export const PAGE_SIZE_OPTIONS = [12, 24, 48, 0] as const;
+export const DEFAULT_PAGE_SIZE = 12;
+
+/**
+ * Everything the head bar controls, kept as ONE remembered object rather than
+ * six `useState`s. Two reasons it's a single value: restoring is then one write
+ * and one atomic change (six separate restores would each fire the "a filter
+ * changed, go back to page 1" rule and fight each other), and the page number
+ * can live alongside the filters that decide whether it's still valid.
+ *
+ * Layout is deliberately NOT in here — it's a cookie the server renders from
+ * (see `TOURNAMENT_LAYOUT_COOKIE`), because it changes the markup on first paint.
+ */
+export type ListState = {
+  view: ViewKey;
+  filters: DiscoveryFilters;
+  /** Persisted as an array; the Set the UI wants is derived from it. */
+  games: string[];
+  pageSize: number;
+  page: number;
+  showPast: boolean;
+};
+
+/** Shared by the Tournaments tab, the pinned Home tile AND the Series tab — they
+    are the same universal filter set, so a filter changed on any of them is the
+    filter the others show. */
+export const LIST_STATE_KEY = "tournaments:list";
+
+export const DEFAULT_LIST_STATE: ListState = {
+  view: "active",
+  filters: EMPTY_FILTERS,
+  games: [],
+  pageSize: DEFAULT_PAGE_SIZE,
+  page: 1,
+  showPast: true,
+};
+
+/** Storage is the member's own browser, but a stored blob can still be stale
+    (an older shape, a view we no longer offer) — every field is checked and
+    anything unrecognized falls back to its default. */
+export function reviveListState(stored: unknown): ListState | undefined {
+  if (!stored || typeof stored !== "object") return undefined;
+  const v = stored as Record<string, unknown>;
+  const pageSize = PAGE_SIZE_OPTIONS.includes(v.pageSize as (typeof PAGE_SIZE_OPTIONS)[number])
+    ? (v.pageSize as number)
+    : DEFAULT_PAGE_SIZE;
+  return {
+    view: VIEWS.some((o) => o.key === v.view)
+      ? (v.view as ViewKey)
+      : DEFAULT_LIST_STATE.view,
+    filters: asDiscoveryFilters(v.filters),
+    games: Array.isArray(v.games)
+      ? // Room for whole franchises: picking a game family selects every
+        // title in it (Call of Duty alone is 25).
+        v.games.filter((g): g is string => typeof g === "string").slice(0, 200)
+      : [],
+    pageSize,
+    page:
+      typeof v.page === "number" && Number.isInteger(v.page) && v.page >= 1
+        ? Math.min(v.page, 10_000)
+        : 1,
+    showPast: v.showPast !== false,
+  };
+}
+
+/**
+ * The /tournaments/ page's URL filter (`?game=`, `?region=`), already resolved
+ * to the names and codes entries carry. It only ever names games and regions;
+ * every other facet stays a remembered preference.
+ */
+export type ListPresetFilters = { games: string[]; countries: string[] };
+
+/** `base` with the URL's facets laid over it — and only those, so a member's
+    other remembered facets survive following a game link. Back to page 1. */
+export function withPreset(base: ListState, preset: ListPresetFilters): ListState {
+  return {
+    ...base,
+    games: preset.games,
+    filters: { ...base.filters, countries: preset.countries },
+    page: 1,
+  };
+}
+
+/**
+ * The state the list starts in, before anything remembered is restored: the
+ * default, with the URL's filter over it. The server renders the first view
+ * from this and the browser's first render must use the same value, which is
+ * why both call this one function.
+ */
+export function fallbackListState(preset: ListPresetFilters | null | undefined): ListState {
+  return preset ? withPreset(DEFAULT_LIST_STATE, preset) : DEFAULT_LIST_STATE;
+}
+
+/** The part of `ListState` that decides WHICH tournaments show. `showPast`
+    only folds a section that is rendered either way. */
+export type ListQuery = Pick<ListState, "view" | "filters" | "games" | "pageSize" | "page">;
+
+function sameMembers(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const seen = new Set(a);
+  return b.every((value) => seen.has(value));
+}
+
+/**
+ * Whether two states ask for the same list. Used to tell "still showing what
+ * the server rendered" from "the visitor (or their remembered state) asked for
+ * something else", so it must never say yes to two different lists. Saying no
+ * to two equal ones only costs a moment of the loading state.
+ */
+export function sameListQuery(a: ListQuery, b: ListQuery): boolean {
+  if (a.view !== b.view || a.pageSize !== b.pageSize || a.page !== b.page) return false;
+  if (!sameMembers(a.games, b.games)) return false;
+  return (Object.keys(EMPTY_FILTERS) as (keyof DiscoveryFilters)[]).every((key) => {
+    const x = a.filters[key];
+    const y = b.filters[key];
+    return Array.isArray(x) && Array.isArray(y) ? sameMembers(x, y) : x === y;
+  });
+}
+
+/** completed/cancelled are the "concluded" states; everything else is active. */
+export function isConcluded(status: string): boolean {
+  return status === "completed" || status === "cancelled";
+}
+
+/** Which tournaments a view pill covers — the scope the filter counts use. */
+export function inTournamentView(view: ViewKey): (t: TournamentListEntry) => boolean {
+  if (view === "concluded") return (t) => isConcluded(t.status);
+  if (view === "active") return (t) => !isConcluded(t.status);
+  return () => true;
+}
+
+/** Upcoming = dated today-or-later, or undated (TBD sorts in with upcoming). */
+function isUpcoming(entry: TournamentListEntry, today: number): boolean {
+  return entry.startsAt == null || entry.startsAt >= today;
+}
+
+// Both comparators call two undated tournaments equal, so a (stable) sort
+// leaves them in list order. That matters now that the server and the browser
+// each run these: an answer that depended on the engine's sort could put a
+// different card on the first page than the one the HTML showed.
+
+/** Soonest first; undated last. */
+function byStartAsc(a: TournamentListEntry, b: TournamentListEntry): number {
+  if (a.startsAt == null) return b.startsAt == null ? 0 : 1;
+  if (b.startsAt == null) return -1;
+  return a.startsAt - b.startsAt;
+}
+
+/** Most recent first; undated last. */
+function byStartDesc(a: TournamentListEntry, b: TournamentListEntry): number {
+  if (a.startsAt == null) return b.startsAt == null ? 0 : 1;
+  if (b.startsAt == null) return -1;
+  return b.startsAt - a.startsAt;
+}
+
+/** Upcoming first (soonest to latest), then past (newest to oldest). */
+function byTimeline(today: number) {
+  return (a: TournamentListEntry, b: TournamentListEntry): number => {
+    const aUpcoming = isUpcoming(a, today);
+    const bUpcoming = isUpcoming(b, today);
+    if (aUpcoming !== bUpcoming) return aUpcoming ? -1 : 1;
+    return aUpcoming ? byStartAsc(a, b) : byStartDesc(a, b);
+  };
+}
+
+/**
+ * Midnight at the start of the current day in `timeZone`, as epoch ms. The
+ * server's stand-in for "today" (the browser uses the visitor's own midnight):
+ * a Worker's clock is UTC, where the day turns over in the middle of a North
+ * American evening. Off by an hour on the two days a year the zone's clocks
+ * change, which moves nothing that matters here.
+ */
+export function startOfDayIn(timeZone: string, now: number): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  }).formatToParts(now);
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const elapsed = (part("hour") * 60 + part("minute")) * 60 + part("second");
+  return now - elapsed * 1000 - (now % 1000);
+}
+
+/**
+ * What the list shows for one state: the hero, one page of cards, the folded
+ * "Ongoing" section, and the numbers around them. Everything the component
+ * renders comes from this object, so the server can build it for the first
+ * view and send only the tournaments in it.
+ */
+export type ListView = {
+  /** The hero above the grid: the best-scoring active tournament. Null in the
+      Concluded view, or when nothing active matches. */
+  featured: TournamentListEntry | null;
+  /** This page of the view's main list. */
+  pageItems: TournamentListEntry[];
+  /** Active view, card layout only: tournaments still running that began
+      before today, shown behind the "Ongoing tournaments" toggle. The compact
+      table folds them into `pageItems` instead, so there it is empty. */
+  ongoing: TournamentListEntry[];
+  /** How many ongoing tournaments there are. More than `ongoing.length` only
+      in the server's first view, which carries a capped number of them
+      (`firstPaintView`). */
+  ongoingTotal: number;
+  /** The All / Active / Concluded pills' numbers under the current filters. */
+  viewCounts: Record<ViewKey, number>;
+  /** "N matching tournaments" for this view (the hero included). */
+  matching: number;
+  /** How many tournaments paginate (the main list's length). */
+  total: number;
+  totalPages: number;
+  /** The requested page, clamped so a shrinking list never strands the viewer
+      on a page that no longer exists. */
+  page: number;
+};
+
+/**
+ * Derive the list's view. **Active** (the default) is a hero, then tournaments
+ * starting today or later (soonest first), with older still-running ones in
+ * `ongoing`; **Concluded** is the archive, most recent first; **All** is one
+ * timeline. `now` feeds the filters ("starts within 7 days"); `today` is the
+ * caller's midnight, the line between upcoming and ongoing.
+ */
+export function deriveListView({
+  tournaments,
+  query,
+  layout,
+  follows,
+  now,
+  today,
+}: {
+  tournaments: readonly TournamentListEntry[];
+  query: ListQuery;
+  layout: TournamentLayout;
+  follows: string[];
+  now: number;
+  today: number;
+}): ListView {
+  const games = new Set(query.games);
+  const visible = tournaments.filter((t) =>
+    matchesDiscovery(t, query.filters, follows, now, games),
+  );
+  const active = visible.filter((t) => !isConcluded(t.status));
+  const viewCounts = {
+    all: visible.length,
+    active: active.length,
+    concluded: visible.length - active.length,
+  };
+
+  // The hero: the best discovery score (an admin-featured tournament outranks
+  // everything), ties to the soonest start. Null only when nothing is active.
+  const hero =
+    [...active].sort(
+      (a, b) => discoveryScore(b, today) - discoveryScore(a, today) || byStartAsc(a, b),
+    )[0] ?? null;
+
+  let featured: TournamentListEntry | null = hero;
+  let primary: TournamentListEntry[];
+  let ongoing: TournamentListEntry[] = [];
+  let matching: number;
+
+  if (query.view === "concluded") {
+    featured = null;
+    primary = visible.filter((t) => isConcluded(t.status)).sort(byStartDesc);
+    matching = primary.length;
+  } else if (query.view === "all") {
+    primary = visible.filter((t) => t.id !== hero?.id).sort(byTimeline(today));
+    matching = primary.length + (hero ? 1 : 0);
+  } else {
+    const rest = hero ? active.filter((t) => t.id !== hero.id) : active;
+    const upcoming = rest.filter((t) => isUpcoming(t, today)).sort(byStartAsc);
+    const past = rest.filter((t) => !isUpcoming(t, today)).sort(byStartDesc);
+    // Card view keeps the "Ongoing tournaments" archive separate (a toggle
+    // below the grid), so its main list is just `upcoming`; the compact table
+    // folds them in.
+    if (layout === "compact") {
+      primary = [...upcoming, ...past];
+    } else {
+      primary = upcoming;
+      ongoing = past;
+    }
+    matching = upcoming.length + past.length + (hero ? 1 : 0);
+  }
+
+  const { pageSize } = query;
+  const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(primary.length / pageSize)) : 1;
+  const page = Math.min(query.page, totalPages);
+  const pageItems =
+    pageSize > 0 ? primary.slice((page - 1) * pageSize, page * pageSize) : primary;
+
+  return {
+    featured,
+    pageItems,
+    ongoing,
+    ongoingTotal: ongoing.length,
+    viewCounts,
+    matching,
+    total: primary.length,
+    totalPages,
+    page,
+  };
+}
+
+/** The most "Ongoing tournaments" cards the server puts in the page. */
+export const FIRST_PAINT_ONGOING = 60;
+
+/**
+ * A view cut down to what the server may put in the page. The page of cards is
+ * already bounded by the page size; the ongoing section is not paged, and it
+ * grows with every long-running league the scraper follows (52 on the bare
+ * list in December 2026). Capped so that the size of the page never depends on
+ * the size of the catalog, which is the whole point of sending a first view
+ * instead of the list. The toggle still names the real total, and the rest
+ * appear when the list arrives.
+ */
+export function firstPaintView(view: ListView): ListView {
+  return view.ongoing.length > FIRST_PAINT_ONGOING
+    ? { ...view, ongoing: view.ongoing.slice(0, FIRST_PAINT_ONGOING) }
+    : view;
+}

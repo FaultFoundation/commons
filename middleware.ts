@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { shortLinkTarget } from "@/lib/short-links";
 import { legacyTournamentPath } from "@/lib/tournaments-shared";
 
 /**
@@ -26,6 +27,14 @@ const LEGACY_SETUP_PREFIX = "/account/setup";
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // A short link from a post, `/go/x/2026-w50` (lib/short-links.ts): one hop
+  // to the page it stands for, with the tags that say where it was posted.
+  // Before the slash redirect below, or `/go/x` would cost two hops. 302, not
+  // 308: a browser keeps a permanent redirect, and what a short link opens
+  // must stay ours to change. The request's own query string is dropped.
+  const shortLink = shortLinkTarget(pathname);
+  if (shortLink) return NextResponse.redirect(new URL(shortLink, request.url), 302);
 
   // Cheap rejection only; pages still validate the real session before reads.
   // A forged/expired cookie cannot authorize anything. The tournament pages
@@ -99,6 +108,8 @@ export const config = {
   // makes sure every /tournaments/ page still gets the pathname header —
   // without it the dashboard layout would bounce signed-out visitors on those
   // pages to /login/. The slash redirect above already skips a last segment
-  // that looks like a file.
-  matcher: ["/((?!api/|_next/|wp-content/|.*\\.).*)", "/tournaments/:path*"],
+  // that looks like a file. Short links get an entry for the same reason: a
+  // `/go/` address with a dot in it (a typo, a pasted file name) should still
+  // land on the roundup rather than a 404.
+  matcher: ["/((?!api/|_next/|wp-content/|.*\\.).*)", "/tournaments/:path*", "/go/:path*"],
 };

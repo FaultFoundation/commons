@@ -14,6 +14,7 @@ now 308s via `middleware.ts`). `/` stays the public Commons landing page.
 | `/schedule/`                   | Schedule    | All/public + personal match calendar |
 | `/tournaments/`                | Tournaments | List of open/live/finished tournaments (public, indexed) |
 | `/tournaments/<id>/`           | Tournaments | One tournament, internal or external (public, indexed) |
+| `/weekly/`                     | Weekly Roundup | What was uploaded each week, per game, plus what was underway (public, indexed; `#2026-w50` opens one week) |
 | `/series/`                     | Experimental › Series | Series & leagues + Discord-sourced tournaments |
 | `/t/<id>/`                     | —           | Public branded bracket (signed-out-safe); an internal tournament's canonical URL |
 | `/admin/tournaments/`          | Admin       | Create + manage (Challonge-backed) |
@@ -49,8 +50,9 @@ across Home, Schedule, Teams, Settings, Experimental, and Admin navigation.
 the client; default Link prefetching can fetch the loading boundary ahead of
 a click. Keep page data and setup prompts below this layout so slow reads
 cannot block the sidebar. Pages retain their own session/capability checks —
-the layout lets the public tournament paths through signed out, and it does not
-re-run on client navigation (see "Public, indexed and measured routes" below).
+the layout lets the public portal paths (the tournament pages and `/weekly/`)
+through signed out, and it does not re-run on client navigation (see "Public,
+indexed and measured routes" below).
 Public invite pages keep their standalone shell. Client-side
 requests retain their own loading indicators; tournament details keep their
 more specific skeleton.
@@ -79,8 +81,9 @@ The core ideas:
 
 ### Public, indexed and measured routes
 
-Three tournament routes render for signed-out visitors. Everything else in the
-portal is member-only, and only some public pages are indexed or measured:
+The tournament routes and the Weekly Roundup render for signed-out visitors.
+Everything else in the portal is member-only, and only some public pages are
+indexed or measured:
 
 | Route | Signed out | Indexed | Google Analytics |
 | ----- | ---------- | ------- | ---------------- |
@@ -91,16 +94,19 @@ portal is member-only, and only some public pages are indexed or measured:
 | `/tournaments/?game=<slug>`, `?region=<code>` | yes | yes when exactly one filter has something upcoming (self-canonical); a game+region combination, an empty filter, `GLOBAL` or an unknown slug is noindex | yes (bare path — the query is dropped) |
 | `/tournaments/<name>-<game>-<source>_<rest>/` | yes | yes; canonical is itself (external) or `/t/<id>/` (internal); Discord-sourced, test-named, missing and draft are noindex. The old `/tournaments/startgg%3A…/` form 308s here | yes |
 | `/tournaments/discovery/…` | yes | no (noindex, but not disallowed) | yes |
+| `/weekly/` | yes | yes, canonical `/weekly/` (weeks are `#fragments`, one URL) | yes (title "Weekly Roundup") |
 | `/join/<token>/`, `/consent/<token>/`, `/f/<id>/` | yes | no | **never** |
 | Every member tab | no | no | **never** |
 
 - **One definition of "public".** `isPublicPortalPath` (`lib/public-paths.ts`)
-  is exactly `/tournaments` or `/tournaments/…`. Middleware's cookie gate covers
-  only `/home`, so it never blocks them, and the `(dashboard)` layout lets a
-  signed-out request through only when the `x-ff-pathname` header middleware
-  sets is one of them. Middleware's `/tournaments/:path*` matcher entry mirrors
-  the set by hand (series ids contain dots, which the main matcher skips), so a
-  wider public set means widening that entry too.
+  is exactly `/tournaments` or `/tournaments/…`, plus `/weekly/` itself.
+  Middleware's cookie gate covers only `/home`, so it never blocks them, and the
+  `(dashboard)` layout lets a signed-out request through only when the
+  `x-ff-pathname` header middleware sets is one of them. Middleware has to run
+  on a public path for that header to exist, and its main matcher skips any path
+  containing a dot. Series ids contain dots, hence the extra
+  `/tournaments/:path*` matcher entry; a new public area whose URLs can hold a
+  dot needs one too (`/weekly/` has none).
 - **The layout is a convenience; the page check is the gate.** A shared layout
   is not re-rendered on client navigation, so a visitor who clicks from
   `/tournaments/` to Schedule is stopped only by Schedule's own
@@ -917,7 +923,7 @@ visitors get a splash (team, school, the role they'd join as, who invited
 them) with a **Sign in or register to join** button carrying `?next=` back to
 the invite. That page renders **without** `DashboardShell` when there's no
 session — an invitee came for that one team, and a rail of member tabs (plus the
-public tournament pages' Sign in) would only compete with its button — so it
+public pages' Sign in) would only compete with its button — so it
 falls back to the auth pages' container inside a plain `ff-dash` wrapper
 (`.ff-join`).
 
@@ -963,6 +969,39 @@ who reported it — **self-reported** vs **reported by a manager** — derived f
 inline. `setMemberSkillRating` gates on "self, or `manageRoster`", so a player
 may report their own and a manager may report for the team; the team card and
 hero show the roster's average.
+
+## Weekly Roundup
+
+`/weekly/` (`components/dashboard/weekly/WeeklyRoundup.tsx`) is a stack of
+full-width week bubbles, newest first, each listing the tournaments **uploaded**
+that week, built on the server by `buildWeeklyRoundup` (`lib/weekly-shared.ts`).
+The data rules (Friday-to-Thursday Eastern weeks, what counts as an upload, the
+fixed game list, the 15/8 overflow, what counts as "ongoing") are in CLAUDE.md,
+"The Weekly Roundup". A week's subtitle reads "Week 50 · Uploaded Dec 11 – 17 ·
+N new tournaments", and each row "Starts Sat, Dec 19 · Sign-ups close Dec 18 ·
+12 entrants".
+
+- **A week is its own section, not a `Bubble`.** Its heading is the disclosure
+  control: `<h2><button aria-expanded>`, the ARIA accordion shape. `Bubble`'s
+  title is a static `<h2>`, so the week renders the bubble's classes
+  (`ff-card ff-bubble ff-bubble--full`) itself and gets the same surface and
+  padding. The title uses `--ff-dash-text-xl`, not the usual bubble `-lg`,
+  because it heads a whole week, not a card.
+- **Closed, a week still says what's in it:** per-game logo + count chips sit
+  between the title and the share button. Open, it shows one inset tile per game
+  (`packGameColumns` stacks the short ones so a one-line card doesn't leave a
+  gap beside a long one), then an "ongoing" strip linking to the list.
+- **The newest week opens by default; open weeks are not remembered.** A shared
+  link (`/weekly/#2026-w50`) opens that week instead, marks it ("Opened from a
+  shared link", accent edge) and scrolls it under the floating header. Weeks roll
+  over every Friday, so a remembered set would reopen old weeks.
+- **Share is `ShareButton`**, the tournament `ShareBar`'s Share action on its own
+  (same flat icon, OS share sheet, copy + "Link copied" fallback), one per week.
+  The link it shares is the week's fragment URL.
+- Tournament names link inside the portal (same tab), `prefetch={false}` like
+  every dense link list. "+N more" and "See ongoing tournaments" are the accent
+  arrow links (`.ff-tfin__more`'s treatment). An item running several titles of
+  one game (a Smash major with Ultimate and Melee) is one row with a tag each.
 
 ## Tournaments (Challonge-backed)
 
@@ -1015,6 +1054,13 @@ lazy TTL). Portal conventions specific to this surface:
   30 days for concluded ones, plus immediate refresh after Commons admin writes.
 - **Academic-verification toggle** is on the admin create form and the Game Info
   settings — it gates registration, nothing on Challonge.
+- **Status pills** come from `TOURNAMENT_STATUS_LABELS`. Registration Open and
+  Active are the green "go" pill (`--live`). **Cancelled** is the red pill
+  (`ff-tcard__status--cancelled`, `ff-thero__status--cancelled`, and
+  `ff-badge--cancelled` in the compact table), filed under Concluded. An
+  internal tournament gets it from its lifecycle; an external one when the
+  provider called off every event (CLAUDE.md, "External tournaments").
+  Everything else is the neutral pill.
 - **The list** (`/tournaments/`, `TournamentList`) is all client-side over the
   one payload the server hands down: view tabs (All / Active / Concluded, each
   with its count under the current filters), a `Filter` popover (see "Tournament

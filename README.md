@@ -34,9 +34,9 @@ Ships to `commons.fault.foundation`. The public marketing site is a
 |---|---|
 | `app/page.tsx` | The Commons landing page — one bubble per section, with real product screenshots from `public/screenshots/`; fully static (styling is §15 of `styles/theme.css`) |
 | `app/{login,signup}/` | Auth pages (honor `?next=` after signing in) |
-| `app/(dashboard)/` | Member portal tabs with a persistent sidebar and content loading skeletons. Session-gated, except the tournament pages (`/tournaments/…`), which render signed out |
+| `app/(dashboard)/` | Member portal tabs with a persistent sidebar and content loading skeletons. Session-gated, except the tournament pages (`/tournaments/…`) and the Weekly Roundup (`/weekly/`), which render signed out |
 | `app/t/[id]/` | Public bracket for an internal tournament, and its canonical URL |
-| `app/robots.ts`, `app/sitemap.ts` | Crawl rules, and a request-time sitemap of `/`, `/tournaments/`, the indexable game/region filter views and every listed tournament at its canonical URL (Discord-sourced excluded; trimmed only at the protocol's 50,000-URL limit) |
+| `app/robots.ts`, `app/sitemap.ts` | Crawl rules, and a request-time sitemap of `/`, `/tournaments/`, `/weekly/`, the indexable game/region filter views and every listed tournament at its canonical URL (Discord-sourced excluded; trimmed only at the protocol's 50,000-URL limit) |
 | `app/(dashboard)/teams/[teamId]/`, `app/join/[token]/` | Team management and the invite landing |
 | `app/(dashboard)/forms/`, `app/f/[id]/` | Sign-up forms: the organizer's builder/responses and the public form link |
 | `app/api/auth/[...all]/` | Better Auth route handler |
@@ -47,7 +47,8 @@ Ships to `commons.fault.foundation`. The public marketing site is a
 | `lib/tournaments.ts`, `lib/challonge.ts` | Cached tournament snapshots and the sole Challonge API client |
 | `lib/ow-stats.ts`, `lib/overfast.ts` | Overwatch player statistics: snapshot writer/reader + the sole OverFast API client |
 | `lib/player-data.ts`, `lib/player-data-sync.ts` | Cross-provider player data: external FACEIT/start.gg teams + match history (sync core mirrored into the `ow-data` Worker) |
-| `lib/public-paths.ts` | Which portal paths render signed out (the tournament pages) — shared by the dashboard layout and analytics |
+| `lib/public-paths.ts` | Which portal paths render signed out (the tournament pages and `/weekly/`) — shared by the dashboard layout and analytics |
+| `lib/weekly-shared.ts`, `app/(dashboard)/weekly/` | The Weekly Roundup: Friday-to-Thursday Eastern weeks of newly uploaded (and ongoing) tournaments per game, built from the cached tournament list |
 | `lib/analytics-shared.ts` | Google Analytics: the measurement ID and the allowlist of pages that may be measured |
 | `lib/seo-shared.ts`, `lib/seo.ts`, `components/JsonLd.tsx` | Search and link previews: page titles/descriptions, the `/tournaments/?game=`/`?region=` filter URLs and their indexing rules, region labels, Open Graph fields, and schema.org JSON-LD (Organization, WebSite, Event, BreadcrumbList) |
 | `lib/lfg-shared.ts` | Shapes for the matchmaking (LFG/LFM) JSON columns |

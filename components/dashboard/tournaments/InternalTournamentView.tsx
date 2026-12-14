@@ -217,7 +217,7 @@ export async function InternalTournamentView({
       >
         <div className="ff-thero__head">
           <span
-            className={`ff-thero__status${live ? " ff-thero__status--live" : ""}`}
+            className={`ff-thero__status${live ? " ff-thero__status--live" : tournament.status === "cancelled" ? " ff-thero__status--cancelled" : ""}`}
           >
             {TOURNAMENT_STATUS_LABELS[tournament.status] ?? tournament.status}
           </span>

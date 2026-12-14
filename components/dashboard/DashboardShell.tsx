@@ -30,6 +30,7 @@ export type DashboardNavKey =
   | "home"
   | "schedule"
   | "tournaments"
+  | "weekly"
   | "teams"
   | "overfault"
   | "account"
@@ -44,6 +45,9 @@ const NAV_ITEMS: NavItem[] = [
   { key: "home", label: "Home", href: "/home/" },
   { key: "schedule", label: "Schedule", href: "/schedule/" },
   { key: "tournaments", label: "Tournaments", href: "/tournaments/" },
+  // What started each week, per game. Public like the tournament pages, and
+  // beside them because it is a view onto the same list.
+  { key: "weekly", label: "Weekly Roundup", href: "/weekly/" },
   { key: "teams", label: "Teams", href: "/teams/" },
   // League registration (school verification, Discord + Blizzard, a team).
   // Signing up no longer routes anyone through it, so the rail is where it is
@@ -128,7 +132,7 @@ async function resolveDensity(userId: string | null): Promise<Density> {
 
 /**
  * Shared shell for the member portal: sidebar rail (nav + sign out, or sign in
- * on the public tournament pages) beside the page content, inside the regular
+ * on the public portal pages) beside the page content, inside the regular
  * site header/footer.
  * Member routes share this through app/(dashboard)/layout.tsx. The frame and
  * nav follow the pathname without reloading the shell on each tab click.

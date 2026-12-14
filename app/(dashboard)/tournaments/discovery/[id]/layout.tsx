@@ -193,6 +193,7 @@ export default async function SeriesProfileLayout({
       statusLabel: statusLabel(t.status),
       badge: stripBadge(t.status),
       live: t.status === "active" || t.status === "registration",
+      cancelled: t.status === "cancelled",
       dateLabel: stripDate(t.startsAt),
       game: t.game ?? null,
       gameLogoUrl: t.gameLogoUrl ?? null,

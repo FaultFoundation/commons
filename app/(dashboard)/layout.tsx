@@ -10,8 +10,9 @@ import { PATHNAME_HEADER } from "@/middleware";
 export const dynamic = "force-dynamic";
 
 // Shared across member tabs: only the content below this layout is replaced
-// by loading.tsx. The tournament pages render signed out (lib/public-paths.ts),
-// so with no session this only redirects off a non-public path.
+// by loading.tsx. The tournament pages and /weekly/ render signed out
+// (lib/public-paths.ts), so with no session this only redirects off a
+// non-public path.
 //
 // This is a convenience, not the gate. A layout is not re-rendered on client
 // navigation, so a signed-out visitor who clicks from /tournaments/ to a member

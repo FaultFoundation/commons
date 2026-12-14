@@ -119,6 +119,14 @@ export const extTournaments = sqliteTable(
     aboutLayout: text("about_layout"),
     // When this row was last written by the import/scraper.
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
+    // Upload dates, for the Weekly Roundup (scraper migration 0018). The
+    // scraper owns these; the Commons only reads them.
+    // first_seen_at: the scrape time of the row's FIRST write. It is never
+    //   updated, and is NULL on rows that predate the column (unknown).
+    // source_created_at: the provider's own creation time (start.gg
+    //   `createdAt`); NULL for FACEIT/LeagueOS, which have none. Preferred.
+    firstSeenAt: integer("first_seen_at", { mode: "timestamp_ms" }),
+    sourceCreatedAt: integer("source_created_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     index("ext_tournaments_start_at_idx").on(t.startAt),

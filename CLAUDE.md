@@ -22,9 +22,9 @@ cover rather than re-deriving:
 
 Member routes and their actions live under `app/(dashboard)/`; the route group
 preserves public URLs. Its layout owns the persistent `DashboardShell` and its
-loading boundary replaces only the right-hand content. The tournament pages in it
-render signed out; everything else is member-only (see "Public tournament pages,
-indexing and analytics"). Keep slow page reads
+loading boundary replaces only the right-hand content. The tournament pages and
+the Weekly Roundup in it render signed out; everything else is member-only (see
+"Public tournament pages, indexing and analytics"). Keep slow page reads
 below that boundary. See the dashboard guide for navigation conventions.
 
 **Sign-up asks for nothing beyond an account.** A new member lands on `/home/`
@@ -93,7 +93,11 @@ run with `node --test scripts/*.test.mjs` (Node 22.13+ for `node:sqlite`); they
 execute the real Drizzle queries against real SQLite with mocked provider I/O —
 `server-efficiency`, `discovery`, `statistics-formats`, `faceit-scouting`,
 `signup-forms`, `seo` (readable tournament URLs, list filter presets and their
-indexing rules), and the legacy import's own `migrate-legacy-bot-data`. The
+indexing rules), `weekly` (the Weekly Roundup's upload-date bucketing on Eastern
+days and the `/weekly/` public-path entry), `tournament-status` (external status
+derivation, including the Cancelled state, and upload-date precedence), and the
+legacy import's own
+`migrate-legacy-bot-data`. The
 `leagueos` "screenshot leagues group…" case already fails on the Oct 7 2026
 `main`; it is not a regression signal for unrelated work. `npm run lint` runs the
 deprecated `next lint`, and ESLint isn't installed — it drops into an
@@ -173,7 +177,7 @@ Cloudflare bindings (`DB`, `CEN`, `OW`, `AVATARS`) and secrets only exist on the
   still hosts no `scheduled` handler (see below); scheduled work lives in separate
   Workers (`cen-scraper`, `ow-data`).
 - Pages that read the session or D1 set `export const dynamic = "force-dynamic"`
-  — member pages and the public tournament pages alike — and so does
+  — member pages and the public portal pages alike — and so does
   `app/sitemap.ts`, which reads D1.
 - **A mutation is one round trip.** A server action that calls
   `revalidatePath()` returns the re-rendered page in its own response; a client
@@ -218,8 +222,8 @@ row, not by column. Layer comments in the file mark the tiers.
 
 `lib/teams-shared.ts`, `staff-shared.ts`, `tickets-shared.ts`,
 `registration-shared.ts`, `lfg-shared.ts`, `integrations-shared.ts`,
-`signup-forms-shared.ts`, `analytics-shared.ts`, `seo-shared.ts` are
-importable from **client**
+`signup-forms-shared.ts`, `analytics-shared.ts`, `seo-shared.ts`,
+`weekly-shared.ts` are importable from **client**
 components: they must stay free of server-only imports (db, cloudflare context).
 `next-path.ts` and `public-paths.ts` follow the same rule without the suffix.
 Constants, enums, labels, and pure validators live there; the server-only
@@ -407,7 +411,8 @@ Two things are load-bearing in that flow. `AdminGate` learns its own URL from
 the `x-ff-pathname` request header set in [middleware.ts](middleware.ts) —
 server components can't see their URL, and threading a prop through every admin
 page is something the next new admin page would forget. (The `(dashboard)`
-layout reads the same header to let public tournament paths through signed out.
+layout reads the same header to let the public portal paths (lib/public-paths.ts)
+through signed out.
 It is absent wherever middleware doesn't run, so it is a hint, never a gate.) And the dialog fetches
 its 2FA details (`getUnlockPrompt`) only when it *opens*, never from the shell:
 `DashboardShell` renders on every portal page, and the 2FA row read there would
@@ -475,14 +480,18 @@ link and the **canonical (indexed) URL** for an internal tournament;
 
 ### Public tournament pages, indexing and analytics
 
-The tournament pages are the portal's only signed-out surface: `/tournaments/`,
-every `/tournaments/<id>/`, and the series pages under `/tournaments/discovery/`.
+The tournament pages and the Weekly Roundup are the portal's only signed-out
+surface: `/tournaments/`, every `/tournaments/<id>/`, the series pages under
+`/tournaments/discovery/`, and `/weekly/`.
 [lib/public-paths.ts](lib/public-paths.ts) `isPublicPortalPath` is the one
-definition — exactly `/tournaments` or `/tournaments/…`, never
-`/admin/tournaments/` — and it is pure, because the dashboard layout (server)
-and the analytics allowlist (client) both import it. Middleware doesn't call it
-(its cookie gate covers only `/home`), but its `/tournaments/:path*` matcher
-entry mirrors the set by hand: widen the two together.
+definition — exactly `/tournaments` or `/tournaments/…`, plus `/weekly/` itself
+(no sub-paths: its weeks are `#fragments`), never `/admin/tournaments/` — and it
+is pure, because the dashboard layout (server) and the analytics allowlist
+(client) both import it. Middleware doesn't call it (its cookie gate covers only
+`/home`), but it must RUN on every public path to set the pathname header: its
+main matcher skips any path containing a dot, so a public area whose URLs can
+hold one needs its own matcher entry, as `/tournaments/:path*` does. `/weekly/`
+has no dotted URL, so the main matcher covers it.
 
 - **Three layers, and only the last one is the gate.** [middleware.ts](middleware.ts)
   no longer cookie-gates `/tournaments` (`/home` still is).
@@ -608,7 +617,7 @@ entry mirrors the set by hand: widen the two together.
   `/join/<token>/`, `/consent/<token>/` and `/f/<id>/` links that are credentials
   in themselves. [lib/analytics-shared.ts](lib/analytics-shared.ts)
   `isTrackedPath` is an allowlist: `/`, `/login/`, `/signup/`, `/t/…` and the
-  public tournament paths.
+  public portal paths (the tournament pages and `/weekly/`).
   - The tag (`GA_MEASUREMENT_ID`; `""` turns it off) loads only on
     `commons.fault.foundation`, only without Do Not Track (gtag ignores DNT
     itself), and only once a tracked page is reached.
@@ -635,6 +644,91 @@ entry mirrors the set by hand: widen the two together.
     the full URL on every client-side navigation, member pages included, and
     its form-interaction and outbound-click events carry the URLs above; no code
     here can stop either.
+
+### The Weekly Roundup (`/weekly/`)
+
+A top-level rail tab, beside Tournaments, and the page the weekly "come join"
+post links to. For each of the last five weeks it lists the tournaments
+**uploaded** that week, per game, plus how many were already underway.
+Upcoming-by-start is the Schedule calendar's job, so the roundup is only about
+what's new. Public and indexed like the tournament pages. It has no table and
+no cache of its own: [lib/weekly-shared.ts](lib/weekly-shared.ts)
+`buildWeeklyRoundup` is one pure pass over `loadTournamentEntries()` (minus
+Discord-sourced), run in the page's server render and covered by
+`scripts/weekly.test.mjs`.
+
+- **"Uploaded" is `TournamentListEntry.addedAt`.** For an internal tournament
+  that's `tournaments.created_at`. For an external one it's `uploadedAt`
+  ([lib/external-tournaments.ts](lib/external-tournaments.ts)): the provider's
+  own creation date (`ext_tournaments.source_created_at`, start.gg
+  `createdAt`), else the scraper's first sighting (`first_seen_at`; FACEIT and
+  LeagueOS have no creation date). Both columns are **scraper-owned** (its
+  migration `0018`) and read in their own try/catch, so an un-migrated cen-sql
+  costs only the roundup's lists, never the tournament list.
+- **Why the scraper sweeps for uploads.** Its hourly scrape is round-robin (one
+  game a run) and walks upcoming tournaments soonest-start first, so on its own
+  it first saw a busy game's event a day or two before it began. That made
+  "new" mean "starting soon". Its upload sweep (`cen-news-notifications`
+  `worker/src/upload-sweep.ts`, a `10 * * * *` cron) inserts every roundup
+  game's new uploads within the hour. Overwatch, LoL and Rocket League take
+  everything; the Smash family takes US venues plus online events (decided
+  2026-12-13: ~200 a week of Ultimate's ~340 worldwide).
+- **Never new:** a row with no upload date (predates the columns, so its
+  sighting is unknown), or one that had already started when it was added (the
+  scraper's history backfill, or an event first met after its start). Each card
+  is that week's uploads, so last week's card is what last week's post covered,
+  and nothing uploaded earlier ever counts as new this week.
+
+- **Weeks run Friday → Thursday on Eastern days** (`ORG_TIME_ZONE`). Bucketing on
+  the Worker's UTC would move a Thursday-evening upload into the next week. A day
+  is an integer (the Eastern calendar date as days since 1970), so week edges
+  never involve offset arithmetic across DST. A week's id is the ISO week of its
+  Friday (`2026-w50`), and that id is the share link's fragment.
+- **A fixed list of games** (`ROUNDUP_GAMES`: Overwatch, League of Legends,
+  Rocket League, Smash). It's an editorial page about the scenes the Foundation
+  follows. Listing every game would bury them in near-empty cards. Smash is the
+  discovery `gameFamily` (Melee, Ultimate, Project+, HDR…), each title tagged
+  with the label players use. Adding a game is one entry.
+- **One game can't bury the others.** A game lists every new tournament up to
+  `LIST_ALL_UP_TO` (15), soonest start first, each with when it starts, when
+  sign-ups close (if the provider says, and it isn't the start day) and its
+  entrants. Past 15 (Smash, about 200 a week even limited to US + online) it
+  lists the `OVERFLOW_LISTED` (8) soonest-starting, because fresh uploads rarely
+  have entrants yet, and links the rest: `?game=<slug>` when they're one title,
+  plain `/tournaments/` for a family, which has no single `?game=`.
+- **"Ongoing"** means it started before the week and was still running when the
+  week began. With no end date, an open tournament counts as running for at
+  most 30 days (the projection's own fallback) and a finished one as a one-day
+  event, so stale rows can't pile up as ongoing forever.
+- **A tournament counts once per game.** start.gg projects one row per game, so a
+  major running Ultimate and Melee is two rows; within a card they fold back
+  into one item (keyed `${source}:${sourceTournamentId}`) carrying both title
+  tags, represented by its biggest event. A tournament running two of the
+  roundup's games counts once in each, since it is new in both scenes.
+- **Cancelled tournaments are left out**: internal ones, and external ones
+  whose every event the provider called off (`deriveStatus`, "External
+  tournaments" below). They carry the Cancelled tag on the list and their own
+  page instead.
+- **Worker cost.** The page wraps the build in React `cache`, so
+  `generateMetadata` and the page share one pass, and a millisecond pre-filter
+  drops rows far outside the window (by upload and by run) before any Intl day
+  lookup. A non-finite timestamp (a CSV round-trip can leave text in a numeric
+  column) is skipped rather than allowed to throw. Every link in it is
+  `prefetch={false}`, like every dense list in the portal: an open week holds
+  dozens, and each prefetch is a Worker render.
+- **Share links are fragments** (`/weekly/#2026-w50`), so the server never sees
+  them. It renders the default (newest week open), and the client then opens
+  that week instead, marks it and scrolls to it. Which weeks are open is
+  deliberately **not** remembered with `usePersistentState`: weeks roll over
+  every Friday, and a remembered set would reopen old weeks and leave the new
+  one shut. Closed weeks still render their lists behind `hidden`, so the HTML a
+  crawler reads holds every listed tournament.
+- **Each week shares through `ShareButton`**
+  ([ShareBar.tsx](components/dashboard/tournaments/ShareBar.tsx)). It is the
+  bar's Share action on its own: the OS share sheet, falling back to copying
+  message + link with "Link copied". It shares the bar's code, so the two
+  can't drift. A page with several shareable items gets one button each, not a
+  platform row each.
 
 ### The tabbed tournament view (both internal and external)
 
@@ -913,7 +1007,7 @@ normalized model.
 
 **The live cen-sql schema is owned by the SCRAPER, not this repo.** Production
 cen-sql is migrated by `cen-news-notifications/migrations/` (its
-`db:migrate:remote`, latest `0013_entrant_school_identity`); the Commons
+`db:migrate:remote`, latest `0018_ext_tournament_upload_dates`); the Commons
 `drizzle-cen/` (`npm run db:cen:*`) is a **read-side mirror** — it shapes the
 LOCAL dev DB and lets the Drizzle schema in `db/cen-schema.ts` typecheck, nothing
 more. The two histories share only `0000`/`0001` then diverge, so **never run
@@ -938,7 +1032,14 @@ local dev).
   tournaments alone. Tournament `status` is **derived**, never written: terminal
   event states first, then the end date, then a 30-day fallback only when the
   provider omitted an end date. This keeps stale rows out of Active without
-  mutating the scraper's source data. List enrichment reads the indexed event
+  mutating the scraper's source data. A tournament whose **every** known event
+  state is cancelled (FACEIT writes its championship status into
+  `ext_events.state`) is `"cancelled"` rather than `"completed"`. That gives it
+  the red **Cancelled** tag (`.ff-tcard__status--cancelled`,
+  `.ff-thero__status--cancelled`, `.ff-badge--cancelled`), files it under
+  Concluded, emits `EventCancelled` in its JSON-LD, and keeps it off the calendar
+  and out of the Weekly Roundup. A mix of cancelled and finished events stays
+  "completed". `scripts/tournament-status.test.mjs` covers it. List enrichment reads the indexed event
   projection and grouped match timestamps directly; never expand the full
   tournament catalog into a D1 `IN (...)` clause, which exceeds D1's bind limit
   as the scraper projection grows and causes the degraded empty-list fallback.
@@ -1598,7 +1699,8 @@ The three trust boundaries, and what holds at each:
 **1. Browser → site.** Better Auth session. Admin surfaces add a staff
 capability re-read from D1 plus a fresh 2FA unlock (above). Every action
 re-derives authorization server-side; nothing trusts a client claim. The public
-tournament pages render with no session at all; they are read-only, and every
+tournament pages and the Weekly Roundup render with no session at all; they are
+read-only, and every
 write or refresh behind them still requires one. The site → Google Analytics
 flow carries only allowlisted public paths (see "Public tournament pages,
 indexing and analytics").

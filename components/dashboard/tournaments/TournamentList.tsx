@@ -49,6 +49,10 @@ export type TournamentListEntry = {
   entrantCount: number;
   maxParticipants: number | null;
   startsAt: number | null;
+  /** When it was uploaded (epoch ms): an internal tournament's creation, an
+      external one's provider creation date or first sighting. Null when
+      unknown. Read by the Weekly Roundup. */
+  addedAt?: number | null;
   bannerUrl: string | null;
   /** At most one is featured — the hero at the top of the tab. */
   featured: boolean;
@@ -760,8 +764,9 @@ function formatDateShort(ms: number | null): string {
     cluster beside the "?" — see BrandMarks / .ff-tcard__corner.) */
 function BannerChrome({ t }: { t: TournamentListEntry }) {
   const live = t.status === "registration" || t.status === "active";
+  const tone = live ? " ff-tcard__status--live" : t.status === "cancelled" ? " ff-tcard__status--cancelled" : "";
   return (
-    <span className={`ff-tcard__status${live ? " ff-tcard__status--live" : ""}`}>
+    <span className={`ff-tcard__status${tone}`}>
       {TOURNAMENT_STATUS_LABELS[t.status as TournamentStatus] ?? t.status}
     </span>
   );
@@ -943,7 +948,9 @@ function CompactTable({
                       {TOURNAMENT_STATUS_LABELS[t.status as TournamentStatus]}
                     </span>
                   ) : (
-                    <span className="ff-badge">
+                    <span
+                      className={`ff-badge${t.status === "cancelled" ? " ff-badge--cancelled" : ""}`}
+                    >
                       {TOURNAMENT_STATUS_LABELS[t.status as TournamentStatus] ??
                         t.status}
                     </span>

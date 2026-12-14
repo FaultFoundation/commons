@@ -16,27 +16,14 @@ const GLYPH: Record<string, string> = {
 };
 
 /**
- * A share bar in the marketing site's social style: flat gray icons (no button
- * bubbles) with a divider between the native Share action and the platforms.
- * X / Bluesky / LinkedIn / Facebook open prefilled share intents; Discord and
- * Instagram have no web share, so they copy the link to paste; the tray icon
- * opens the OS share sheet (or copies) as the catch-all. Every target carries
- * the default `message` plus the public tournament link.
+ * The copy + native-share actions every share control runs. Copies the message
+ * AND the link, so pasting it (e.g. into Discord) drops in the text and unfurls
+ * the preview from the link; the OS share sheet gets the same three parts and
+ * falls back to that copy where there is no sheet.
  */
-export function ShareBar({
-  url,
-  title,
-  message,
-}: {
-  url: string;
-  title: string;
-  message: string;
-}) {
+function useShare({ url, title, message }: ShareProps) {
   const [copied, setCopied] = useState(false);
-  const enc = encodeURIComponent;
 
-  // Copy the message AND the link, so pasting it (e.g. into Discord) drops in the
-  // text and unfurls the preview from the link.
   async function copy() {
     try {
       await navigator.clipboard.writeText(`${message} ${url}`);
@@ -59,6 +46,66 @@ export function ShareBar({
     }
   }
 
+  return { copied, copy, nativeShare };
+}
+
+type ShareProps = { url: string; title: string; message: string };
+
+/** The tray-and-arrow share glyph. */
+function ShareGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7" />
+      <path d="M12 15V3" />
+      <path d="M8 7l4-4 4 4" />
+    </svg>
+  );
+}
+
+function Copied() {
+  return (
+    <span className="ff-share__copied" role="status">
+      Link copied
+    </span>
+  );
+}
+
+/**
+ * Just the bar's Share action, for a surface with several things to share and
+ * no room for a platform row per item (the Weekly Roundup's week cards): the
+ * same flat icon, OS share sheet, and copy-with-"Link copied" fallback.
+ * `label` names WHAT is shared, since a page may hold several of these.
+ */
+export function ShareButton({ label = "Share", ...props }: ShareProps & { label?: string }) {
+  const { copied, nativeShare } = useShare(props);
+  return (
+    <span className="ff-share">
+      <button
+        className="ff-share__icon"
+        type="button"
+        onClick={nativeShare}
+        title="Share"
+        aria-label={label}
+      >
+        <ShareGlyph />
+      </button>
+      {copied ? <Copied /> : null}
+    </span>
+  );
+}
+
+/**
+ * A share bar in the marketing site's social style: flat gray icons (no button
+ * bubbles) with a divider between the native Share action and the platforms.
+ * X / Bluesky / LinkedIn / Facebook open prefilled share intents; Discord and
+ * Instagram have no web share, so they copy the link to paste; the tray icon
+ * opens the OS share sheet (or copies) as the catch-all. Every target carries
+ * the default `message` plus the public tournament link.
+ */
+export function ShareBar({ url, title, message }: ShareProps) {
+  const { copied, copy, nativeShare } = useShare({ url, title, message });
+  const enc = encodeURIComponent;
+
   const intents = [
     { key: "x", label: "Share on X", href: `https://twitter.com/intent/tweet?text=${enc(message)}&url=${enc(url)}` },
     { key: "bluesky", label: "Share on Bluesky", href: `https://bsky.app/intent/compose?text=${enc(`${message} ${url}`)}` },
@@ -75,11 +122,7 @@ export function ShareBar({
         title="Share"
         aria-label="Share"
       >
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7" />
-          <path d="M12 15V3" />
-          <path d="M8 7l4-4 4 4" />
-        </svg>
+        <ShareGlyph />
       </button>
 
       <span className="ff-share__divider" aria-hidden="true" />
@@ -128,11 +171,7 @@ export function ShareBar({
         </a>
       ))}
 
-      {copied ? (
-        <span className="ff-share__copied" role="status">
-          Link copied
-        </span>
-      ) : null}
+      {copied ? <Copied /> : null}
     </div>
   );
 }

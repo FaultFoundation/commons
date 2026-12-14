@@ -38,8 +38,8 @@ function barePath(pathname: string): string {
 
 /**
  * Whether a page may be measured: the landing page, sign-in, sign-up, the public
- * `/t/<id>/` brackets and the public tournament pages (lib/public-paths.ts) —
- * nothing else. Accepts the path with or without a trailing slash (paths with a
+ * `/t/<id>/` brackets and the public portal pages (lib/public-paths.ts: the
+ * tournament pages and the Weekly Roundup) — nothing else. Accepts the path with or without a trailing slash (paths with a
  * dot skip middleware's slash redirect).
  */
 export function isTrackedPath(pathname: string | null | undefined): boolean {
@@ -70,6 +70,7 @@ export function analyticsPageTitle(path: string): string {
   if (path === "/login/") return "Sign in";
   if (path === "/signup/") return "Sign up";
   if (path.startsWith("/t/")) return "Bracket";
+  if (path === "/weekly/") return "Weekly Roundup";
   if (path === "/tournaments/") return "Tournaments";
   if (path.startsWith("/tournaments/discovery/")) return "Series";
   return "Tournament";

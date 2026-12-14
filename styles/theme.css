@@ -2223,6 +2223,11 @@ a.ff-dash__link--brand:hover {
   background: var(--ff-danger-bg);
   color: var(--ff-danger-text);
 }
+.ff-badge--cancelled {
+  border-color: var(--ff-danger-border);
+  background: var(--ff-danger-bg);
+  color: var(--ff-danger-text);
+}
 .ff-badge--captain {
   border-color: rgba(255, 255, 255, 0.28);
   background: rgba(255, 255, 255, 0.08);
@@ -4044,6 +4049,14 @@ a.ff-dash__link--brand:hover {
   background: var(--ff-ok);
   color: var(--ff-navy-900);
 }
+/* Called off. Solid like the live pill (navy on the danger red holds ~6:1 over
+   any banner); the label itself says "Cancelled", so colour isn't the only
+   signal. The table view's .ff-badge--cancelled and the hero's
+   .ff-thero__status--cancelled are the same mark. */
+.ff-tcard__status--cancelled {
+  background: var(--ff-danger);
+  color: var(--ff-navy-900);
+}
 .ff-tcard__body {
   display: flex;
   flex-direction: column;
@@ -4332,6 +4345,10 @@ a.ff-dash__link--brand:hover {
 }
 .ff-thero__status--live {
   background: var(--ff-ok);
+  color: var(--ff-navy-900);
+}
+.ff-thero__status--cancelled {
+  background: var(--ff-danger);
   color: var(--ff-navy-900);
 }
 .ff-thero__title {
@@ -9869,3 +9886,299 @@ a.ff-sview__crumb:hover {
 .ff-survey__powered { margin: 20px 0 0; color: var(--ff-sv-ink-3); font-size: var(--ff-dash-text-xs); text-align: center; }
 .ff-survey__powered a { color: var(--ff-sv-ink-2); font-weight: 700; text-decoration: none; }
 .ff-survey__powered a:hover { color: var(--ff-sv-accent); text-decoration: underline; }
+
+/* ===========================================================================
+   Weekly Roundup (/weekly/) — one collapsible bubble per week, newest first
+   (components/dashboard/weekly/WeeklyRoundup.tsx). The card surface and its
+   padding are the bubble's own (`ff-card ff-bubble`); inside, sizes and gaps
+   are the type and density tokens. Game cards are the inset navy tile the
+   locked-stats veil uses; the "→" links are the Full standings treatment.
+   =========================================================================== */
+
+/* Clear the floating header when a shared link scrolls a week into view. */
+.ff-weekly {
+  scroll-margin-top: calc(var(--ff-header-h) + var(--ff-header-offset) + 16px);
+}
+/* The week a shared link opened keeps an accent edge while it's on screen. */
+.ff-weekly[data-linked] {
+  border-color: var(--ff-accent);
+}
+.ff-weekly__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ff-bubble-head-gap) calc(var(--ff-bubble-head-gap) * 1.5);
+}
+/* Share stays at the right edge, including when a narrow screen wraps it (or
+   the chips with it) onto a line of its own. */
+.ff-weekly__head > .ff-share {
+  margin-left: auto;
+}
+/* The <h2> only carries the heading semantics; the button inside it is the
+   whole visible title block (the ARIA accordion shape). */
+.ff-weekly__heading {
+  flex: 1 1 340px;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+}
+.ff-weekly__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--ff-row-pad-x);
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ff-weekly__chevron {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--ff-radius-pill);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ff-text-dim);
+  transition:
+    transform var(--ff-transition),
+    background var(--ff-transition),
+    color var(--ff-transition);
+}
+.ff-weekly__toggle:hover .ff-weekly__chevron {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.ff-weekly__toggle[aria-expanded="true"] .ff-weekly__chevron {
+  transform: rotate(90deg);
+}
+.ff-weekly__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ff-weekly__titleline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.ff-weekly__title {
+  font-size: var(--ff-dash-text-xl);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.2px;
+}
+.ff-weekly__sub {
+  color: var(--ff-text-dim);
+  font-size: var(--ff-dash-text-sm);
+  font-weight: 500;
+}
+/* On the neutral .ff-badge pill. "Latest" is a fixed marker of which week is
+   current, so it is filled; the shared-link mark is outlined to match the
+   card's accent edge. */
+.ff-weekly__badge--latest {
+  border-color: var(--ff-accent);
+  background: var(--ff-accent);
+  color: var(--ff-navy-900);
+}
+.ff-weekly__badge--linked {
+  border-color: var(--ff-accent);
+  color: var(--ff-accent);
+}
+/* Closed: per-game logo + count, so a shut week still says what's in it. */
+.ff-weekly__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ff-bubble-head-gap) calc(var(--ff-bubble-head-gap) * 1.33);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ff-weekly__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--ff-dash-text-md);
+  font-weight: 700;
+}
+.ff-weekly__chip-logo {
+  width: 30px;
+  height: 22px;
+  object-fit: contain;
+}
+/* The supplied Ultimate mark is black (as .ff-tcard__game-img--black-mark). */
+.ff-weekly__logo--invert {
+  filter: invert(1);
+}
+.ff-weekly__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ff-bubble-head-gap);
+  margin-top: var(--ff-bubble-head-gap);
+}
+/* Closed weeks stay in the HTML (crawlers read every week); `hidden` must win
+   over the display above. */
+.ff-weekly__body[hidden] {
+  display: none;
+}
+.ff-weekly__games {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--ff-bubble-head-gap);
+  align-items: start;
+}
+.ff-weekly__column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ff-bubble-head-gap);
+  min-width: 0;
+}
+.ff-weekly__game {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ff-row-editor-gap);
+  min-width: 0;
+  padding: var(--ff-tile-pad);
+  border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius-md);
+  background: rgba(0, 29, 61, 0.55);
+}
+.ff-weekly__game-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: var(--ff-row-editor-gap);
+  border-bottom: 1px solid var(--ff-border);
+}
+.ff-weekly__game-logo {
+  flex: none;
+  width: 36px;
+  height: 28px;
+  object-fit: contain;
+}
+.ff-weekly__game-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--ff-dash-text-lg);
+  font-weight: 800;
+}
+.ff-weekly__count {
+  flex: none;
+  padding: 2px 9px;
+  border-radius: var(--ff-radius-pill);
+  background: rgba(255, 255, 255, 0.1);
+  font-size: var(--ff-dash-text-sm);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ff-weekly__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ff-weekly__item {
+  padding: var(--ff-row-pad-y) 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ff-weekly__item:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.ff-weekly__name {
+  display: block;
+  color: #fff;
+  font-size: var(--ff-dash-text-md);
+  font-weight: 700;
+  line-height: 1.3;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.ff-weekly__name:hover {
+  text-decoration: underline;
+}
+.ff-weekly__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+  color: var(--ff-text-dim);
+  font-size: var(--ff-dash-text-sm);
+  font-weight: 500;
+}
+.ff-weekly__tag {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: var(--ff-dash-text-xs);
+  font-weight: 700;
+}
+.ff-weekly__empty {
+  margin: 0;
+  color: var(--ff-text-dim);
+  font-size: var(--ff-dash-text-sm);
+}
+.ff-weekly__more {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ff-accent);
+  font-size: var(--ff-dash-text-sm);
+  font-weight: 700;
+  text-decoration: none;
+}
+.ff-weekly__more:hover {
+  text-decoration: underline;
+}
+.ff-weekly__ongoing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px calc(var(--ff-bubble-head-gap) * 1.66);
+  padding: var(--ff-row-pad-y) var(--ff-row-pad-x);
+  border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius-md);
+  background: rgba(0, 29, 61, 0.55);
+}
+.ff-weekly__ongoing-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0;
+  font-size: var(--ff-dash-text-sm);
+}
+.ff-weekly__ongoing-text strong {
+  font-weight: 800;
+}
+.ff-weekly__ongoing-games {
+  color: var(--ff-text-dim);
+  font-weight: 500;
+}
+.ff-weekly__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ff-ok);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ff-weekly__chevron {
+    transition: none;
+  }
+}

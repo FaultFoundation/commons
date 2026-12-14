@@ -700,7 +700,7 @@ export function ExternalTournamentView({
         <TournamentBannerImage url={tournament.bannerUrl} className="ff-thero__banner-img" eager />
         <div className="ff-thero__head">
           <span
-            className={`ff-thero__status${live ? " ff-thero__status--live" : ""}`}
+            className={`ff-thero__status${live ? " ff-thero__status--live" : tournament.status === "cancelled" ? " ff-thero__status--cancelled" : ""}`}
           >
             {statusLabel(tournament.status)}
           </span>

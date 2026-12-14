@@ -29,7 +29,8 @@ export function middleware(request: NextRequest) {
 
   // Cheap rejection only; pages still validate the real session before reads.
   // A forged/expired cookie cannot authorize anything. The tournament pages
-  // are deliberately absent: they render signed out (lib/public-paths.ts).
+  // and /weekly/ are deliberately absent: they render signed out
+  // (lib/public-paths.ts).
   if ((pathname === "/home" || pathname.startsWith("/home/")) &&
       !request.cookies.get("better-auth.session_token")?.value &&
       !request.cookies.get("__Secure-better-auth.session_token")?.value) {
@@ -80,8 +81,8 @@ export function middleware(request: NextRequest) {
   // Server components can't see their own URL, so publish it as a request
   // header rather than threading a prop through every page (which the next new
   // page would forget). Two readers: AdminGate builds its "come back here after
-  // unlocking" link from it, and the (dashboard) layout uses it to let public
-  // tournament paths render signed out. `.set` overwrites anything the client
+  // unlocking" link from it, and the (dashboard) layout uses it to let the
+  // public portal paths (lib/public-paths.ts) render signed out. `.set` overwrites anything the client
   // sent, but only where this middleware runs — so a missing header must be
   // read as "not public", and every member page keeps its own session check.
   const requestHeaders = new Headers(request.headers);

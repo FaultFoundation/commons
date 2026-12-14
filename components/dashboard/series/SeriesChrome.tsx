@@ -30,6 +30,8 @@ export type StripTournament = {
   /** Compact pill for the strip card ("Live" / "Open"), null when not running. */
   badge: string | null;
   live: boolean;
+  /** Called off: the hero's status pill takes the Cancelled tone. */
+  cancelled: boolean;
   dateLabel: string | null;
   game: string | null;
   gameLogoUrl: string | null;
@@ -140,6 +142,7 @@ export function SeriesChrome({
   const heroTitle = selected?.name ?? profile.name;
   const heroStatus = selected?.statusLabel ?? seriesStatusLabel;
   const heroLive = selected ? selected.live : seriesStatusLive;
+  const heroCancelled = selected?.cancelled ?? false;
 
   return (
     <div className="ff-tview ff-sview">
@@ -174,7 +177,7 @@ export function SeriesChrome({
               </span>
             </div>
             <span
-              className={`ff-thero__status${heroLive ? " ff-thero__status--live" : ""}`}
+              className={`ff-thero__status${heroLive ? " ff-thero__status--live" : heroCancelled ? " ff-thero__status--cancelled" : ""}`}
             >
               {heroStatus}
             </span>

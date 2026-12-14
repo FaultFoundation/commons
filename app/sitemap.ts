@@ -6,6 +6,7 @@ import {
   canonicalTournamentPath,
   withoutDiscordSourced,
 } from "@/lib/tournaments-shared";
+import { WEEKLY_PATH } from "@/lib/weekly-shared";
 
 // Request-time, never prerendered: the tournament list lives in D1, and the
 // Cloudflare bindings exist only on a request. A static sitemap would be built
@@ -23,7 +24,8 @@ export const dynamic = "force-dynamic";
 const MAX_URLS = 50_000;
 
 /**
- * The indexable pages: the landing page, the public tournament list, its
+ * The indexable pages: the landing page, the public tournament list, the
+ * Weekly Roundup (its weeks are #fragments, so it is one URL), the list's
  * single-filter views (`?game=…`, `?region=…`), and every listed tournament at
  * its canonical URL. Built on each request from the cached list, so a
  * tournament the scraper adds shows up within the list cache's TTL — nothing
@@ -50,6 +52,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const fixed: MetadataRoute.Sitemap = [
     { url: `${SITE_ORIGIN}/` },
     { url: `${SITE_ORIGIN}/tournaments/` },
+    { url: `${SITE_ORIGIN}${WEEKLY_PATH}` },
   ];
   try {
     const listed = withoutDiscordSourced(await loadTournamentEntries());

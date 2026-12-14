@@ -65,6 +65,10 @@ export type ExternalTournamentListItem = {
   url: string | null;
   /** Cover/banner artwork (FACEIT cover_image, start.gg banner); null if none. */
   bannerUrl: string | null;
+  /** When the tournament was uploaded: the provider's own creation date
+      (start.gg), else when the scraper first saw it. Null for rows that
+      predate the scraper's upload-date columns — unknown, so never "new". */
+  addedAt: Date | null;
 };
 
 /**
@@ -72,19 +76,26 @@ export type ExternalTournamentListItem = {
  * vocabulary the internal tournaments use so the unified list can filter and
  * label both the same way. The scraper has no single tournament "state"; the
  * dates are the reliable signal.
+ *
+ * The one exception is a called-off tournament: when EVERY known event state
+ * is cancelled (FACEIT writes `championship.status` into `ext_events.state`,
+ * and a cancelled cup says so), the tournament is "cancelled" — the Cancelled
+ * tag, the Concluded view, `EventCancelled` in its JSON-LD, and out of the
+ * calendar and the Weekly Roundup. A mix of cancelled and finished events is a
+ * tournament that happened, so it stays "completed".
  */
 const STALE_TOURNAMENT_DAYS = 30;
 const STALE_TOURNAMENT_MS = STALE_TOURNAMENT_DAYS * 24 * 60 * 60 * 1000;
+const CANCELLED_EVENT_STATES = new Set(["cancelled", "canceled"]);
 const TERMINAL_EVENT_STATES = new Set([
-  "cancelled",
-  "canceled",
+  ...CANCELLED_EVENT_STATES,
   "complete",
   "completed",
   "finalized",
   "finished",
 ]);
 
-function deriveStatus(
+export function deriveStatus(
   startAt: Date | null,
   endAt: Date | null,
   eventStates: (string | null)[] = [],
@@ -95,6 +106,12 @@ function deriveStatus(
   const knownStates = eventStates
     .map((state) => state?.trim().toLowerCase())
     .filter((state): state is string => Boolean(state));
+  if (
+    knownStates.length > 0 &&
+    knownStates.every((state) => CANCELLED_EVENT_STATES.has(state))
+  ) {
+    return "cancelled";
+  }
   if (
     knownStates.length > 0 &&
     knownStates.every((state) => TERMINAL_EVENT_STATES.has(state))
@@ -129,6 +146,19 @@ function deriveStatus(
   }
   if (startAt && startAt.getTime() <= now) return "active";
   return "registration";
+}
+
+/**
+ * When a tournament was uploaded: the provider's own creation date when it
+ * has one (start.gg), else when the scraper first saw it (FACEIT, LeagueOS;
+ * the hourly upload sweep makes that within the hour). Null when neither is
+ * known — a row from before the scraper tracked uploads.
+ */
+export function uploadedAt(row: {
+  sourceCreatedAt: Date | null;
+  firstSeenAt: Date | null;
+}): Date | null {
+  return row.sourceCreatedAt ?? row.firstSeenAt ?? null;
 }
 
 /** Every external tournament, newest first — for the unified Tournaments list. */
@@ -201,9 +231,31 @@ export const listExternalTournaments = cache(async function listExternalTourname
       if (strict) throw error;
       // Older cen-sql schema: start/end and event-state derivation still works.
     }
+    // Upload dates (scraper migration 0018), read on their own so a cen-sql
+    // that hasn't been migrated yet costs only the Weekly Roundup's "new" list,
+    // never the tournament list itself — even under `strict`, since nothing
+    // strict callers do depends on them.
+    const addedByTournament = new Map<string, Date | null>();
+    try {
+      const uploadRows = rows.length
+        ? await db
+            .select({
+              id: extTournaments.id,
+              firstSeenAt: extTournaments.firstSeenAt,
+              sourceCreatedAt: extTournaments.sourceCreatedAt,
+            })
+            .from(extTournaments)
+        : [];
+      for (const upload of uploadRows) {
+        addedByTournament.set(upload.id, uploadedAt(upload));
+      }
+    } catch (error) {
+      console.error("listExternalTournaments: upload dates unavailable", error);
+    }
     return rows.map(({ updatedAt, ...r }) => ({
       ...r,
       firstMatchAt: firstMatchByTournament.get(r.id) ?? null,
+      addedAt: addedByTournament.get(r.id) ?? null,
       status: deriveStatus(
         r.startAt,
         r.endAt,
@@ -463,7 +515,8 @@ async function buildUpcomingExternalScheduleEntries(): Promise<ScheduleEntry[]> 
   const windowEntries = tournaments.flatMap((tournament): ScheduleEntry[] => {
     // Same rule as the match layer above: no Discord on the calendar.
     if (!isScheduleProvider(tournament.source)) return [];
-    if (tournament.status === "completed") return [];
+    // Finished or called off: nothing left to put on the calendar.
+    if (tournament.status === "completed" || tournament.status === "cancelled") return [];
     if (tournamentsWithMatch.has(tournament.id)) return [];
     const start = tournament.firstMatchAt ?? tournament.startAt;
     if (!start || start.getTime() < today.getTime()) return [];

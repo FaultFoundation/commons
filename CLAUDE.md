@@ -655,7 +655,9 @@ has no dotted URL, so the main matcher covers it.
     deliberately NOT made noindex. `?game=<slug>` and `?region=<code>` are the
     same page with one filter preset, rendered filtered on the server (see
     "Remembered view state"), each with its own title, description and
-    self-canonical. Exactly one filter with something upcoming is indexable
+    self-canonical. A game's slug spells out "+" (`project-plus` for Project+;
+    it was `project`, which read as a typo beside `project-m`), and an old slug
+    still resolves, so its canonical names the new one. Exactly one filter with something upcoming is indexable
     (`listPageSeo`); a game+region combination, a filter with nothing upcoming,
     and `GLOBAL` are noindex; a slug that matches nothing listed is noindex with
     no canonical. Region codes mix start.gg's ISO countries with FACEIT's server
@@ -681,7 +683,9 @@ has no dotted URL, so the main matcher covers it.
   - **Link previews and JSON-LD.** Every public page sets Open Graph + Twitter
     through `previewMetadata` — all of it each time, because Next replaces a
     parent's `openGraph` rather than merging it. A tournament uses its provider
-    banner, anything else the 1200×630 `public/og/tournaments.jpg`. The homepage
+    banner, anything else the 1200×630 `public/og/tournaments.jpg`, and its
+    Event JSON-LD names the same picture (Google flags an Event without an
+    image). The homepage
     carries Organization (NGO) + WebSite (site name "Esports Commons") JSON-LD;
     every tournament carries Event + BreadcrumbList (Home › Tournaments › Game ›
     Tournament) — on `/t/<id>/` for an internal one, since that is its canonical.
@@ -693,6 +697,10 @@ has no dotted URL, so the main matcher covers it.
     in a series, the series shell owns the hero instead.
   - Missing or draft → `{ title, robots: noindex }` and no canonical (the
     `/t/[id]` pattern), and a 404 for crawlers (above). Discord-sourced and test-named tournaments are noindex,
+    but cancelled tournaments and ones that ended with no entrants are NOT, by
+    decision (2026-12-18): they stay indexed and in the sitemap as part of the
+    record. (Taking them out was tried, about 1,200 of 7,300 pages, to spend a
+    new site's crawl on pages with results; it was declined.)
     and so are the series pages — which must stay crawlable, because a crawler
     only reads a noindex on a page it is allowed to fetch.
   - A page can't export both `metadata` and `generateMetadata`; `next build`

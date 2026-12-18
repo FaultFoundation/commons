@@ -125,7 +125,9 @@ function isIndexableRegion(code: string): boolean {
 // ---------------------------------------------------------------------------
 
 export function gameSlug(game: string): string {
-  return slugifyName(game);
+  // "+" is part of some names (Project+): spelled out, or Project+ would share
+  // Project M's leading "project" and read as a typo in the address.
+  return slugifyName(game.replace(/\+/g, " plus "));
 }
 
 export function regionSlug(code: string): string {
@@ -175,8 +177,14 @@ export function resolveListPreset(
     if (entry.game) games.add(entry.game);
     if (entry.country) regions.add(entry.country);
   }
+  const sortedGames = [...games].sort();
+  // A slug from before gameSlug spelled out "+" (`?game=project`) still finds
+  // its game, so a link or crawl of the old address gets the page with the
+  // current address as its canonical rather than a dead noindex.
   const game = wantedGame
-    ? ([...games].sort().find((name) => gameSlug(name) === wantedGame) ?? null)
+    ? (sortedGames.find((name) => gameSlug(name) === wantedGame) ??
+      sortedGames.find((name) => slugifyName(name) === wantedGame) ??
+      null)
     : null;
   const region = wantedRegion
     ? ([...regions].sort().find((code) => regionSlug(code) === wantedRegion) ?? null)

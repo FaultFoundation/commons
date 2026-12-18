@@ -114,6 +114,14 @@ test("filter slugs resolve against what is listed", () => {
   assert.deepEqual(plain(seo.resolveListPreset({ game: "overwatch" }, entries)), { game: "Overwatch", region: null, unmatched: false });
   assert.deepEqual(plain(seo.resolveListPreset({ game: ["Rocket-League", "x"], region: "ca" }, entries)), { game: "Rocket League", region: "CA", unmatched: false });
   assert.deepEqual(plain(seo.resolveListPreset({ game: "chess" }, entries)), { game: null, region: null, unmatched: true });
+  // "+" is spelled out; the slug it had before still resolves (its canonical
+  // is then the new one, built from the game name).
+  const plus = [{ game: "Project+" }, { game: "Project M" }];
+  assert.equal(seo.gameSlug("Project+"), "project-plus");
+  assert.equal(seo.tournamentListPath({ game: "Project+" }), "/tournaments/?game=project-plus");
+  assert.deepEqual(plain(seo.resolveListPreset({ game: "project-plus" }, plus)), { game: "Project+", region: null, unmatched: false });
+  assert.deepEqual(plain(seo.resolveListPreset({ game: "project" }, plus)), { game: "Project+", region: null, unmatched: false });
+  assert.deepEqual(plain(seo.resolveListPreset({ game: "project-m" }, plus)), { game: "Project M", region: null, unmatched: false });
   assert.equal(seo.tournamentListPath({ game: "Rocket League", region: "CA" }), "/tournaments/?game=rocket-league&region=ca");
   assert.equal(seo.tournamentListPath({ game: "Super Smash Bros. Ultimate" }), "/tournaments/?game=super-smash-bros-ultimate");
   assert.equal(seo.tournamentListPath(), "/tournaments/");

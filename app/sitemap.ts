@@ -36,6 +36,8 @@ const MAX_URLS = 50_000;
  * - A filter view is listed only when `listPageSeo` — the function that writes
  *   that page's robots tag — calls it indexable: one game or one region, with
  *   something upcoming. A sitemap URL that answers noindex is wasted crawl.
+ * - Cancelled tournaments and ones that ended with no entrants stay in, by
+ *   decision (2026-12-18): they are part of the record people search for.
  * - `lastModified` only where it's honest: a concluded tournament's results
  *   are final by its end date. Upcoming and live ones change on every scrape,
  *   and the list carries no per-row write time, so they go without one rather

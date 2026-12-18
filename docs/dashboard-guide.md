@@ -92,7 +92,7 @@ indexed or measured:
 | `/t/<id>/` | yes | yes — the internal tournament's canonical URL | yes |
 | `/tournaments/` | yes | yes, canonical `/tournaments/` | yes |
 | `/tournaments/?game=<slug>`, `?region=<code>` | yes | yes when exactly one filter has something upcoming (self-canonical); a game+region combination, an empty filter, `GLOBAL` or an unknown slug is noindex | yes (bare path — the filter is dropped) |
-| `/tournaments/<name>-<game>-<source>_<rest>/` | yes | yes; canonical is itself (external) or `/t/<id>/` (internal); Discord-sourced, test-named, missing and draft are noindex. The old `/tournaments/startgg%3A…/` form 308s here | yes |
+| `/tournaments/<name>-<game>-<source>_<rest>/` | yes | yes; canonical is itself (external) or `/t/<id>/` (internal); Discord-sourced, test-named, missing and draft are noindex. Cancelled ones and ones that ended with no entrants stay indexable, by decision. The old `/tournaments/startgg%3A…/` form 308s here | yes |
 | `/tournaments/discovery/…` | yes | no (noindex, but not disallowed) | yes |
 | `/weekly/` | yes | yes, canonical `/weekly/` (weeks are `#fragments`, one URL) | yes (title "Weekly Roundup"), plus arrivals and every click out of a week |
 | `/join/<token>/`, `/consent/<token>/`, `/f/<id>/` | yes | no | **never** |

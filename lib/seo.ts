@@ -22,6 +22,7 @@ import {
 } from "@/lib/external-tournaments";
 import { listGames } from "@/lib/games";
 import {
+  DEFAULT_OG_IMAGE,
   SITE_NAME,
   SITE_ORIGIN,
   isCountryCode,
@@ -174,7 +175,9 @@ function eventJsonLd(e: {
         : "https://schema.org/EventScheduled",
     ...(mode ? { eventAttendanceMode: mode } : {}),
     location: eventLocation(e.venue, e.sourceUrl ?? e.url),
-    ...(e.image ? { image: [e.image] } : {}),
+    // Google flags an Event without an image; one without art of its own gets
+    // the default preview, the same picture its link preview uses.
+    image: [e.image ?? absolute(DEFAULT_OG_IMAGE.url)],
     ...(e.organizer
       ? {
           organizer: {

@@ -879,7 +879,11 @@ export const readExternalTournament = cache(async function readExternalTournamen
       registrationClosesAt: t.registrationClosesAt ?? (extra?.registrationClosesAt ? new Date(extra.registrationClosesAt) : null),
       prizePool: t.prizePool ?? extra?.prizePool ?? null,
       videoUrl: t.videoUrl,
-      organizer: t.organizer ?? extra?.organizer ?? null,
+      // The provider's organizer only. A Discord post never stands in for it:
+      // a name read from an announcement is not the organizer the provider
+      // records, and one tournament would then name different organizers on
+      // different pages.
+      organizer: t.organizer,
       organizerUrl: t.organizerUrl,
       links: [...parseLinkList(t.links), ...extraLinks],
       images: parseImageList(t.images),

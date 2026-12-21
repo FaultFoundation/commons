@@ -96,9 +96,11 @@ export const extTournaments = sqliteTable(
     // A promo/VOD video link — start.gg's Details-tab VideoWidget (YouTube/Twitch/
     // Drive). Distinct from `stream_url` (a live stream). Null when none.
     videoUrl: text("video_url"),
-    // The organizer — start.gg tournament `owner` (name + a `/user/<slug>` link),
-    // FACEIT the championship's organizer (name + FACEIT organizer page). Shown as
-    // "Organized by". Null when unavailable.
+    // The organizer — start.gg tournament `owner` (its handle, `player.gamerTag`,
+    // + a `/user/<slug>` link), FACEIT the championship's organizer (name + FACEIT
+    // organizer page). Shown as "Organized by". The provider's own and nothing
+    // else (no stand-in from another field or Discord); null only when the
+    // provider names none.
     organizer: text("organizer"),
     organizerUrl: text("organizer_url"),
     // Social / external links as a JSON array of `{label,url}` — start.gg

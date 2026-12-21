@@ -1137,8 +1137,10 @@ lazy TTL). Portal conventions specific to this surface:
   **Participants** list. The bracket tab is **format-aware**: a `round_robin`
   tournament (recognised via `lib/tournament-format.ts`, for internal and external
   alike) renders the `RoundRobinView` — a results matrix + at-a-glance graph +
-  rounds schedule, tab relabelled "Groups" — instead of the elimination bracket.
-  See CLAUDE.md's tabbed-view section for the format framework. Registration is
+  rounds schedule — instead of the elimination bracket, and an external
+  tournament's Swiss stage renders the `SwissView` (record flow, map
+  differential, the round robin's own match list). The section tab is always
+  "Bracket". See CLAUDE.md's tabbed-view section for the format framework. Registration is
   here: a manager/captain picks one of
   their teams and enters. When the tournament has `academic_verification_required`
   on, a team with any unverified member can't enter and the row says how many

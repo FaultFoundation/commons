@@ -72,7 +72,10 @@ function htmlToMarkdown(source: string): string {
 const INLINE =
   /(!\[([^\]]*?)\]\(([^)\s]+?)\))|(\*\*([\s\S]+?)\*\*)|(`([^`]+?)`)|(\[([^\]]+?)\]\(([^)\s]+?)\))|((?:\*|_)([^*_\n]+?)(?:\*|_))|(https?:\/\/[^\s<)]+)/;
 
-function inline(text: string): ReactNode[] {
+/** `inLink`: the text is a link's label, where a bare URL or a nested link
+    stays text. An anchor inside an anchor is invalid HTML, and React's
+    hydration fails on it (start.gg About text often links a URL to itself). */
+function inline(text: string, inLink = false): ReactNode[] {
   const out: ReactNode[] = [];
   let rest = text;
   let key = 0;
@@ -94,7 +97,7 @@ function inline(text: string): ReactNode[] {
         ),
       );
     } else if (m[4]) {
-      out.push(<strong key={key++}>{inline(m[5])}</strong>);
+      out.push(<strong key={key++}>{inline(m[5], inLink)}</strong>);
     } else if (m[6]) {
       out.push(
         <code key={key++} className="ff-md__code">
@@ -102,20 +105,22 @@ function inline(text: string): ReactNode[] {
         </code>,
       );
     } else if (m[8]) {
-      const href = safeHref(m[10]);
+      const href = inLink ? null : safeHref(m[10]);
       out.push(
-        href ? (
+        inLink ? (
+          <Fragment key={key++}>{inline(m[9], true)}</Fragment>
+        ) : href ? (
           <a key={key++} href={href} target="_blank" rel="noreferrer noopener">
-            {inline(m[9])}
+            {inline(m[9], true)}
           </a>
         ) : (
           m[0]
         ),
       );
     } else if (m[11]) {
-      out.push(<em key={key++}>{inline(m[12])}</em>);
+      out.push(<em key={key++}>{inline(m[12], inLink)}</em>);
     } else if (m[13]) {
-      const href = safeHref(m[13]);
+      const href = inLink ? null : safeHref(m[13]);
       out.push(
         href ? (
           <a key={key++} href={href} target="_blank" rel="noreferrer noopener">

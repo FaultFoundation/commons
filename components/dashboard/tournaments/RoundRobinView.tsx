@@ -270,10 +270,12 @@ function ScheduleRow({
   match,
   byId,
   onSelect,
+  picked = false,
 }: {
   match: RRMatch;
   byId: Map<string, RREntrant>;
   onSelect: (m: RRMatch) => void;
+  picked?: boolean;
 }) {
   const a = byId.get(match.aId);
   const b = byId.get(match.bId);
@@ -288,7 +290,11 @@ function ScheduleRow({
       <span className="ff-rr-sched__time">{match.timeLabel ?? "Time TBD"}</span>
     );
   return (
-    <button type="button" className="ff-rr-sched__row" onClick={() => onSelect(match)}>
+    <button
+      type="button"
+      className={`ff-rr-sched__row${picked ? " ff-rr-sched__row--picked" : ""}`}
+      onClick={() => onSelect(match)}
+    >
       <span className="ff-rr-sched__teams">
         <span className="ff-rr-sched__team">
           {a ? <EntrantLogo entrant={a} className="ff-rr-sched__logo" /> : null}
@@ -305,12 +311,16 @@ function ScheduleRow({
   );
 }
 
-function RoundSchedule({
+/** Also the Swiss view's match list (SwissView), which passes `highlight`: the
+    entrant whose matches get a picked border. */
+export function RoundSchedule({
   group,
   onSelect,
+  highlight = null,
 }: {
   group: RRGroup;
   onSelect: (m: RRMatch) => void;
+  highlight?: string | null;
 }) {
   const byId = useMemo(
     () => new Map(group.entrants.map((e) => [e.id, e])),
@@ -351,7 +361,13 @@ function RoundSchedule({
           </div>
           <div className="ff-rr-sched__list">
             {r.matches.map((m) => (
-              <ScheduleRow key={m.id} match={m} byId={byId} onSelect={onSelect} />
+              <ScheduleRow
+                key={m.id}
+                match={m}
+                byId={byId}
+                onSelect={onSelect}
+                picked={highlight != null && (m.aId === highlight || m.bId === highlight)}
+              />
             ))}
           </div>
         </div>
@@ -364,7 +380,7 @@ function RoundSchedule({
 // Match detail popup
 // ---------------------------------------------------------------------------
 
-function MatchDetailPopup({
+export function MatchDetailPopup({
   match,
   byId,
   onClose,

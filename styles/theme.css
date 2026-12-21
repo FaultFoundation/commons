@@ -3795,6 +3795,388 @@ a.ff-dash__link--brand:hover {
   font-size: var(--ff-dash-text-md);
 }
 
+/* A schedule row that involves the entrant picked in the Swiss view. */
+.ff-rr-sched__row--picked {
+  border-color: rgba(255, 238, 88, 0.75);
+}
+
+/* --- Swiss stage view (SwissView.tsx) --------------------------------------
+   Record Flow: a column per round, a box per record, ribbons between them.
+   Geometry (box width, row height, gaps) is SWISS_GEOMETRY in
+   lib/swiss-shared.ts, which positions everything absolutely; the box, row and
+   pill sizes here must agree with it. Text uses the dashboard tokens except
+   the 8px/10px marks inside the fixed-size tiles and pills, which the round
+   robin view's tiles also fix. */
+.ff-swiss {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ff-space-section, 24px);
+  min-width: 0;
+}
+.ff-swiss-flow-wrap {
+  overflow-x: auto; /* a long Swiss scrolls here, never the page body */
+  min-width: 0;
+  padding-bottom: 6px;
+}
+.ff-swiss-flow {
+  position: relative;
+  margin: 0 auto;
+}
+.ff-swiss-flow__svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+}
+.ff-swiss-ribbon {
+  fill-opacity: 0.24;
+  transition: fill-opacity var(--ff-transition);
+}
+.ff-swiss-flow--tracing .ff-swiss-ribbon {
+  fill-opacity: 0.07;
+}
+.ff-swiss-ribbon--win {
+  fill: var(--ff-ok);
+}
+.ff-swiss-ribbon--loss {
+  fill: var(--ff-danger);
+}
+.ff-swiss-ribbon--other {
+  fill: var(--ff-text-dim);
+}
+.ff-swiss-path,
+.ff-swiss-path__halo {
+  fill: none;
+  stroke-linecap: round;
+}
+.ff-swiss-path__halo {
+  stroke: var(--ff-navy-900);
+  stroke-width: 7;
+}
+.ff-swiss-path {
+  stroke-width: 3;
+}
+.ff-swiss-path--win {
+  stroke: var(--ff-ok);
+}
+.ff-swiss-path--loss {
+  stroke: var(--ff-danger);
+}
+.ff-swiss-path--other {
+  stroke: var(--ff-text-dim);
+}
+.ff-swiss-path__dot {
+  fill: var(--ff-accent);
+}
+.ff-swiss-col {
+  position: absolute;
+  top: 4px;
+  text-align: center;
+  font-size: var(--ff-dash-text-xs);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ff-text-dim);
+}
+.ff-swiss-box {
+  position: absolute;
+  width: 174px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--ff-radius-md);
+  background: #0f3f73;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+}
+.ff-swiss-box--picked {
+  border-color: rgba(255, 238, 88, 0.75);
+}
+.ff-swiss-box__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0 10px 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--ff-border);
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+}
+.ff-swiss-box__head--toggle {
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+}
+.ff-swiss-box__head--toggle:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.ff-swiss-box__head--bare {
+  border-bottom: 0;
+}
+.ff-swiss-box__label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ff-swiss-box__record {
+  font-size: var(--ff-dash-text-lg);
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.ff-swiss-box__count {
+  font-size: var(--ff-dash-text-xs);
+  font-weight: 600;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.85);
+}
+.ff-swiss-box__chevron {
+  flex: 0 0 auto;
+  transition: transform 180ms ease;
+}
+.ff-swiss-box__chevron path {
+  fill: none;
+  stroke: var(--ff-text-dim);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ff-swiss-box__chevron--open {
+  transform: rotate(180deg);
+}
+.ff-swiss-box__rows {
+  padding: 0 4px;
+}
+.ff-swiss-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: var(--ff-dash-text-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.ff-swiss-row:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.ff-swiss-row--picked {
+  background: rgba(255, 238, 88, 0.18);
+  box-shadow: inset 0 0 0 1px var(--ff-accent);
+  color: var(--ff-accent);
+}
+.ff-swiss-row--dim {
+  opacity: 0.38;
+}
+.ff-swiss-row__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ff-swiss-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+  line-height: 1;
+}
+.ff-swiss-mark--logo {
+  object-fit: contain;
+  background: #fff;
+}
+.ff-swiss-pill {
+  position: absolute;
+  width: 58px;
+  height: 22px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid;
+  border-radius: var(--ff-radius-pill);
+  background: var(--ff-navy-900);
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ff-swiss-pill--win {
+  color: var(--ff-ok);
+  border-color: rgba(95, 208, 138, 0.7);
+}
+.ff-swiss-pill--loss {
+  color: var(--ff-danger-text);
+  border-color: rgba(255, 99, 99, 0.7);
+}
+.ff-swiss-pill--other,
+.ff-swiss-pill--bye {
+  color: var(--ff-text-dim);
+  border-color: rgba(184, 199, 217, 0.6);
+}
+.ff-swiss-picked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  min-height: 44px;
+  margin-bottom: 14px;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--ff-radius-md);
+  background: rgba(255, 255, 255, 0.04);
+}
+.ff-swiss-picked__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  color: var(--ff-accent);
+}
+.ff-swiss-picked__summary {
+  font-size: var(--ff-dash-text-sm);
+  font-weight: 700;
+}
+.ff-swiss-picked__summary--win {
+  color: var(--ff-ok);
+}
+.ff-swiss-picked__summary--loss {
+  color: var(--ff-danger-text);
+}
+.ff-swiss-picked__summary--other {
+  color: var(--ff-text-dim);
+}
+.ff-swiss-picked__steps {
+  font-size: var(--ff-dash-text-sm);
+  white-space: pre;
+}
+.ff-swiss-picked__clear {
+  margin-left: auto;
+}
+
+/* Map differential: name | bar around one zero line | value + maps. */
+.ff-swiss-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 640px; /* a big field scrolls inside the bubble */
+  overflow-y: auto;
+}
+.ff-swiss-diff__row {
+  display: grid;
+  grid-template-columns: minmax(0, 210px) minmax(0, 1fr) 96px;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 30px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: var(--ff-dash-text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.ff-swiss-diff__row:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.ff-swiss-diff__row--picked {
+  background: rgba(255, 238, 88, 0.12);
+  box-shadow: inset 0 0 0 1px var(--ff-accent);
+}
+.ff-swiss-diff__row--picked .ff-swiss-diff__name {
+  color: var(--ff-accent);
+}
+.ff-swiss-diff__row--dim {
+  opacity: 0.45;
+}
+.ff-swiss-diff__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 700;
+}
+.ff-swiss-diff__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ff-swiss-diff__track {
+  position: relative;
+  height: 18px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.ff-swiss-diff__zero {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.35);
+}
+.ff-swiss-diff__bar {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 3px;
+}
+.ff-swiss-diff__bar--win {
+  background: var(--ff-ok);
+}
+.ff-swiss-diff__bar--loss {
+  background: var(--ff-danger);
+}
+.ff-swiss-diff__bar--other {
+  background: var(--ff-text-dim);
+}
+.ff-swiss-diff__row--picked .ff-swiss-diff__bar {
+  box-shadow: 0 0 0 2px var(--ff-accent);
+}
+.ff-swiss-diff__nums {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.ff-swiss-diff__value {
+  font-weight: 800;
+}
+.ff-swiss-diff__value--win {
+  color: var(--ff-ok);
+}
+.ff-swiss-diff__value--loss {
+  color: var(--ff-danger-text);
+}
+.ff-swiss-diff__value--other,
+.ff-swiss-diff__maps {
+  color: var(--ff-text-dim);
+}
+@media (max-width: 781.98px) {
+  .ff-swiss-diff__row {
+    grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+}
+
 /* Two side-by-side columns of stacked bubbles inside a .ff-bubble-grid. Each
    column flows independently (flex) so unequal heights don't leave ragged gaps;
    the container spans the full parent grid and collapses to one column when

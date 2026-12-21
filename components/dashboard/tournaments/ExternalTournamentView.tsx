@@ -8,6 +8,7 @@ import { sourceKey } from "@/components/brand/SourceLogo";
 import { AboutLayout } from "@/components/dashboard/tournaments/AboutLayout";
 import { ExternalBracket } from "@/components/dashboard/tournaments/ExternalBracket";
 import { RoundRobinView, RoundRobinRounds } from "@/components/dashboard/tournaments/RoundRobinView";
+import { SwissView } from "@/components/dashboard/tournaments/SwissView";
 import { Markdown } from "@/components/dashboard/tournaments/Markdown";
 import { ExternalTournamentRefresh } from "@/components/dashboard/tournaments/ExternalTournamentRefresh";
 import { ShareBar } from "@/components/dashboard/tournaments/ShareBar";
@@ -38,6 +39,7 @@ import { regionLabel, tournamentListPath } from "@/lib/seo-shared";
 import { StageTabs, type StageTab } from "@/components/dashboard/tournaments/StageTabs";
 import {
   computeRRStandings,
+  rrEntrantId,
   rrGroupsFromExternal,
   type RRGroup,
 } from "@/lib/round-robin-shared";
@@ -427,6 +429,19 @@ function finishersFromDerived(derived: DerivedResults | null): FinisherEntry[] {
     (by record), or each group's leader for a multi-group stage (labelled by
     group, like a pool stage). Empty while the event is still running: a current
     leader isn't a final placement. */
+/** The provider's placements for a Swiss stage's entrants, keyed the way the
+    shared group keys them. Null when the event published none. */
+function swissPlacements(events: ExternalTournamentDetail["events"]): Record<string, number> | null {
+  const placements: Record<string, number> = {};
+  for (const event of events) {
+    for (const standing of event.standings) {
+      const id = rrEntrantId(standing.entrantName);
+      if (id && standing.placement != null && placements[id] == null) placements[id] = standing.placement;
+    }
+  }
+  return Object.keys(placements).length ? placements : null;
+}
+
 function rrFinishers(groups: RRGroup[], status: string): FinisherEntry[] {
   if (status !== "completed") return [];
   const sections = groups.map((g) => ({
@@ -835,13 +850,35 @@ export function ExternalTournamentView({
           node: <RoundRobinView groups={[group]} />,
         });
       });
-    } else if (fmt === "swiss" || !fmt) {
+    } else if (fmt === "swiss") {
+      // One tab per group, like round-robin pools. The provider's placements
+      // belong to the whole event, so the record flow shows them only when this
+      // Swiss is the event's one stage.
+      const groups = rrGroupsFromExternal(stage.events, false).filter(group => group.entrants.length);
+      const placements = multiStage ? null : swissPlacements(stage.events);
+      if (!groups.length) stageTabs.push({
+        key: stage.id,
+        pending: true,
+        label: stageName ?? "Swiss",
+        node: <SwissView group={{ id: stage.id, label: "", entrants: [], matches: [] }} />,
+      });
+      groups.forEach((group, index) => {
+        stageTabs.push({
+          key: `${stage.id}:${group.id}`,
+          pending: !group.matches.length,
+          label: groups.length > 1
+            ? [multiStage ? stageName : null, group.label || `Pool ${index + 1}`].filter(Boolean).join(" · ")
+            : stageName ?? "Swiss",
+          node: <SwissView group={group} placements={placements} />,
+        });
+      });
+    } else if (!fmt) {
       stageTabs.push({
         key: stage.id,
         pending: !stage.events.some(event => event.matches.length),
         label: stageName ?? "Rounds",
         node: (
-          <Bubble title={fmt === "swiss" ? "Swiss · Rounds and Matches" : "Rounds and Matches · Format unconfirmed"} span="full">
+          <Bubble title="Rounds and Matches · Format unconfirmed" span="full">
             <RoundRobinRounds groups={rrGroupsFromExternal(stage.events, false)} />
           </Bubble>
         ),
@@ -939,7 +976,7 @@ export function ExternalTournamentView({
         </p>
       ) : tournament.url ? (
         <p className="ff-auth__hint">
-          Full rules and eligibility are posted on the organizer&apos;s{" "}
+          Full rules and eligibility are posted on the tournament&apos;s{" "}
           <a href={tournament.url} target="_blank" rel="noreferrer noopener" data-ga-link="provider">
             {sourceLabel} page ↗
           </a>

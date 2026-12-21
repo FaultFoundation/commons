@@ -92,7 +92,8 @@ install scripts may run — bump it with them, or npm 11 skips the native instal
 run with `node --test scripts/*.test.mjs` (Node 22.13+ for `node:sqlite`); they
 execute the real Drizzle queries against real SQLite with mocked provider I/O —
 `server-efficiency`, `discovery`, `statistics-formats`, `faceit-scouting`,
-`signup-forms`, `seo` (readable tournament URLs, list filter presets and their
+`signup-forms`, `swiss` (the Swiss view's records, byes, forfeits, draws and
+layout), `seo` (readable tournament URLs, list filter presets and their
 indexing rules, the first view the list page is rendered with, which clients
 count as crawlers and when a tournament URL is a 404), `analytics` (what Google Analytics may be sent, and the sender
 driven against a fake window and a fake Google tag), `short-links` (every form of `/go/` link, the tags
@@ -1013,10 +1014,14 @@ per-**entrant-component** pairing coverage separates a round robin (fills the
 matrix) from swiss (sparse) — classified per component so a multi-GROUP round
 robin, each group a clique disconnected from the others, isn't diluted into
 "swiss"). Both views then switch on `kind`: `roundrobin` renders
-[RoundRobinView](components/dashboard/tournaments/RoundRobinView.tsx); everything
-else keeps the existing `BracketView` / `ExternalBracket`. **Adding a new
-per-format view (e.g. a dedicated swiss view) is: build the component, flip that
-format's `kind`, add one dispatch `case`** — detection and routing don't change.
+[RoundRobinView](components/dashboard/tournaments/RoundRobinView.tsx), an
+external `swiss` stage renders [SwissView](components/dashboard/tournaments/SwissView.tsx)
+(below); everything else keeps the existing `BracketView` / `ExternalBracket`.
+An internal (Challonge) Swiss still renders through `BracketView`: the record
+flow has only been checked against scraped Swiss data, and how a Challonge
+snapshot carries a Swiss bye is unverified. **Adding a new
+per-format view is: build the component, flip that format's `kind`, add one
+dispatch `case`** — detection and routing don't change.
 The graph/pool primitives those consumers share (`hasFeedGraph`,
 `connectedComponents`, `entrantComponents`, `splitPools`, `compareOrderKeys`) live
 in [lib/bracket-graph-shared.ts](lib/bracket-graph-shared.ts) (was duplicated in
@@ -1052,6 +1057,30 @@ external detection authoritative; the inference stays as the fallback.
   completed. (Today the RR view renders from a server-built snapshot and doesn't
   self-poll like `BracketView` — it refreshes on navigation/reload; giving it the
   poll route is a possible follow-up.)
+
+- **The Swiss view** ([SwissView](components/dashboard/tournaments/SwissView.tsx),
+  client) is the round-robin view's sibling, fed the same `RRGroup` (one per
+  tab: the external host gives each Swiss pool its own stage tab, as it does
+  round-robin pools). Three bubbles: **Record Flow** (a column per round, a box
+  per record holding the entrants on it, green ribbons carrying each box's
+  winners up and red its losers down; boxes of more than two fold behind a
+  header with a chevron, the Start box stays open up to
+  `SWISS_START_OPEN_MAX` entrants; clicking an entrant traces their path, each
+  step green for a win and red for a loss, with a result pill), **Map
+  Differential** (maps won minus lost, best first, one zero line) and the round
+  robin's own **Rounds and Matches** list, unchanged except that it outlines the
+  traced entrant's matches. The model and the pixel layout are pure,
+  [lib/swiss-shared.ts](lib/swiss-shared.ts), covered by `scripts/swiss.test.mjs`.
+  What the data means there: an empty side is a bye and a bye is a win (FACEIT
+  writes its byes as an opponent named "bye", which counts as empty); a negative
+  score is a forfeit, decided but with no maps; level scores with no winner are
+  a draw (records then read W–L–D); a finished match with neither is "no
+  result" and moves nobody; a round a player has no decided match in, before a
+  later one they do, is "no result" too, and after their last decided round
+  their path ends. Byes and forfeits are left out of the map differential.
+  Final placements show on the last column only when the event has one stage
+  (the provider's standings belong to the whole event) and every match is done.
+  No legend and no helper text, by decision: the colours are the whole key.
 
 - **Overview** leads with a **Top Finishers** row —
   [TopFinishers](components/dashboard/tournaments/TopFinishers.tsx) with
@@ -1336,7 +1365,9 @@ local dev).
   which reuses the internal hero template plus an "About" bubble that renders the
   provider blurb as markdown ([Markdown](components/dashboard/tournaments/Markdown.tsx)
   — a dependency-free, XSS-safe subset that builds React nodes, never
-  `dangerouslySetInnerHTML`) and final standings, and keeps a "View on
+  `dangerouslySetInnerHTML`; a link's label never becomes a second link, since
+  organizers often link a URL to itself and an anchor inside an anchor breaks
+  React's hydration of the whole page) and final standings, and keeps a "View on
   start.gg/FACEIT" out-link. **A start.gg tournament's real "About" lives in its
   internal widget layout, not the public API.** On `gql/alpha` the tournament
   `rules`/`customMarkdown`/`details` are a bare link or empty; the rich content
@@ -1371,7 +1402,9 @@ local dev).
   **stream** link (start.gg's first `streams` → `twitch.tv/<name>`, or FACEIT's
   active `stream`), **contact** (start.gg `primaryContact` + type), **prize pool**
   (FACEIT `total_prizes` / start.gg cash `payoutTotal`), **organizer** (start.gg
-  `owner` / FACEIT organizer, name → link), **social links** (start.gg `links` /
+  `owner`, named by its handle `player.gamerTag` only / FACEIT organizer, name →
+  link; the provider's own organizer and nothing else, so a missing one is a
+  scraper bug to fix, never a gap to fill from Discord or another field), **social links** (start.gg `links` /
   FACEIT organizer socials, `links_json`), and a "Rules" link when the description
   is only a bare URL. `about_layout`/`links_json`/`images_json` are parsed
   defensively on read (`parseAboutLayout`/`parseLinkList`/`parseImageList`,

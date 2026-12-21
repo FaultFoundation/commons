@@ -45,6 +45,11 @@ export type RRMatch = {
   timeLabel: string | null;
   /** Deep link to the provider match page; null for internal / no link. */
   url: string | null;
+  /** The provider marked that side as forfeited (a negative score). Its score
+      reads as a dash like any missing one, so the Swiss view needs this to tell
+      a forfeit (decided, no maps) from a match with no score yet. */
+  aForfeit?: boolean;
+  bForfeit?: boolean;
 };
 
 export type RRGroup = {
@@ -137,6 +142,12 @@ function externalState(m: ExternalTournamentMatch): RRMatch["state"] {
     default:
       return "upcoming";
   }
+}
+
+/** An entrant's id within a group: its trimmed, lower-cased name (null for an
+    empty or "TBD" slot). Exported so a host can key standings the same way. */
+export function rrEntrantId(name: string | null): string | null {
+  return sideId(name);
 }
 
 function sideId(name: string | null): string | null {
@@ -265,6 +276,8 @@ export function rrGroupsFromExternal(
         state: externalState(m),
         timeLabel: formatMatchTime(m.scheduledAt),
         url: m.url,
+        aForfeit: m.entrant1Score != null && m.entrant1Score < 0,
+        bForfeit: m.entrant2Score != null && m.entrant2Score < 0,
       };
     });
     return {

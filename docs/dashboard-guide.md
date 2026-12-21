@@ -119,7 +119,12 @@ indexed or measured:
   `SignInLink` (`components/auth/SignInLink.tsx`), an outline link back to the
   current page through `?next=`. Claim, Edit, the "?" correction buttons and the
   "Only followed" filter are not rendered, and follows, registerable teams and the
-  after-paint refreshes are never read. Member-derived data (team "Avg SR", a
+  list's after-paint refresh (`/api/dashboard/refresh`) are never read. The one
+  refresh a visitor does start is an external tournament's own top-up
+  (`ExternalTournamentRefresh`): its route takes a same-origin request from
+  anyone but a crawler, and the scraper's per-tournament lease and hourly cap
+  bound what that can cost (CLAUDE.md, "On-demand top-up refresh").
+  Member-derived data (team "Avg SR", a
   claimant's user id) stays off the page. The actions and APIs behind every
   hidden control re-check the session themselves.
 - **Measured means allowlisted.** `isTrackedPath` (`lib/analytics-shared.ts`)
@@ -1213,6 +1218,33 @@ lazy TTL). Portal conventions specific to this surface:
   earliest scheduled match (`firstMatchAt` from the projection) as their start
   when the projection has match times, falling back to the tournament start.
 
+### Scores, forfeits and records on an external tournament
+
+Conventions for anything that prints a scraped result. The reasoning is in
+CLAUDE.md ("Forfeits: one rule for every scraped score").
+
+- **A score is a number, a dash, "FF" or "W"**, and it comes from
+  `externalScoreLabels` (`tournament-view-shared.ts`), never from a local
+  `score ?? "–"`. A dash is "no score". **"FF" is the side that forfeited**: the
+  provider's forfeit flag, or a negative score on rows written before the flag
+  existed. The number stored beside a forfeit flag (the maps played before the
+  forfeit) is not shown. "W" is the other side of a forfeit that has no maps to
+  show, so a row reads "W–FF"; when the provider recorded no winner it stays a
+  dash. A raw `-1` or "3--" on screen is a bug.
+- **Where it applies:** bracket slots, Recent Results cards and their popup, the
+  round-robin rounds list, matrix and match popup, and the Swiss result pills.
+  A matrix cell is too narrow for "W–FF" beside its own W/L mark and reads "FF".
+- **Forfeits carry no maps.** The Swiss and round-robin map differentials skip
+  them, whichever way the row stores the forfeit.
+- **Bracket lines mean "the winner goes here".** A feed the provider marks as
+  the loser's (a third-place match fed by both semifinals) gets no connector.
+- **Standings records.** When the provider publishes them the Standings table
+  gains **W**, **L** and **Maps** (map wins–losses) after the entrant: narrow,
+  right-aligned, tabular figures (`.ff-standings__num`). A column appears only
+  when at least one row has a value for it; a row without one reads "—". The
+  numbers are the provider's, never counted from the matches on the page, and
+  the rank column and its tie ranges are unchanged.
+
 ## External player data (Teams + Statistics)
 
 A member's external FACEIT / start.gg teams and their cross-provider match
@@ -1729,8 +1761,11 @@ all historical revisions or complete season schedules from the current data.
 13. Signed out (a private window): the list, a tournament and a series render;
     there is no "Only followed" filter and no "?" button; Follow and an open
     Register are sign-in links that come back to the same page after signing in;
-    claim/edit are absent; no request goes to `/api/dashboard/refresh` or an
-    external tournament's refresh route.
+    claim/edit are absent; no request goes to `/api/dashboard/refresh`. An
+    external tournament does POST its own refresh route once on open (answered
+    200 with `{ "refreshed": … }`; none at all when the scraper read the
+    tournament within the last two minutes), and the same POST from another
+    origin, or with a crawler's user agent, is answered 403.
 
 Automated checks: `node --test scripts/discovery.test.mjs`,
 `node --test scripts/server-efficiency.test.mjs scripts/statistics-formats.test.mjs`,

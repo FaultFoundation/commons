@@ -13,11 +13,15 @@ import type { RRGroup, RRMatch } from "@/lib/round-robin-shared";
 // What the provider data means (cen-sql ext_matches, bracket_type swiss):
 // - One side empty is a BYE, and a bye counts as a win. FACEIT writes its byes
 //   as an opponent named "bye" (scored 1–0), so that name is an empty side too.
-// - A negative score is a FORFEIT. With no winner recorded, the side that did
-//   not forfeit wins, and a match both sides forfeited is a loss for both.
+// - A FORFEIT is the provider's flag (ext_matches.forfeit) or, on a row from
+//   before that column, a negative score; lib/round-robin-shared.ts folds both
+//   into aForfeit/bForfeit, and a forfeiting side's score arrives as "FF". With
+//   no winner recorded, the side that did not forfeit wins, and a match both
+//   sides forfeited is a loss for both.
 // - A finished match with level numeric scores and no winner is a draw; a
 //   finished one with no score and no winner has no result and moves nobody.
-// - Byes and forfeits carry no maps, so the map differential leaves them out.
+// - Byes and forfeits are left out of the map differential: a bye has no maps,
+//   and whatever maps a forfeited match shows were not all played.
 // ---------------------------------------------------------------------------
 
 export type SwissOutcome = "win" | "loss" | "draw" | "none";
@@ -89,6 +93,7 @@ export function entrantInitials(name: string): string {
   return [...(words[0] ?? name.trim())].slice(0, 3).join("").toUpperCase();
 }
 
+/** A display score as a number; null for a dash, "FF" or "W". */
 function scoreNumber(score: string): number | null {
   const n = Number(score);
   return score !== "" && Number.isFinite(n) && n >= 0 ? n : null;

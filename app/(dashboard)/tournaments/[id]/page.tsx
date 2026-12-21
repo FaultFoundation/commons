@@ -66,8 +66,10 @@ export async function generateMetadata({
  * `redirect()` here would degrade to a client-side hop instead of a real 308.
  *
  * Renders signed out (lib/public-paths.ts). A visitor gets the same read-only
- * view; the member-only pieces — registerable teams and the after-paint
- * scraper refresh — need a session, and their actions/routes re-check it.
+ * view, and an external tournament's after-paint scraper refresh runs for them
+ * too (its route checks the request, not a session: lib/external-refresh.ts).
+ * The member-only piece is the registerable teams, and the actions behind it
+ * re-check the session.
  */
 export default async function TournamentPage({
   params,
@@ -94,7 +96,6 @@ export default async function TournamentPage({
           tournament={external}
           shareUrl={`https://${host}${canonicalTournamentPath(external.id, external.name, external.game)}`}
           shareMessage={tournamentShareText(external.name)}
-          refresh={userId !== null}
         />
       </>
     );

@@ -192,6 +192,99 @@ test("layout: boxes fold, the start box stays open, a pick traces its path", () 
   eq([bigStart.collapsible, bigStart.open], [true, false]);
 });
 
+// The projection holds two generations of forfeit: before scraper migration
+// 0019 a forfeiting side was a negative score (the scraper wrote -1 over a
+// LeagueOS forfeit; start.gg still sends -1 for a DQ); since then the score is
+// the real map count and `forfeit` is a bitmask (1 = side one, 2 = side two).
+// The same stage written either way has to come out as the same record flow.
+test("a forfeit reads the same as a negative score or as the forfeit flag", () => {
+  const { rrGroupsFromExternal } = load("@/lib/round-robin-shared");
+  const row = (id, round, a, b, s1, s2, winner, forfeit) => ({
+    id,
+    sourceMatchId: id,
+    scheduledAt: null,
+    state: "finished",
+    round: `Round ${round}`,
+    roundOrder: round,
+    orderKey: null,
+    entrant1Name: a,
+    entrant2Name: b,
+    entrant1LogoUrl: null,
+    entrant2LogoUrl: null,
+    entrant1School: null,
+    entrant2School: null,
+    entrant1Score: s1,
+    entrant2Score: s2,
+    winner,
+    ...(forfeit === undefined ? {} : { forfeit }),
+    prereq1Id: null,
+    prereq2Id: null,
+    phaseId: null,
+    phaseName: null,
+    phaseOrder: null,
+    phaseGroupId: null,
+    phaseGroupName: null,
+    phaseGroupOrder: null,
+    bracketType: "SWISS",
+    url: null,
+  });
+  const stage = (matches) =>
+    rrGroupsFromExternal([{ id: "e", name: "Swiss", state: null, numEntrants: 6, standings: [], matches }], false)[0];
+
+  // Round 1: A beats B 2–1; C forfeits to D with no maps; E and F both forfeit.
+  // Round 2: A forfeits to D after winning a map (the provider records no
+  // winner); B beats C 2–0.
+  const old = stage([
+    row("1", 1, "A", "B", 2, 1, 1),
+    row("2", 1, "C", "D", -1, null, 2),
+    row("3", 1, "E", "F", -1, -1, null),
+    row("4", 2, "A", "D", -1, 0, null),
+    row("5", 2, "B", "C", 2, 0, 1),
+  ]);
+  const current = stage([
+    row("1", 1, "A", "B", 2, 1, 1, 0),
+    row("2", 1, "C", "D", null, null, 2, 1),
+    row("3", 1, "E", "F", null, null, null, 3),
+    row("4", 2, "A", "D", 1, 0, null, 1),
+    row("5", 2, "B", "C", 2, 0, 1, null),
+  ]);
+
+  const scores = (group) => group.matches.map((m) => `${m.aScore}/${m.bScore}`);
+  const expected = ["2/1", "FF/W", "FF/FF", "FF/0", "2/0"];
+  eq(scores(old), expected);
+  eq(scores(current), expected, "the real map score never shows beside a forfeit flag");
+  for (const group of [old, current]) {
+    eq(group.matches.map((m) => [Boolean(m.aForfeit), Boolean(m.bForfeit)]), [
+      [false, false],
+      [true, false],
+      [true, true],
+      [true, false],
+      [false, false],
+    ]);
+  }
+
+  const summary = (group) => {
+    const flow = swiss.buildSwissFlow(group);
+    return [...flow.players.values()].map((p) => ({
+      id: p.id,
+      games: p.games.map((g) => `${g.outcome}${g.forfeit ? ":ff" : ""}:${g.us ?? "-"}-${g.them ?? "-"}`),
+      record: [p.w, p.l, p.d],
+      maps: [p.mapsWon, p.mapsLost],
+    }));
+  };
+  eq(summary(current), summary(old));
+  eq(summary(current), [
+    { id: "a", games: ["win:2-1", "loss:ff:---"], record: [1, 1, 0], maps: [2, 1] },
+    { id: "b", games: ["loss:1-2", "win:2-0"], record: [1, 1, 0], maps: [3, 2] },
+    { id: "c", games: ["loss:ff:---", "loss:0-2"], record: [0, 2, 0], maps: [0, 2] },
+    // D won both by forfeit: two wins, and no maps from either.
+    { id: "d", games: ["win:ff:---", "win:ff:---"], record: [2, 0, 0], maps: [0, 0] },
+    // A match both sides forfeited is a loss for both.
+    { id: "e", games: ["loss:ff:---"], record: [0, 1, 0], maps: [0, 0] },
+    { id: "f", games: ["loss:ff:---"], record: [0, 1, 0], maps: [0, 0] },
+  ]);
+});
+
 test("helpers", () => {
   assert.equal(swiss.entrantInitials("SEMS7b (Adahir)"), "SA");
   assert.equal(swiss.entrantInitials("Elite: Zeke"), "EZ");

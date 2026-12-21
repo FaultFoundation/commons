@@ -103,7 +103,7 @@ export function SeriesChrome({
   /** An unclaimed organization: offers "Claim this organization". */
   claimable: boolean;
   /** False for a signed-out visitor (the page is public): Register and Follow
-      become sign-in links, claim/edit and the after-paint refresh go away. */
+      become sign-in links, and claim/edit go away. */
   signedIn: boolean;
   kindLabel: string;
   isLeague: boolean;
@@ -240,8 +240,9 @@ export function SeriesChrome({
                 View on {selected.sourceLabel}
               </a>
             ) : null}
-            {/* Member-only route (it drives provider calls): skipped signed out. */}
-            {selected?.isExternal && signedIn ? (
+            {/* For every visitor: the route checks the request, not a session
+                (lib/external-refresh.ts). */}
+            {selected?.isExternal ? (
               <ExternalTournamentRefresh id={selected.id} />
             ) : null}
             {selected ? (

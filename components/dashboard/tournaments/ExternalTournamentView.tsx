@@ -26,6 +26,7 @@ import type {
 } from "@/components/dashboard/tournaments/tournament-view-shared";
 import {
   SOURCE_LABELS,
+  externalScoreLabels,
   formatDateRange,
 } from "@/components/dashboard/tournaments/tournament-view-shared";
 import {
@@ -113,19 +114,16 @@ function formatResultDateTime(date: Date | null): string | null {
   }
 }
 
+/** The scraper's shortest on-open lease (its refresh.ts): a tournament read
+    this recently is not read again, whoever asks. */
+const SCRAPER_SHORTEST_LEASE_MS = 2 * 60 * 1000;
+
 /** A compact human range for the header — "Aug 30 – 31, 2026", collapsing a
     shared month/year. Falls back to a single date, or null when there's none. */
 
 /** True when the whole blurb is just a single URL (no prose around it). */
 function isBareUrl(text: string): boolean {
   return /^https?:\/\/\S+$/i.test(text.trim());
-}
-
-/** Default to a dash whenever there's no real score to show — unplayed, TBD, or
-    a forfeit/DQ side (negative) — never a blank cell. */
-function scoreText(s: number | null): string {
-  if (s == null || !Number.isFinite(s) || s < 0) return "–";
-  return String(s);
 }
 
 /** Render an organizer contact by its type — an email as a mailto, a URL as a
@@ -184,6 +182,7 @@ function buildRecentResults(events: ExternalTournamentDetail["events"]): ResultR
   for (const event of events) {
     for (const m of event.matches) {
       if (m.winner == null) continue;
+      const [score1, score2] = externalScoreLabels(m);
       scored.push({
         time: m.scheduledAt?.getTime() ?? null,
         order: m.roundOrder == null ? 0 : Math.abs(m.roundOrder),
@@ -194,13 +193,13 @@ function buildRecentResults(events: ExternalTournamentDetail["events"]): ResultR
           a: {
             name: m.entrant1Name ?? "TBD",
             logoUrl: m.entrant1LogoUrl,
-            score: scoreText(m.entrant1Score),
+            score: score1,
             winner: m.winner === 1,
           },
           b: {
             name: m.entrant2Name ?? "TBD",
             logoUrl: m.entrant2LogoUrl,
-            score: scoreText(m.entrant2Score),
+            score: score2,
             winner: m.winner === 2,
           },
           url: m.url,
@@ -525,7 +524,6 @@ export function ExternalTournamentView({
   shareMessage,
   embedded = false,
   tabStorageKey,
-  refresh = true,
 }: {
   tournament: ExternalTournamentDetail;
   /** Absolute Commons URL for this tournament, for the ShareBar (same share
@@ -540,10 +538,6 @@ export function ExternalTournamentView({
   /** Which tab the member last had open is filed under this key. A series
       passes its own, so moving along the strip keeps the same section open. */
   tabStorageKey?: string;
-  /** Mount the after-paint scraper top-up. False for a signed-out visitor:
-      the refresh route is member-only (it drives provider calls), so the POST
-      would only come back 401. */
-  refresh?: boolean;
 }) {
   const live =
     tournament.status === "registration" || tournament.status === "active";
@@ -551,6 +545,13 @@ export function ExternalTournamentView({
   const sourceLabel = SOURCE_LABELS[source] ?? tournament.source;
   const dateRange = formatDateRange(tournament.startAt, tournament.endAt);
   const multiEvent = tournament.events.length > 1;
+  // The after-paint top-up, for every visitor. Skipped when the scraper read
+  // this tournament completely within its shortest lease: it would answer
+  // "fresh" without looking, so a burst of visitors to one link costs one
+  // refresh request, not one each.
+  const readJustNow =
+    tournament.refreshedAt != null &&
+    Date.now() - tournament.refreshedAt.getTime() < SCRAPER_SHORTEST_LEASE_MS;
 
   const totalStandings = tournament.events.reduce(
     (sum, event) => sum + event.standings.length,
@@ -769,7 +770,7 @@ export function ExternalTournamentView({
               View on {sourceLabel}
             </a>
           ) : null}
-          {refresh ? <ExternalTournamentRefresh id={tournament.id} /> : null}
+          {readJustNow ? null : <ExternalTournamentRefresh id={tournament.id} />}
           <ShareBar
             url={shareUrl}
             title={tournament.name}
@@ -954,6 +955,7 @@ export function ExternalTournamentView({
                   entrantName: s.entrantName,
                   entrantLogoUrl: s.entrantLogoUrl,
                   placement: s.placement,
+                  record: s.record,
                 }))}
                 showPlace={hasDisplayedPlacements}
               />

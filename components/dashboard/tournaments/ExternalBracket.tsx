@@ -10,6 +10,10 @@ import type {
   ExternalTournamentMatch,
 } from "@/lib/external-tournaments";
 import { usePersistentState } from "@/lib/view-state";
+import {
+  advancementEdges,
+  externalScoreLabels,
+} from "@/components/dashboard/tournaments/tournament-view-shared";
 
 // The branded bracket for an external (start.gg / FACEIT) tournament. It reuses
 // the internal BracketView's column + connector styling (the ff-bracket__*
@@ -22,6 +26,9 @@ import { usePersistentState } from "@/lib/view-state";
 // elimination formats can also recover edges from entrants in adjacent rounds.
 // Unknown future slots require stable bracket positions for a geometric fallback.
 // Placement rounds do not disable the rest of the tree or receive a final feed.
+// A feed the projection marks as the LOSER's (`prereqLosers`: a third-place
+// match, a drop into the losers bracket) is never drawn: a line here means
+// "the winner goes on" (`advancementEdges`).
 //
 // One tab per SUB-BRACKET. An event splits two levels deep: first into PHASES
 // (start.gg's independent brackets — "Round 1 Bracket" + "Round 2 Bracket"),
@@ -57,13 +64,6 @@ function roundTimeLabel(matches: ExternalTournamentMatch[]): string {
     hour: "numeric",
     minute: "2-digit",
   });
-}
-
-function scoreText(s: number | null): string {
-  // Default to a dash whenever there's no real score to show — unplayed, TBD,
-  // or a forfeit/DQ side (negative) — never a blank cell.
-  if (s == null || !Number.isFinite(s) || s < 0) return "–";
-  return String(s);
 }
 
 type BracketColumn = {
@@ -144,7 +144,8 @@ function Slot({
 }: {
   name: string | null;
   logoUrl: string | null;
-  score: number | null;
+  /** Display-formatted (`externalScoreLabels`): a number, a dash, or "FF". */
+  score: string;
   winner: boolean;
 }) {
   return (
@@ -162,12 +163,13 @@ function Slot({
         ) : null}
         <span className="ff-bracket__slot-name">{name ?? "TBD"}</span>
       </span>
-      <span className="ff-bracket__slot-score">{scoreText(score)}</span>
+      <span className="ff-bracket__slot-score">{score}</span>
     </div>
   );
 }
 
 function MatchCard({ match }: { match: ExternalTournamentMatch }) {
+  const [score1, score2] = externalScoreLabels(match);
   const card = (
     <div
       className="ff-bracket__match"
@@ -177,13 +179,13 @@ function MatchCard({ match }: { match: ExternalTournamentMatch }) {
       <Slot
         name={match.entrant1Name}
         logoUrl={match.entrant1LogoUrl}
-        score={match.entrant1Score}
+        score={score1}
         winner={match.winner === 1}
       />
       <Slot
         name={match.entrant2Name}
         logoUrl={match.entrant2LogoUrl}
-        score={match.entrant2Score}
+        score={score2}
         winner={match.winner === 2}
       />
     </div>
@@ -272,7 +274,11 @@ function BracketSection({
         paths.push(`M ${sx} ${sy} C ${midX} ${sy} ${midX} ${ey} ${ex} ${ey}`);
       };
 
-      for (const [fromId, toId] of bracketConnectorEdges(columns, geometricFallback || looksLikeElimTree(columns))) {
+      const edges = advancementEdges(
+        bracketConnectorEdges(columns, geometricFallback || looksLikeElimTree(columns)),
+        matches,
+      );
+      for (const [fromId, toId] of edges) {
         const from = cards.get(fromId);
         const to = cards.get(toId);
         if (from && to) draw(from, to);

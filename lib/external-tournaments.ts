@@ -5,6 +5,7 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   gte,
   inArray,
   isNull,
@@ -293,10 +294,19 @@ export type ExternalTournamentMatch = {
   entrant2Score: number | null;
   /** 1 = entrant1 won, 2 = entrant2 won, null = undecided. */
   winner: 1 | 2 | null;
+  /** Who forfeited, a bitmask: 1 = entrant1, 2 = entrant2, 3 = both. Null on a
+      row written before the column existed, where a forfeit is a negative
+      score instead. Read both through `forfeitBits`
+      (components/dashboard/tournaments/tournament-view-shared.ts). */
+  forfeit?: number | null;
   /** sourceMatchId of the set feeding each slot — the true feed graph the view
       draws connectors from. Null for a seeded slot / a provider without one. */
   prereq1Id: string | null;
   prereq2Id: string | null;
+  /** Which of those feeds carry the LOSER of the named match, a bitmask: 1 =
+      slot one, 2 = slot two. Null/0 = the winner feeds. A loser feed is never
+      drawn as an advancement connector. */
+  prereqLosers?: number | null;
   /** The phase (independent bracket) this match belongs to. A start.gg event can
       hold several — the view groups by `phaseId` (ordered by `phaseOrder`, titled
       `phaseName`) so each renders as its own bracket. Null → one bracket. */
@@ -320,6 +330,21 @@ export type ExternalTournamentMatch = {
 export type ExternalSchool = {
   name: string;
   domain: string;
+};
+
+/** An entrant's record in an event as the provider publishes it: match wins,
+    losses and draws, map ("game") wins and losses, and how it came about. Each
+    null when the provider gives none. Never counted from the matches here. */
+export type ExternalStandingRecord = {
+  wins: number | null;
+  losses: number | null;
+  draws: number | null;
+  gameWins: number | null;
+  gameLosses: number | null;
+  forfeits: number | null;
+  forfeitWins: number | null;
+  noShows: number | null;
+  byes: number | null;
 };
 
 /** One content widget in the start.gg About layout (mirrors the scraper). */
@@ -370,6 +395,11 @@ export type ExternalTournamentDetail = {
   /** start.gg's About-tab layout (rows/columns of markdown+image+video widgets),
       so the view mimics the source. Empty for FACEIT / no widget content. */
   aboutLayout: AboutRow[];
+  /** When the scraper last read this tournament COMPLETELY and wrote it. Null
+      when it never has under that bookkeeping (an upload-sweep row, or one
+      from before scraper migration 0019), or when cen-sql has no such column
+      yet. */
+  refreshedAt?: Date | null;
   events: {
     phases?: { id: string; name: string | null; bracketType: string | null }[];
     id: string;
@@ -382,6 +412,8 @@ export type ExternalTournamentDetail = {
       entrantSchool: ExternalSchool | null;
       isTeam: boolean;
       placement: number | null;
+      /** Null when the provider published no record for this entrant. */
+      record?: ExternalStandingRecord | null;
     }[];
     /** Bracket progression — the sets/matches, scheduled-soonest first. */
     matches: ExternalTournamentMatch[];
@@ -717,6 +749,167 @@ function compareMatches(
   return a.id.localeCompare(b.id);
 }
 
+/** A copy of a table's columns without the named ones. */
+function withoutColumns<T extends Record<string, unknown>, K extends keyof T>(
+  columns: T,
+  ...names: K[]
+): Omit<T, K> {
+  const rest: Record<string, unknown> = { ...columns };
+  for (const name of names) delete rest[name as string];
+  return rest as Omit<T, K>;
+}
+
+// The columns scraper migration 0019 added: refresh bookkeeping, forfeit and
+// loser-feed flags, and the standings record. `select()` names every column in
+// the Drizzle schema, and the Commons can be deployed before the scraper has
+// migrated cen-sql. What a database does with a name it lacks differs:
+//
+// - D1 (checked on production and on local workerd, 2026-12) accepts it.
+//   Drizzle double-quotes identifiers, and SQLite reads a double-quoted name
+//   that is no column as a STRING: the query succeeds and every row carries
+//   the column's own name ("forfeit", "wins", "refreshed_at") as its value.
+//   That is why each of these columns goes through `toNum` / `toBits` /
+//   the date check below before it is believed: text is "unknown", never a
+//   flag or a count.
+// - A SQLite with that leniency off (node:sqlite in the tests; D1, should it
+//   ever tighten) fails with "no such column", and the whole tournament would
+//   read as unavailable. These are the same selections without the new
+//   columns, for the second attempt in `readTournamentSnapshot`.
+const PRE_0019_TOURNAMENT_COLUMNS = withoutColumns(
+  getTableColumns(extTournaments),
+  "refreshedAt",
+  "refreshAttemptedAt",
+);
+const PRE_0019_MATCH_COLUMNS = withoutColumns(
+  getTableColumns(extMatches),
+  "forfeit",
+  "prereqLosers",
+);
+const PRE_0019_STANDING_COLUMNS = withoutColumns(
+  getTableColumns(extStandings),
+  "wins",
+  "losses",
+  "draws",
+  "gameWins",
+  "gameLosses",
+  "forfeits",
+  "forfeitWins",
+  "noShows",
+  "byes",
+);
+
+type TournamentRow = typeof extTournaments.$inferSelect;
+type MatchRow = typeof extMatches.$inferSelect;
+type StandingRow = typeof extStandings.$inferSelect;
+/** A row whose 0019 columns may be missing (read from an older cen-sql). */
+type Pre0019<Row, Added extends keyof Row> = Omit<Row, Added> &
+  Partial<Pick<Row, Added>>;
+
+type TournamentSnapshot = {
+  tournaments: Pre0019<TournamentRow, "refreshedAt" | "refreshAttemptedAt">[];
+  events: (typeof extEvents.$inferSelect)[];
+  standings: Pre0019<
+    StandingRow,
+    | "wins"
+    | "losses"
+    | "draws"
+    | "gameWins"
+    | "gameLosses"
+    | "forfeits"
+    | "forfeitWins"
+    | "noShows"
+    | "byes"
+  >[];
+  matches: Pre0019<MatchRow, "forfeit" | "prereqLosers">[];
+};
+
+/**
+ * The tournament and all its children in ONE db.batch, so the branded view
+ * always renders a single consistent snapshot — even if the scraper rewrites
+ * this tournament (an atomic replaceTournament batch) between the reads.
+ * Children are keyed off a tournament-id subquery rather than an eventIds
+ * `IN (...)` list, which also keeps this off D1's bind limit.
+ *
+ * `current` reads every column; without it, the columns from before scraper
+ * migration 0019 only. Two whole batches rather than one batch plus a separate
+ * read of the new columns: a second read could come from a different scrape
+ * than the first, and pair a new forfeit flag with an old score.
+ */
+async function readTournamentSnapshot(
+  db: NonNullable<ReturnType<typeof getCenDb>>,
+  id: string,
+  current: boolean,
+): Promise<TournamentSnapshot> {
+  const childEventIds = db
+    .select({ id: extEvents.id })
+    .from(extEvents)
+    .where(eq(extEvents.tournamentId, id));
+  const eventsQuery = db
+    .select()
+    .from(extEvents)
+    .where(eq(extEvents.tournamentId, id));
+  if (current) {
+    const [tournaments, events, standings, matches] = await db.batch([
+      db
+        .select()
+        .from(extTournaments)
+        .where(eq(extTournaments.id, id))
+        .limit(1),
+      eventsQuery,
+      db
+        .select()
+        .from(extStandings)
+        .where(inArray(extStandings.eventId, childEventIds)),
+      db
+        .select()
+        .from(extMatches)
+        .where(inArray(extMatches.eventId, childEventIds)),
+    ]);
+    return { tournaments, events, standings, matches };
+  }
+  const [tournaments, events, standings, matches] = await db.batch([
+    db
+      .select(PRE_0019_TOURNAMENT_COLUMNS)
+      .from(extTournaments)
+      .where(eq(extTournaments.id, id))
+      .limit(1),
+    eventsQuery,
+    db
+      .select(PRE_0019_STANDING_COLUMNS)
+      .from(extStandings)
+      .where(inArray(extStandings.eventId, childEventIds)),
+    db
+      .select(PRE_0019_MATCH_COLUMNS)
+      .from(extMatches)
+      .where(inArray(extMatches.eventId, childEventIds)),
+  ]);
+  return { tournaments, events, standings, matches };
+}
+
+/** The standings record columns as one object, or null when none is set. */
+function standingRecord(
+  row: TournamentSnapshot["standings"][number],
+): ExternalStandingRecord | null {
+  const record: ExternalStandingRecord = {
+    wins: toNum(row.wins),
+    losses: toNum(row.losses),
+    draws: toNum(row.draws),
+    gameWins: toNum(row.gameWins),
+    gameLosses: toNum(row.gameLosses),
+    forfeits: toNum(row.forfeits),
+    forfeitWins: toNum(row.forfeitWins),
+    noShows: toNum(row.noShows),
+    byes: toNum(row.byes),
+  };
+  return Object.values(record).some((value) => value != null) ? record : null;
+}
+
+/** A bitmask column (`forfeit`, `prereq_losers`): its two low bits, or null. */
+function toBits(value: unknown): number | null {
+  const n = toNum(value);
+  return n == null || !Number.isInteger(n) || n < 0 ? null : n & 3;
+}
+
 /**
  * One external tournament with its events and final standings — the data the
  * branded external tournament view renders (results, not a live bracket, since
@@ -732,6 +925,42 @@ export const getExternalTournament = cache(async function getExternalTournament(
   const read = await readExternalTournament(id);
   return typeof read === "string" ? null : read;
 });
+
+/**
+ * Where a start.gg tournament stored under its OLD id now lives, or null.
+ *
+ * Until the scraper gave start.gg rows one id per game
+ * (`startgg:<id>:g<videogameId>`), a tournament was a single `startgg:<id>`
+ * row. About 1,200 such rows were still stored in December 2026, each with an
+ * indexed page at its old address. The scraper moves a row to its per-game id
+ * whenever it next writes it (dropping the old row in the same batch), and the
+ * refresh pass now reaches all of them, so without this every one of those
+ * addresses would turn into a 404 as its tournament was refreshed.
+ *
+ * Only when the answer is unambiguous: exactly one row shares the provider's
+ * tournament id. A tournament that now has several games' rows is not guessed
+ * at. This is the same tournament at its new id, read from the same table,
+ * not a stand-in for it; the page it renders names the new address as its
+ * canonical, so a search engine follows the move.
+ */
+async function movedStartggId(
+  db: NonNullable<ReturnType<typeof getCenDb>>,
+  id: string,
+): Promise<string | null> {
+  const sourceTournamentId = /^startgg:([^:]+)$/.exec(id)?.[1];
+  if (!sourceTournamentId) return null;
+  const rows = await db
+    .select({ id: extTournaments.id })
+    .from(extTournaments)
+    .where(
+      and(
+        eq(extTournaments.source, "startgg"),
+        eq(extTournaments.sourceTournamentId, sourceTournamentId),
+      ),
+    )
+    .limit(2);
+  return rows.length === 1 && rows[0].id !== id ? rows[0].id : null;
+}
 
 /**
  * `getExternalTournament`, without folding its two kinds of nothing together:
@@ -751,33 +980,24 @@ export const readExternalTournament = cache(async function readExternalTournamen
   const db = getCenDb();
   if (!db) return "unavailable";
   try {
-    // Read the tournament and all its children in ONE db.batch so the branded
-    // view always renders a single consistent snapshot — even if the scraper
-    // rewrites this tournament (an atomic replaceTournament batch) between the
-    // reads. Children are keyed off a tournament-id subquery rather than an
-    // eventIds `IN (...)` list, which also keeps this off D1's bind limit.
-    const childEventIds = db
-      .select({ id: extEvents.id })
-      .from(extEvents)
-      .where(eq(extEvents.tournamentId, id));
-    const [tournamentRows, events, standings, matches] = await db.batch([
-      db
-        .select()
-        .from(extTournaments)
-        .where(eq(extTournaments.id, id))
-        .limit(1),
-      db.select().from(extEvents).where(eq(extEvents.tournamentId, id)),
-      db
-        .select()
-        .from(extStandings)
-        .where(inArray(extStandings.eventId, childEventIds)),
-      db
-        .select()
-        .from(extMatches)
-        .where(inArray(extMatches.eventId, childEventIds)),
-    ]);
-    const t = tournamentRows[0];
-    if (!t) return "missing";
+    // Every column first. If that fails, one possible cause is a cen-sql
+    // without the scraper's 0019 columns on a database strict about names (see
+    // PRE_0019_TOURNAMENT_COLUMNS), so read again without them: the tournament
+    // renders as it did before, minus the new facts. Any error gets the second
+    // attempt, not only "no such column", because the message is the driver's
+    // to word; a real outage fails both and is reported once, below.
+    let snapshot: TournamentSnapshot;
+    try {
+      snapshot = await readTournamentSnapshot(db, id, true);
+    } catch {
+      snapshot = await readTournamentSnapshot(db, id, false);
+    }
+    const { events, standings, matches } = snapshot;
+    const t = snapshot.tournaments[0];
+    if (!t) {
+      const moved = await movedStartggId(db, id);
+      return moved ? readExternalTournament(moved) : "missing";
+    }
 
     const byEvent = new Map<string, ExternalTournamentDetail["events"][number]["standings"]>();
     for (const s of standings) {
@@ -791,6 +1011,7 @@ export const readExternalTournament = cache(async function readExternalTournamen
         ),
         isTeam: s.isTeam,
         placement: s.placement,
+        record: standingRecord(s),
       });
       byEvent.set(s.eventId, list);
     }
@@ -830,8 +1051,10 @@ export const readExternalTournament = cache(async function readExternalTournamen
         entrant1Score: toNum(m.entrant1Score),
         entrant2Score: toNum(m.entrant2Score),
         winner: (toNum(m.winner) === 1 ? 1 : toNum(m.winner) === 2 ? 2 : null),
+        forfeit: toBits(m.forfeit),
         prereq1Id: m.prereq1Id,
         prereq2Id: m.prereq2Id,
+        prereqLosers: toBits(m.prereqLosers),
         phaseId: m.phaseId,
         phaseName: m.phaseName,
         phaseOrder: toNum(m.phaseOrder),
@@ -888,6 +1111,12 @@ export const readExternalTournament = cache(async function readExternalTournamen
       links: [...parseLinkList(t.links), ...extraLinks],
       images: parseImageList(t.images),
       aboutLayout: layout,
+      // Text in the column (a cen-sql without it: see PRE_0019_TOURNAMENT_COLUMNS)
+      // parses to an invalid Date; treat it as unknown.
+      refreshedAt:
+        t.refreshedAt && Number.isFinite(t.refreshedAt.getTime())
+          ? t.refreshedAt
+          : null,
       events: events.map((e) => ({
         id: e.id,
         name: e.name,

@@ -9,6 +9,11 @@
 //     logo, or a neutral person placeholder when it has none — so a table of
 //     entrants without logos still reads as a roster, not a bare list.
 //
+//   • When the provider published records (scraper migration 0019; LeagueOS
+//     today), W, L and Maps columns follow the entrant. They are the provider's
+//     own numbers, shown only where at least one row has one; nothing is
+//     counted from the matches here, and a bracket-derived table has none.
+//
 // The tie range END is start + size − 1 (standard competition ranking: a tie
 // occupies the TOP of its span and skips the rest), which is what start.gg /
 // FACEIT / Challonge emit and what our bracket deriver (rankBracket) produces.
@@ -20,6 +25,13 @@ export type StandingRow = {
   placement: number | null;
   /** Tag this row "Advancing" (a pool's qualifying entrants). */
   advancing?: boolean;
+  /** The provider's record for this entrant; absent or null when it gave none. */
+  record?: {
+    wins: number | null;
+    losses: number | null;
+    gameWins: number | null;
+    gameLosses: number | null;
+  } | null;
 };
 
 /** 1 → "1st", 2 → "2nd", 3 → "3rd", 4 → "4th", 11 → "11th". */
@@ -63,6 +75,11 @@ function EntrantAvatar({ url }: { url: string | null }) {
   );
 }
 
+/** A count as a cell: the number, or a dash when the provider gave none. */
+function count(value: number | null | undefined): string {
+  return value == null ? "—" : String(value);
+}
+
 type TieGroup = { label: string; rows: StandingRow[] };
 
 /** Bucket already-ranked rows into tie groups (consecutive equal placements). */
@@ -103,6 +120,14 @@ export function StandingsTable({
   // When placements exist, group tied rows so the rank cell spans them; an
   // unplaced roster is one flat group with no rank column.
   const groups = showPlace ? groupTies(rows) : [{ label: "", rows }];
+  // Each column only when some row can fill it: an empty column of dashes
+  // beside every start.gg and FACEIT table would say nothing.
+  const showMatches = rows.some(
+    (row) => row.record?.wins != null || row.record?.losses != null,
+  );
+  const showMaps = rows.some(
+    (row) => row.record?.gameWins != null || row.record?.gameLosses != null,
+  );
 
   return (
     <div className="ff-ticket-table-wrap">
@@ -115,6 +140,25 @@ export function StandingsTable({
               </th>
             ) : null}
             <th scope="col">Entrant</th>
+            {showMatches ? (
+              <>
+                <th scope="col" className="ff-standings__num-col">
+                  <abbr title="Match wins">W</abbr>
+                </th>
+                <th scope="col" className="ff-standings__num-col">
+                  <abbr title="Match losses">L</abbr>
+                </th>
+              </>
+            ) : null}
+            {showMaps ? (
+              <th
+                scope="col"
+                className="ff-standings__num-col"
+                title="Maps won and lost"
+              >
+                Maps
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody>
@@ -142,6 +186,19 @@ export function StandingsTable({
                     ) : null}
                   </span>
                 </td>
+                {showMatches ? (
+                  <>
+                    <td className="ff-standings__num">{count(row.record?.wins)}</td>
+                    <td className="ff-standings__num">{count(row.record?.losses)}</td>
+                  </>
+                ) : null}
+                {showMaps ? (
+                  <td className="ff-standings__num">
+                    {row.record?.gameWins == null && row.record?.gameLosses == null
+                      ? "—"
+                      : `${count(row.record?.gameWins)}–${count(row.record?.gameLosses)}`}
+                  </td>
+                ) : null}
               </tr>
             )),
           )}

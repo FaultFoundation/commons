@@ -10,6 +10,10 @@ import {
   type RRGroup,
   type RRMatch,
 } from "@/lib/round-robin-shared";
+import {
+  SCORE_FORFEIT,
+  SCORE_FORFEIT_WIN,
+} from "@/components/dashboard/tournaments/tournament-view-shared";
 
 // The round-robin view — the first per-format tournament view (routed to by the
 // format framework's `roundrobin` kind). Three linked pieces on one panel:
@@ -141,6 +145,14 @@ function ResultsMatrix({
                     const rowIsA = match.aId === row.id;
                     const rowWon = match.winner === (rowIsA ? "a" : "b");
                     const rowLost = match.winner != null && !rowWon;
+                    const rowScore = rowIsA ? match.aScore : match.bScore;
+                    const colScore = rowIsA ? match.bScore : match.aScore;
+                    // A forfeit with no maps is "W–FF" as a line; beside the
+                    // cell's own W/L mark that says "W" twice, so it is "FF".
+                    const score =
+                      rowScore === SCORE_FORFEIT_WIN || colScore === SCORE_FORFEIT_WIN
+                        ? SCORE_FORFEIT
+                        : `${rowScore}–${colScore}`;
                     return <button key={match.id} type="button"
                       className={`ff-rr-matrix__btn ff-rr-matrix__cell--${match.state === "live" ? "live" : match.state === "upcoming" ? "upcoming" : rowWon ? "win" : rowLost ? "loss" : "draw"}`}
                       style={{ background: roundShade(match.round, maxRound) }}
@@ -150,7 +162,7 @@ function ResultsMatrix({
                       {match.round ? <span className="ff-rr-matrix__round">R{match.round}</span> : null}
                       {match.state === "live" ? <span className="ff-rr-live">LIVE</span> : match.state === "upcoming" ? <span>·<span className="screen-reader-text">{match.timeLabel ?? "Time TBD"}</span></span> : <>
                         <span className="ff-rr-matrix__wl">{rowWon ? "W" : rowLost ? "L" : ""}</span>
-                        <span className="ff-rr-matrix__score">{rowIsA ? match.aScore : match.bScore}–{rowIsA ? match.bScore : match.aScore}</span>
+                        <span className="ff-rr-matrix__score">{score}</span>
                       </>}
                     </button>;
                   })}

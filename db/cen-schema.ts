@@ -25,6 +25,13 @@ import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqli
 // foreign-key constraints across to
 // website-sql — the two databases are joined only in application code (D1 can't
 // JOIN across bindings), by external id, exactly like the bot's Sheets↔D1 split.
+//
+// This file mirrors the columns the Commons READS. The scraper's migrations own
+// the live schema, and its 0019 also added things deliberately not declared
+// here: enforced links from events to their tournament and from matches and
+// standings to their event (ON DELETE CASCADE), unique indexes on
+// (tournament_id, source_event_id) and (event_id, source_match_id), and the
+// `cen_runs` / `cen_run_errors` history tables, which nothing here reads.
 // ===========================================================================
 
 /** Compact school-name lookup used by the scraper to replace provider defaults. */
@@ -129,6 +136,19 @@ export const extTournaments = sqliteTable(
     //   `createdAt`); NULL for FACEIT/LeagueOS, which have none. Preferred.
     firstSeenAt: integer("first_seen_at", { mode: "timestamp_ms" }),
     sourceCreatedAt: integer("source_created_at", { mode: "timestamp_ms" }),
+    // Refresh bookkeeping (scraper migration 0019). Scraper-owned, read-only
+    // here.
+    // refreshed_at: the last COMPLETE read + write of this tournament. A read
+    //   cut short (a failed page, a page cap) never moves it, and the upload
+    //   sweep's insert-if-new leaves it NULL, as does any row from before the
+    //   column.
+    // refresh_attempted_at: the last attempt by the scraper's refresh pass or
+    //   the on-open refresh, complete or not. It only orders the scraper's
+    //   work; the Commons mirrors it and reads nothing from it.
+    refreshedAt: integer("refreshed_at", { mode: "timestamp_ms" }),
+    refreshAttemptedAt: integer("refresh_attempted_at", {
+      mode: "timestamp_ms",
+    }),
   },
   (t) => [
     index("ext_tournaments_start_at_idx").on(t.startAt),
@@ -187,14 +207,19 @@ export const extMatches = sqliteTable(
     entrant1SchoolDomain: text("entrant_1_school_domain"),
     entrant2SchoolName: text("entrant_2_school_name"),
     entrant2SchoolDomain: text("entrant_2_school_domain"),
-    // Per-side score; negative = forfeit/DQ side, null = not played.
+    // Per-side score as the provider sent it; null = not played. A negative
+    // score is a forfeit/DQ side: start.gg's own DQ value (-1), and what the
+    // scraper wrote over a LeagueOS forfeit before `forfeit` existed. Rows
+    // written since keep the real map score and say who forfeited in `forfeit`.
     entrant1Score: integer("entrant_1_score"),
     entrant2Score: integer("entrant_2_score"),
     // Winning side: 1 = entrant1, 2 = entrant2, null = undecided.
     winner: integer("winner"),
     // The source match id feeding each slot (the true feed graph, from start.gg
     // prereqId) — the branded bracket draws exact connectors from these. Null
-    // for a seeded slot or a provider without feed structure (FACEIT).
+    // for a seeded slot or a provider without feed structure (FACEIT). A slot
+    // can be fed by the LOSER of that match (a third-place match, a drop into
+    // the losers bracket); `prereqLosers` says which.
     prereq1Id: text("prereq_1_id"),
     prereq2Id: text("prereq_2_id"),
     // The phase this match belongs to (start.gg phaseGroup.phase). A start.gg
@@ -220,6 +245,13 @@ export const extMatches = sqliteTable(
     phaseGroupOrder: integer("phase_group_order"),
     bracketType: text("bracket_type"),
     url: text("url"),
+    // Scraper migration 0019, both bitmasks, NULL on rows written before it.
+    // forfeit: 1 = side one forfeited, 2 = side two, 3 = both; NULL/0 = none
+    //   or unknown.
+    // prereq_losers: 1 = slot one is fed by the LOSER of `prereq_1_id`, 2 =
+    //   slot two by the loser of `prereq_2_id`; NULL/0 = the winner feeds.
+    forfeit: integer("forfeit"),
+    prereqLosers: integer("prereq_losers"),
   },
   (t) => [
     index("ext_matches_event_idx").on(t.eventId),
@@ -239,6 +271,20 @@ export const extStandings = sqliteTable(
     entrantSchoolDomain: text("entrant_school_domain"),
     isTeam: integer("is_team", { mode: "boolean" }).notNull().default(true),
     placement: integer("placement"),
+    // The entrant's record in this event, as the provider publishes it
+    // (scraper migration 0019; LeagueOS stage rosters today). Match wins,
+    // losses and draws, then map ("game") wins and losses, then how the
+    // record came about. Each NULL when the provider gives none: nothing
+    // here is counted from the matches.
+    wins: integer("wins"),
+    losses: integer("losses"),
+    draws: integer("draws"),
+    gameWins: integer("game_wins"),
+    gameLosses: integer("game_losses"),
+    forfeits: integer("forfeits"),
+    forfeitWins: integer("forfeit_wins"),
+    noShows: integer("no_shows"),
+    byes: integer("byes"),
   },
   (t) => [index("ext_standings_event_idx").on(t.eventId)],
 );

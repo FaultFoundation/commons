@@ -10612,3 +10612,22 @@ a.ff-sview__crumb:hover {
     transition: none;
   }
 }
+
+/* Standings record columns (W, L, Maps): the provider's own numbers, when it
+   publishes them. Narrow, right-aligned and tabular so the digits line up. */
+.ff-standings__num-col,
+.ff-standings__num {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+}
+.ff-standings th.ff-standings__num-col {
+  text-align: right;
+}
+.ff-standings__num-col abbr {
+  text-decoration: none;
+  cursor: help;
+}
+.ff-standings__num {
+  font-variant-numeric: tabular-nums;
+}

@@ -1,5 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
+import { isHeadFirstClient } from "@/lib/crawlers";
+
 // The Commons' side of the on-demand external-tournament refresh. The Commons
 // never writes cen-sql itself — it asks the cen-scraper Worker to re-pull one
 // tournament (which owns every write), then re-reads the freshened projection.
@@ -16,6 +18,38 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 const REFRESH_TIMEOUT_MS = 12000;
 
 export type RefreshOutcome = { refreshed: boolean; skipped?: string };
+
+/**
+ * Whether a request may start a refresh. The route behind this is open to
+ * signed-out visitors (the tournament pages are public), so the request, not a
+ * session, is what gets checked:
+ *
+ * - `invalid_origin`: it must come from a page of this site. A browser sends
+ *   `Origin` on every POST and a page cannot forge it, so another site cannot
+ *   make its visitors' browsers start refreshes. `Sec-Fetch-Site`, where the
+ *   browser sends it, has to agree.
+ * - `crawler`: a client that identifies itself as a bot (lib/crawlers.ts, the
+ *   same pattern that decides who gets a real 404) renders the page and would
+ *   run the script that calls this; it is refused.
+ *
+ * Neither stops a script that sets its own headers. That is the scraper's job:
+ * it refreshes only tournaments already in the projection, at most once per
+ * tournament per lease (two minutes while live or within a week of ending, a
+ * day after that), and at most a fixed number of provider reads an hour across
+ * every tournament, answering `busy` past it. Whatever the caller, the cost is
+ * bounded there, and the response says only whether anything changed.
+ */
+export function refreshRequestCheck(
+  request: Request,
+): "ok" | "invalid_origin" | "crawler" {
+  if (request.headers.get("origin") !== new URL(request.url).origin) {
+    return "invalid_origin";
+  }
+  const site = request.headers.get("sec-fetch-site");
+  if (site !== null && site !== "same-origin") return "invalid_origin";
+  if (isHeadFirstClient(request.headers.get("user-agent"))) return "crawler";
+  return "ok";
+}
 
 export async function requestExternalRefresh(
   id: string,
@@ -52,7 +86,12 @@ export async function requestExternalRefresh(
     if (!res.ok) return { refreshed: false, skipped: `status_${res.status}` };
     const data = (await res.json().catch(() => ({}))) as {
       refreshed?: boolean;
+      status?: string;
     };
+    // `busy`: the scraper has spent its hourly allowance of on-open reads. It
+    // answers 200 with nothing refreshed; the cached view stands, and the name
+    // is passed on so the response says why.
+    if (data.status === "busy") return { refreshed: false, skipped: "busy" };
     return { refreshed: Boolean(data.refreshed) };
   } catch {
     return { refreshed: false, skipped: "error" };

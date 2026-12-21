@@ -1,12 +1,21 @@
-import { requestExternalRefresh } from "@/lib/external-refresh";
-import { getSessionCached } from "@/lib/session";
+import {
+  refreshRequestCheck,
+  requestExternalRefresh,
+} from "@/lib/external-refresh";
 
 // POST /api/tournaments/external/<id>/refresh — the branded external view calls
-// this on open to top up a stale bracket. Member-gated (so it can't be used to
-// drive provider calls anonymously); the scraper enforces a per-tournament TTL
-// on top. Returns { refreshed } so the client only re-renders when something
-// actually changed. Reads the request-scoped env, so force-dynamic.
+// this on open to top up a stale bracket, for every visitor: the tournament
+// pages are public, and a signed-out visitor should not read an older bracket
+// than a member. No session is read. What makes that safe is in
+// `refreshRequestCheck` (lib/external-refresh.ts): the request must come from
+// this site and not from a crawler, and the scraper bounds the cost with a
+// per-tournament lease and an hourly cap whoever is asking. The only input is
+// the tournament id, and nothing about a member is involved. Returns
+// { refreshed } so the client only re-renders when something actually changed.
+// Reads the request-scoped env, so force-dynamic.
 export const dynamic = "force-dynamic";
+
+const NO_STORE = { "Cache-Control": "private, no-store" };
 
 /** Decode a route param, tolerating a malformed sequence rather than throwing. */
 function safeDecode(value: string): string {
@@ -18,14 +27,14 @@ function safeDecode(value: string): string {
 }
 
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await getSessionCached();
-  if (!session) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
+  const check = refreshRequestCheck(request);
+  if (check !== "ok") {
+    return Response.json({ error: check }, { status: 403, headers: NO_STORE });
   }
   const { id } = await params;
   const outcome = await requestExternalRefresh(safeDecode(id));
-  return Response.json(outcome);
+  return Response.json(outcome, { headers: NO_STORE });
 }

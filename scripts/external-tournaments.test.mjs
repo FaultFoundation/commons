@@ -1,0 +1,411 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
+import { drizzle } from "drizzle-orm/d1";
+
+// What the Commons reads off the scraper's projection since its migration
+// 0019, and the refresh every visitor's page open now starts:
+//   - a forfeit, whichever generation of row carries it (a negative score, or
+//     the forfeit flag beside the real score), printed as "FF";
+//   - a loser's feed, which is stored but never drawn as an advancement line;
+//   - the tournament detail read against a cen-sql WITHOUT the new columns
+//     (the Commons can ship before the scraper's migration), both the way D1
+//     answers that and the way a strict SQLite does, and then with them;
+//   - the refresh route with no session: same-origin only, no crawlers, and
+//     the scraper's `busy` answer as "not refreshed".
+const require = createRequire(import.meta.url);
+const root = resolve(import.meta.dirname, "..");
+
+function loader(mocks = {}, globals = {}) {
+  const modules = new Map();
+  function load(id) {
+    if (id in mocks) return mocks[id];
+    if (!id.startsWith("@/")) return require(id);
+    if (modules.has(id)) return modules.get(id);
+    const path = resolve(root, id.slice(2) + ".ts");
+    const code = ts.transpileModule(readFileSync(path, "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const exports = {};
+    modules.set(id, exports);
+    runInNewContext(
+      code,
+      { exports, require: load, Date, URL, Request, Response, AbortController, setTimeout, clearTimeout, console: { ...console, error() {} }, ...globals },
+      { filename: path },
+    );
+    return exports;
+  }
+  return load;
+}
+// Modules run in their own realm, so compare what they return as plain data.
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const eq = (actual, expected, ...message) => assert.deepEqual(plain(actual), plain(expected), ...message);
+
+// ---------------------------------------------------------------------------
+// Forfeits and loser feeds (pure)
+// ---------------------------------------------------------------------------
+
+const view = loader()("@/components/dashboard/tournaments/tournament-view-shared");
+const scored = (entrant1Score, entrant2Score, winner, forfeit) => ({
+  entrant1Score,
+  entrant2Score,
+  winner,
+  ...(forfeit === undefined ? {} : { forfeit }),
+});
+
+test("a forfeit is the flag or a negative score, and prints as FF", () => {
+  const { forfeitBits, externalScoreLabels } = view;
+  // Rows from before the flag: the forfeiting side is a negative score.
+  assert.equal(forfeitBits(scored(-1, 0, 2)), 1);
+  assert.equal(forfeitBits(scored(3, -1, 1)), 2);
+  assert.equal(forfeitBits(scored(-1, -1, null)), 3);
+  eq(externalScoreLabels(scored(3, -1, 1)), ["3", "FF"], 'never "3" beside a second dash');
+  eq(externalScoreLabels(scored(-1, 0, 2)), ["FF", "0"], "start.gg DQ: the other score is as sent");
+  eq(externalScoreLabels(scored(-1, -1, null)), ["FF", "FF"]);
+  // Rows since: the real map score, and a flag saying who forfeited.
+  assert.equal(forfeitBits(scored(1, 2, 2, 1)), 1);
+  assert.equal(forfeitBits(scored(null, null, 1, 2)), 2);
+  assert.equal(forfeitBits(scored(0, 0, null, 3)), 3);
+  eq(externalScoreLabels(scored(1, 2, 2, 1)), ["FF", "2"], "the flag wins over the number beside it");
+  eq(externalScoreLabels(scored(0, 0, null, 3)), ["FF", "FF"]);
+  // No maps at all: the side that won by the forfeit reads W, not a dash.
+  eq(externalScoreLabels(scored(null, null, 1, 2)), ["W", "FF"]);
+  eq(externalScoreLabels(scored(-1, null, 2)), ["FF", "W"]);
+  eq(externalScoreLabels(scored(null, null, null, 1)), ["FF", "–"], "no winner recorded: nothing is claimed");
+  // No forfeit: numbers and dashes, exactly as before.
+  for (const none of [undefined, null, 0]) {
+    assert.equal(forfeitBits(scored(2, 1, 1, none)), 0);
+    eq(externalScoreLabels(scored(2, 1, 1, none)), ["2", "1"]);
+  }
+  eq(externalScoreLabels(scored(null, null, null)), ["–", "–"]);
+  eq(externalScoreLabels(scored(null, 2, 2)), ["–", "2"]);
+  // Junk in the flag is not a forfeit; only its two low bits mean anything.
+  assert.equal(forfeitBits(scored(2, 1, 1, "1")), 0);
+  assert.equal(forfeitBits(scored(2, 1, 1, Number.NaN)), 0);
+  assert.equal(forfeitBits(scored(2, 1, 1, 6)), 2);
+});
+
+test("a loser's feed is never an advancement connector", () => {
+  const { advancementEdges } = view;
+  const { bracketConnectorEdges } = loader()("@/lib/bracket-connectors");
+  const m = (sourceMatchId, entrant1Name, entrant2Name, extra = {}) => ({
+    sourceMatchId,
+    entrant1Name,
+    entrant2Name,
+    prereq1Id: null,
+    prereq2Id: null,
+    orderKey: null,
+    ...extra,
+  });
+  // Semifinals → final, plus a third-place match fed by both semifinal losers.
+  const semis = [m("s1", "A", "B"), m("s2", "C", "D")];
+  const final = m("f", "A", "C", { prereq1Id: "s1", prereq2Id: "s2" });
+  const third = m("t", "B", "D", { prereq1Id: "s1", prereq2Id: "s2", prereqLosers: 3 });
+  const columns = [{ matches: semis }, { matches: [final, third] }];
+  const all = columns.flatMap((c) => c.matches);
+  const drawn = (matches, cols = columns) =>
+    advancementEdges(bracketConnectorEdges(cols, true), matches).map((e) => e.join(">")).sort();
+
+  eq(drawn(all), ["s1>f", "s2>f"], "the third-place match gets no line");
+  // Its entrants DID play in the semifinals; the fallback that pairs matches
+  // by entrant must not put the lines back.
+  assert.equal(bracketConnectorEdges(columns, true).length, 4, "stored, so the fallback leaves it alone");
+
+  // Before the flag existed the same feeds read as advancement (unchanged).
+  const unflagged = all.map((x) => (x.sourceMatchId === "t" ? { ...x, prereqLosers: null } : x));
+  eq(drawn(unflagged, [{ matches: semis }, { matches: unflagged.slice(2) }]), ["s1>f", "s1>t", "s2>f", "s2>t"]);
+
+  // One slot fed by a loser, the other by a winner: only the winner's line.
+  const mixed = m("x", null, null, { prereq1Id: "s1", prereq2Id: "s2", prereqLosers: 1 });
+  eq(drawn([...semis, mixed], [{ matches: semis }, { matches: [mixed] }]), ["s2>x"]);
+  // The same match feeding both slots, once as winner: still an advancement.
+  const both = m("y", null, null, { prereq1Id: "s1", prereq2Id: "s1", prereqLosers: 2 });
+  eq(drawn([...semis, both], [{ matches: semis }, { matches: [both] }]), ["s1>y"]);
+  // An edge the target does not name (recovered from entrants) is left alone.
+  eq(advancementEdges([["s1", "t"], ["q", "t"]], [third]).map((e) => e.join(">")), ["q>t"]);
+});
+
+// ---------------------------------------------------------------------------
+// The detail read, before and after the scraper's migration
+// ---------------------------------------------------------------------------
+
+/** drizzle-cen/ applied in order; `through` stops after that file's prefix.
+    `lenient` is D1's reading of a double-quoted name that is no column: a
+    string, not an error. */
+function cenSqlite(through, lenient = false) {
+  const sqlite = new DatabaseSync(":memory:", { enableDoubleQuotedStringLiterals: lenient });
+  const dir = resolve(root, "drizzle-cen");
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+    for (const statement of readFileSync(resolve(dir, file), "utf8").split("--> statement-breakpoint")) {
+      if (statement.trim()) sqlite.exec(statement);
+    }
+    if (through && file.startsWith(through)) break;
+  }
+  return sqlite;
+}
+
+function cenFixture(sqlite) {
+  let batches = 0;
+  const client = {
+    // Like D1, nothing is checked until a statement runs: a column the
+    // database lacks fails the batch, not the prepare.
+    prepare(sql) {
+      return {
+        bind(...params) {
+          return {
+            async raw() { const stmt = sqlite.prepare(sql); stmt.setReturnArrays(true); return stmt.all(...params); },
+            async all() { return { results: sqlite.prepare(sql).all(...params), meta: {} }; },
+            async run() { return sqlite.prepare(sql).run(...params); },
+          };
+        },
+      };
+    },
+    async batch(statements) {
+      batches += 1;
+      return Promise.all(statements.map((s) => s.all()));
+    },
+  };
+  const db = drizzle(client);
+  const load = loader({
+    react: { cache: (f) => f },
+    "@/lib/cen-db": { getCenDb: () => db },
+    "@/lib/public-schedule-cache": { cachedPublicSchedule: async (build) => build() },
+    "@/lib/discord-tournaments": { discordSupplement: async () => ({ notes: "", data: null }) },
+  });
+  return { ...load("@/lib/external-tournaments"), batches: () => batches };
+}
+
+const columnsOf = (sqlite, table) => sqlite.prepare(`SELECT name FROM pragma_table_info('${table}')`).all().map((r) => r.name);
+
+function seed(sqlite) {
+  sqlite.exec(`
+    INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, start_at, updated_at)
+      VALUES ('leagueos:l:e', 'leagueos', 'e', 'Spring Split', 'Overwatch', 1000, 2000);
+    INSERT INTO ext_events (id, tournament_id, source_event_id, name, state)
+      VALUES ('leagueos:l:e:s', 'leagueos:l:e', 's', 'Playoffs', 'completed');
+    INSERT INTO ext_matches (id, event_id, source_match_id, round, round_order, entrant_1_name, entrant_2_name, entrant_1_score, entrant_2_score, winner, prereq_1_id, prereq_2_id)
+      VALUES ('leagueos:l:e:s:3', 'leagueos:l:e:s', '3', 'Third-place match', 2, 'Blue', 'Gold', -1, 2, 2, '1', '2');
+    INSERT INTO ext_standings (id, event_id, entrant_name, placement)
+      VALUES ('leagueos:l:e:s:blue', 'leagueos:l:e:s', 'Blue', 4),
+             ('leagueos:l:e:s:gold', 'leagueos:l:e:s', 'Gold', 3);
+  `);
+}
+
+// Checked against production D1 and local workerd (2026-12): Drizzle
+// double-quotes identifiers, and D1 answers a double-quoted name it has no
+// column for with the name itself, as text. So before the scraper's migration
+// the read does not fail there: it comes back with "forfeit", "wins" and
+// "refreshed_at" as VALUES, and none of that may be believed.
+test("on D1 a missing 0019 column reads as its own name, which is nobody's forfeit", async () => {
+  const sqlite = cenSqlite("0016", true);
+  try {
+    seed(sqlite);
+    eq(sqlite.prepare('SELECT "forfeit" AS forfeit, "wins" AS wins FROM ext_matches').get(), { forfeit: "forfeit", wins: "wins" });
+    const f = cenFixture(sqlite);
+    const detail = await f.readExternalTournament("leagueos:l:e");
+    assert.equal(f.batches(), 1, "the query succeeds: no second attempt");
+    assert.equal(detail.name, "Spring Split");
+    assert.equal(detail.refreshedAt, null, 'not new Date("refreshed_at")');
+    const match = detail.events[0].matches[0];
+    eq([match.forfeit, match.prereqLosers], [null, null]);
+    eq([match.entrant1Score, match.entrant2Score, match.winner], [-1, 2, 2], "the real columns are untouched");
+    eq(detail.events[0].standings.map((s) => [s.entrantName, s.placement, s.record]), [["Gold", 3, null], ["Blue", 4, null]]);
+    eq(view.externalScoreLabels(match), ["FF", "2"]);
+    eq(view.advancementEdges([["1", "3"], ["2", "3"]], [match]), [["1", "3"], ["2", "3"]], "no flag: the feeds stay");
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("on a strict SQLite the read retries without the 0019 columns, and reads them once there", async () => {
+  // The mirror as it stood before this change: no forfeit, prereq_losers,
+  // record or refresh columns.
+  const sqlite = cenSqlite("0016");
+  try {
+    assert.ok(!columnsOf(sqlite, "ext_matches").includes("forfeit"));
+    assert.ok(!columnsOf(sqlite, "ext_standings").includes("wins"));
+    assert.ok(!columnsOf(sqlite, "ext_tournaments").includes("refreshed_at"));
+    seed(sqlite);
+
+    const before = cenFixture(sqlite);
+    const old = await before.readExternalTournament("leagueos:l:e");
+    assert.equal(typeof old, "object", "a missing column must not empty the tournament");
+    assert.equal(before.batches(), 2, "one failed read of every column, then one without the new ones");
+    assert.equal(old.name, "Spring Split");
+    assert.equal(old.refreshedAt, null);
+    const oldMatch = old.events[0].matches[0];
+    eq([oldMatch.entrant1Score, oldMatch.entrant2Score, oldMatch.winner], [-1, 2, 2]);
+    eq([oldMatch.forfeit, oldMatch.prereqLosers], [null, null]);
+    eq([oldMatch.prereq1Id, oldMatch.prereq2Id], ["1", "2"]);
+    eq(old.events[0].standings.map((s) => [s.entrantName, s.placement, s.record]), [["Gold", 3, null], ["Blue", 4, null]]);
+    // The old row still reads as a forfeit through its negative score.
+    eq(view.externalScoreLabels(oldMatch), ["FF", "2"]);
+    assert.equal(await before.readExternalTournament("leagueos:nope"), "missing", "still a definite answer");
+
+    // The scraper's migration lands (here: the mirror's own copy of its columns).
+    const next = readdirSync(resolve(root, "drizzle-cen")).filter((f) => f.endsWith(".sql")).sort().filter((f) => f > "0016_z");
+    assert.ok(next.length > 0, "a drizzle-cen migration adds the new columns");
+    for (const file of next) {
+      for (const statement of readFileSync(resolve(root, "drizzle-cen", file), "utf8").split("--> statement-breakpoint")) {
+        if (statement.trim()) sqlite.exec(statement);
+      }
+    }
+    for (const [table, added] of [
+      ["ext_tournaments", ["refreshed_at", "refresh_attempted_at"]],
+      ["ext_matches", ["forfeit", "prereq_losers"]],
+      ["ext_standings", ["wins", "losses", "draws", "game_wins", "game_losses", "forfeits", "forfeit_wins", "no_shows", "byes"]],
+    ]) {
+      for (const column of added) assert.ok(columnsOf(sqlite, table).includes(column), `${table}.${column}`);
+    }
+
+    // Rows written before the migration: the new columns are NULL.
+    const after = cenFixture(sqlite);
+    const untouched = await after.readExternalTournament("leagueos:l:e");
+    assert.equal(after.batches(), 1, "one batch once the columns exist");
+    eq([untouched.refreshedAt, untouched.events[0].matches[0].forfeit, untouched.events[0].standings[0].record], [null, null, null]);
+
+    // The scraper rewrites the tournament: real score + flags + records.
+    sqlite.exec(`
+      UPDATE ext_tournaments SET refreshed_at = 1798761600000, refresh_attempted_at = 1798761600000;
+      UPDATE ext_matches SET entrant_1_score = 1, forfeit = 1, prereq_losers = 3;
+      UPDATE ext_standings SET wins = 2, losses = 1, draws = 0, game_wins = 5, game_losses = 3,
+        forfeits = 1, forfeit_wins = 0, no_shows = 0, byes = 0 WHERE entrant_name = 'Gold';
+      UPDATE ext_standings SET wins = 1, losses = 2 WHERE entrant_name = 'Blue';
+    `);
+    const fresh = await after.readExternalTournament("leagueos:l:e");
+    assert.equal(fresh.refreshedAt.getTime(), 1798761600000);
+    const match = fresh.events[0].matches[0];
+    eq([match.entrant1Score, match.entrant2Score, match.forfeit, match.prereqLosers], [1, 2, 1, 3]);
+    eq(view.externalScoreLabels(match), ["FF", "2"], "the same line as the old row");
+    eq(fresh.events[0].standings.map((s) => [s.entrantName, s.record]), [
+      ["Gold", { wins: 2, losses: 1, draws: 0, gameWins: 5, gameLosses: 3, forfeits: 1, forfeitWins: 0, noShows: 0, byes: 0 }],
+      // A provider that gave only part of a record: the rest stays unknown.
+      ["Blue", { wins: 1, losses: 2, draws: null, gameWins: null, gameLosses: null, forfeits: null, forfeitWins: null, noShows: null, byes: null }],
+    ]);
+
+    // D1 is dynamically typed: junk in a flag column is "unknown", not a forfeit.
+    sqlite.exec("UPDATE ext_matches SET forfeit = 'forfeit', prereq_losers = -1; UPDATE ext_tournaments SET refreshed_at = 'refreshed_at'");
+    const junk = await after.readExternalTournament("leagueos:l:e");
+    eq([junk.refreshedAt, junk.events[0].matches[0].forfeit, junk.events[0].matches[0].prereqLosers], [null, null, null]);
+  } finally {
+    sqlite.close();
+  }
+});
+
+// The scraper moves a start.gg row stored under its old id (`startgg:<id>`) to
+// its per-game id (`startgg:<id>:g<videogameId>`) the next time it writes it,
+// and the refresh pass now reaches every one of them. The old address is
+// indexed, so it has to go on opening the same tournament.
+test("a start.gg tournament that moved to its per-game id still opens at the old one", async () => {
+  const sqlite = cenSqlite();
+  try {
+    const insert = (id, sourceId, game, name) =>
+      sqlite
+        .prepare("INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, start_at, updated_at) VALUES (?, 'startgg', ?, ?, ?, 1000, 2000)")
+        .run(id, sourceId, name, game);
+    insert("startgg:500:g44087", "500", "Overwatch", "Winter Clash");
+    insert("startgg:600:g44087", "600", "Overwatch", "Two Games");
+    insert("startgg:600:g1386", "600", "Super Smash Bros. Ultimate", "Two Games");
+    insert("startgg:700", "700", "Overwatch", "Not moved yet");
+    const f = cenFixture(sqlite);
+
+    const moved = await f.readExternalTournament("startgg:500");
+    assert.equal(moved.id, "startgg:500:g44087", "the page then names the new address as canonical");
+    assert.equal(moved.name, "Winter Clash");
+    // Two games' rows share the provider id: which one the old address meant
+    // is not knowable, so it is not guessed.
+    assert.equal(await f.readExternalTournament("startgg:600"), "missing");
+    assert.equal(await f.readExternalTournament("startgg:999"), "missing");
+    // A row still at its old id is read as it is.
+    assert.equal((await f.readExternalTournament("startgg:700")).id, "startgg:700");
+    // Only start.gg ids ever had the shorter form.
+    assert.equal(await f.readExternalTournament("faceit:500"), "missing");
+    assert.equal(await f.readExternalTournament("startgg:500:g1"), "missing");
+  } finally {
+    sqlite.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// The refresh route, with no session behind it
+// ---------------------------------------------------------------------------
+
+function refreshFixture({ env = { CEN_SCRAPER_URL: "scraper.test", CEN_REFRESH_SECRET: "test-secret" }, answer = { status: "refreshed", refreshed: true } } = {}) {
+  const calls = [];
+  const fetch = async (url, init) => {
+    calls.push({ url: String(url), authorization: init.headers.Authorization, body: JSON.parse(init.body) });
+    if (answer instanceof Error) throw answer;
+    return typeof answer === "number" ? new Response("no", { status: answer }) : Response.json(answer);
+  };
+  const load = loader({ "@opennextjs/cloudflare": { getCloudflareContext: () => ({ env }) } }, { fetch });
+  const { POST } = load("@/app/api/tournaments/external/[id]/refresh/route");
+  const post = (id, headers = { origin: "https://commons.test" }) =>
+    POST(new Request(`https://commons.test/api/tournaments/external/${encodeURIComponent(id)}/refresh`, { method: "POST", headers }), {
+      params: Promise.resolve({ id: encodeURIComponent(id) }),
+    });
+  return { post, calls, check: load("@/lib/external-refresh").refreshRequestCheck };
+}
+
+test("the refresh route takes a same-origin request from anyone but a crawler", async () => {
+  const f = refreshFixture();
+  // No session is involved anywhere: the module that reads one is never loaded
+  // (the loader would throw on "@/lib/session", which is not mocked here).
+  const ok = await f.post("startgg:1:g2");
+  assert.equal(ok.status, 200);
+  eq(await ok.json(), { refreshed: true });
+  assert.equal(ok.headers.get("cache-control"), "private, no-store");
+  eq(f.calls, [{ url: "https://scraper.test/refresh", authorization: "Bearer test-secret", body: { id: "startgg:1:g2" } }]);
+
+  const refused = async (headers, error) => {
+    const before = f.calls.length;
+    const res = await f.post("startgg:1:g2", headers);
+    assert.equal(res.status, 403);
+    eq(await res.json(), { error });
+    assert.equal(f.calls.length, before, "the scraper is not asked");
+  };
+  await refused({}, "invalid_origin"); // curl, a server, a prefetch: no Origin
+  await refused({ origin: "https://elsewhere.test" }, "invalid_origin");
+  await refused({ origin: "https://commons.test", "sec-fetch-site": "cross-site" }, "invalid_origin");
+  await refused({ origin: "https://commons.test", "sec-fetch-site": "same-site" }, "invalid_origin");
+  for (const agent of [
+    "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; bingbot/2.0) Chrome/116.0 Safari/537.36",
+    "Twitterbot/1.0",
+    "SomeCrawler/1.0",
+  ]) {
+    await refused({ origin: "https://commons.test", "user-agent": agent }, "crawler");
+  }
+  const browser = await f.post("faceit:abc", {
+    origin: "https://commons.test",
+    "sec-fetch-site": "same-origin",
+    "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+  });
+  assert.equal(browser.status, 200);
+  assert.equal(f.calls.at(-1).body.id, "faceit:abc");
+
+  assert.equal(f.check(new Request("https://commons.test/x", { method: "POST", headers: { origin: "https://commons.test" } })), "ok");
+});
+
+test("anything but a real refresh leaves the cached view: busy, a lease, an outage, no config", async () => {
+  const outcome = async (options, id = "leagueos:l:e") => {
+    const f = refreshFixture(options);
+    const res = await f.post(id);
+    assert.equal(res.status, 200);
+    return { ...(await res.json()), calls: f.calls.length };
+  };
+  // The scraper's hourly cap on on-open reads: HTTP 200, nothing refreshed.
+  eq(await outcome({ answer: { status: "busy", refreshed: false } }), { refreshed: false, skipped: "busy", calls: 1 });
+  eq(await outcome({ answer: { status: "fresh", refreshed: false, updatedAt: 1 } }), { refreshed: false, calls: 1 });
+  eq(await outcome({ answer: { status: "failed", refreshed: false } }), { refreshed: false, calls: 1 });
+  eq(await outcome({ answer: 502 }), { refreshed: false, skipped: "status_502", calls: 1 });
+  eq(await outcome({ answer: new Error("offline") }), { refreshed: false, skipped: "error", calls: 1 });
+  eq(await outcome({ env: {} }), { refreshed: false, skipped: "not_configured", calls: 0 });
+  // Not an id the scraper holds: never forwarded.
+  eq(await outcome({}, "123456"), { refreshed: false, skipped: "not_configured", calls: 0 });
+  eq(await outcome({}, "discord:1"), { refreshed: false, skipped: "forward_updates", calls: 0 });
+});

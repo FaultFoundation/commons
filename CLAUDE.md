@@ -92,8 +92,13 @@ install scripts may run — bump it with them, or npm 11 skips the native instal
 run with `node --test scripts/*.test.mjs` (Node 22.13+ for `node:sqlite`); they
 execute the real Drizzle queries against real SQLite with mocked provider I/O —
 `server-efficiency`, `discovery`, `statistics-formats`, `faceit-scouting`,
-`signup-forms`, `swiss` (the Swiss view's records, byes, forfeits, draws and
-layout), `seo` (readable tournament URLs, list filter presets and their
+`signup-forms`, `swiss` (the Swiss view's records, byes, forfeits in both the
+forms the projection stores them, draws and layout), `external-tournaments`
+(what a forfeit prints as, loser feeds kept off the bracket connectors, the
+tournament detail read on a cen-sql with and without the scraper's newest
+columns, a start.gg tournament still opening at the id it had before the
+scraper moved it, and the session-less refresh route: same-origin only, no crawlers,
+`busy` as "not refreshed"), `seo` (readable tournament URLs, list filter presets and their
 indexing rules, the first view the list page is rendered with, which clients
 count as crawlers and when a tournament URL is a 404), `analytics` (what Google Analytics may be sent, and the sender
 driven against a fake window and a fake Google tag), `short-links` (every form of `/go/` link, the tags
@@ -571,9 +576,12 @@ has no dotted URL, so the main matcher covers it.
   without one is reachable signed out by clicking to it from a tournament page.
 - **Signed out: the same data, without the member pieces.** The pages take a
   nullable `userId`; with none they skip follows, registerable teams and the
-  after-paint refreshes (`DashboardDataRefresh`, `ExternalTournamentRefresh` —
-  both routes are member-only and drive provider calls, so a signed-out visit
-  never starts the list-wide Challonge reconciliation or a cen-scraper top-up).
+  list's after-paint refresh (`DashboardDataRefresh`: its route is member-only
+  and drives provider calls, so a signed-out visit never starts the list-wide
+  Challonge reconciliation). **An external tournament's own top-up refresh is
+  the exception: `ExternalTournamentRefresh` mounts for every visitor**, signed
+  in or not, so a shared link opens on a current bracket; why that is safe with
+  no session is under "On-demand top-up refresh" below.
   An internal tournament's view still rebuilds that one tournament's cached
   Challonge snapshot on read for any viewer, crawlers included — once per
   `SNAPSHOT_TTL_MS` window on one shared row, exactly as `/t/<id>/` and its poll
@@ -651,6 +659,19 @@ has no dotted URL, so the main matcher covers it.
     middleware, because below the dashboard loading boundary a page's
     `redirect()` is a client-side hop, not a status code. Internal tournaments
     keep `/t/<id>/` (and `/tournaments/<id>/` in the rail).
+  - **A start.gg id can change once, and the old address keeps working.**
+    Before the scraper gave start.gg one row per game, a tournament was a
+    single `startgg:<id>` row; about 1,200 were still stored in December 2026,
+    each with an indexed page. The scraper moves a row to
+    `startgg:<id>:g<videogameId>` the next time it writes it and deletes the
+    old one in the same batch, and its refresh pass now reaches all of them.
+    So when `readExternalTournament` finds no row for a bare `startgg:<id>`,
+    `movedStartggId` looks for the one row sharing that `source_tournament_id`
+    and reads that instead. The page then carries the NEW id (canonical tag,
+    share link, refresh request), which is how a search engine follows the
+    move. It is the same tournament at its new id, not a stand-in, and it is
+    deliberately not guessed: two games' rows under one provider id means the
+    old address is a 404.
   - **The list and its filter views.** `/tournaments/` is indexable (canonical
     itself) — it is the hub that links into every tournament, so it was
     deliberately NOT made noindex. `?game=<slug>` and `?region=<code>` are the
@@ -1058,6 +1079,29 @@ external detection authoritative; the inference stays as the fallback.
   self-poll like `BracketView` — it refreshes on navigation/reload; giving it the
   poll route is a possible follow-up.)
 
+- **Forfeits: one rule for every scraped score.** The projection holds two
+  generations of forfeit. Until scraper migration 0019 a forfeiting side was a
+  **negative score** (the scraper wrote -1 over a LeagueOS forfeit, losing the
+  maps played before it; start.gg still sends -1 for a DQ). Since then the
+  score is the real map count and `ext_matches.forfeit` is a bitmask (1 = side
+  one forfeited, 2 = side two, 3 = both). A row is only rewritten when its
+  tournament is next scraped, so both forms are live at once, possibly in one
+  bracket. `forfeitBits` and `externalScoreLabels`
+  ([tournament-view-shared.ts](components/dashboard/tournaments/tournament-view-shared.ts))
+  are the one reading of both: **a side forfeited when its bit is set OR its
+  score is negative**, and wherever a scraped score is printed (bracket slots,
+  Recent Results, the round-robin rows, matrix and popup, the Swiss pills) that
+  side reads **"FF"**, never the number and never a dash. A raw `-1`, or a
+  line like "3--", is a bug. A side that won by forfeit with no maps recorded
+  reads "W" so the pair is "W–FF"; with no winner recorded it stays a dash,
+  because nothing says who won. The real score beside a forfeit flag is not
+  shown and not counted: Swiss and round-robin map differentials leave
+  forfeits out, since maps from an abandoned match would rank a team on games
+  nobody finished. `RRMatch.aForfeit`/`bForfeit` come from the same function,
+  so the Swiss record flow reads an old row and a rewritten one identically
+  (`scripts/swiss.test.mjs`). Print a scraped score through
+  `externalScoreLabels`, never with a local `score ?? "–"`.
+
 - **The Swiss view** ([SwissView](components/dashboard/tournaments/SwissView.tsx),
   client) is the round-robin view's sibling, fed the same `RRGroup` (one per
   tab: the external host gives each Swiss pool its own stage tab, as it does
@@ -1072,8 +1116,10 @@ external detection authoritative; the inference stays as the fallback.
   traced entrant's matches. The model and the pixel layout are pure,
   [lib/swiss-shared.ts](lib/swiss-shared.ts), covered by `scripts/swiss.test.mjs`.
   What the data means there: an empty side is a bye and a bye is a win (FACEIT
-  writes its byes as an opponent named "bye", which counts as empty); a negative
-  score is a forfeit, decided but with no maps; level scores with no winner are
+  writes its byes as an opponent named "bye", which counts as empty); a forfeit
+  (the provider's flag, or a negative score on rows from before the flag: see
+  "Forfeits" below) is decided but carries no maps, even when the row holds the
+  maps played before it; level scores with no winner are
   a draw (records then read W–L–D); a finished match with neither is "no
   result" and moves nobody; a round a player has no decided match in, before a
   later one they do, is "no result" too, and after their last decided round
@@ -1167,7 +1213,16 @@ external detection authoritative; the inference stays as the fallback.
   become a single "5th – 8th" cell spanning their rows (a `rowSpan`; range end =
   `place + tieSize − 1`, standard competition ranking). Every entrant carries a
   circular avatar — its favicon/logo, or a neutral person placeholder when it has
-  none. (The **internal** Standings still renders through `BracketView`'s own
+  none. **When the provider publishes records, W, L and Maps columns follow the
+  entrant** (`ext_standings.wins`/`losses`/`game_wins`/`game_losses`, scraper
+  migration 0019; LeagueOS today). They are the provider's own numbers and are
+  never counted from the matches here: a league's table can include results
+  the projection does not hold, and its tie-breaks are its own. Each column
+  shows only when some row has a value for it (no column of dashes beside a
+  start.gg bracket), a row without one reads "—", and a null placement stays
+  unranked exactly as before. The same row also carries draws, forfeits,
+  forfeit wins, no-shows and byes (`ExternalStandingRecord`), read but not yet
+  shown. (The **internal** Standings still renders through `BracketView`'s own
   W–L/Pts table, which is richer for the team-based Challonge events; it wasn't
   folded into this.)
 
@@ -1285,7 +1340,7 @@ normalized model.
 
 **The live cen-sql schema is owned by the SCRAPER, not this repo.** Production
 cen-sql is migrated by `cen-news-notifications/migrations/` (its
-`db:migrate:remote`, latest `0018_ext_tournament_upload_dates`); the Commons
+`db:migrate:remote`, latest `0019_refresh_runs_and_records`); the Commons
 `drizzle-cen/` (`npm run db:cen:*`) is a **read-side mirror** — it shapes the
 LOCAL dev DB and lets the Drizzle schema in `db/cen-schema.ts` typecheck, nothing
 more. The two histories share only `0000`/`0001` then diverge, so **never run
@@ -1296,7 +1351,24 @@ columns that already exist. Verify with `wrangler d1 execute cen-sql --remote
 `--local` shows the Commons names — they are NOT the same DB state). A NEW cen-sql
 column therefore goes in the **scraper's** `migrations/` + is added to
 `db/cen-schema.ts` here only to READ it (with a matching drizzle-cen migration for
-local dev).
+local dev). The mirror declares only what the Commons reads: the scraper's
+foreign keys, unique indexes and its run log (`cen_runs`, `cen_run_errors`) are
+not in it.
+
+**A column the Commons reads may not exist yet, and D1 does not say so.** The
+Commons and the scraper deploy separately, so a read of a new column has to
+work on a cen-sql the scraper has not migrated. Drizzle double-quotes every
+identifier, and D1 (checked on production and on local workerd, December 2026)
+treats a double-quoted name that is no column as a **string**: the query
+succeeds and every row carries the column's own name (`"forfeit"`, `"wins"`,
+`"refreshed_at"`) as its value. So nothing fails and nothing is empty, but the
+value is text. Every new column is therefore read through a coercion that
+turns anything but a real number into null (`toNum`, `toBits`, a valid-date
+check in [lib/external-tournaments.ts](lib/external-tournaments.ts)): never
+branch on a projection column's raw truthiness. The detail read also retries
+without the newest columns when its batch throws, for a SQLite that is strict
+about names (the tests' `node:sqlite`, or D1 if it ever tightens).
+`scripts/external-tournaments.test.mjs` runs both.
 
 - **The Commons app never writes `cen-sql`.** The writer and all scraping APIs
   live in the separate `cen-news-notifications` repository, whose plain
@@ -1452,7 +1524,8 @@ local dev).
   such a phase stays a single bracket. Tabs are labelled
   by pool, by phase, or `phase · Pool` when both split. Within a sub-bracket it
   groups columns by round NAME (robust when `round_order` is absent),
-  and a missing/forfeit score renders as a dash, never a blank cell.
+  and a missing score renders as a dash, never a blank cell; a forfeit renders
+  as "FF" (see "Forfeits" below).
   Feed-forward connectors prefer the **true feed graph**, not guessed
   geometry: every set stores the source-set id feeding each slot
   (`prereq_1_id`/`prereq_2_id`, from start.gg's `prereqId` where
@@ -1463,7 +1536,18 @@ local dev).
   exactly what start.gg itself draws: within a bracket you only advance by
   winning, while a loser always drops to the OTHER bracket, so the cross-bracket
   loser-drops and the Losers-Final→Grand-Final feed are intentionally omitted
-  (they'd clutter the tree). This captures the shapes ⌊m/2⌋ geometry can't —
+  (they'd clutter the tree). **A feed the provider marks as the LOSER's is never
+  drawn either, in any section**: `ext_matches.prereq_losers` is a bitmask
+  (1 = slot one is fed by the loser of `prereq_1_id`, 2 = slot two), which is
+  how a third-place match in the same section as the final is told from the
+  final. Both semifinals feed both matches, and an advancement line into the
+  third-place match would say the semifinal winners play there. The flag is
+  applied as a filter over the finished edge list (`advancementEdges`,
+  [tournament-view-shared.ts](components/dashboard/tournaments/tournament-view-shared.ts)),
+  not by blanking the prereq: with the prereq gone, the connector code's
+  fallback of pairing matches by entrant would find the semifinal losers in the
+  third-place match and draw the same line back. Rows from before the flag
+  (null) draw as they always did. This captures the shapes ⌊m/2⌋ geometry can't —
   play-ins, byes, losers-bracket cross-feeds, grand-final resets. When a
   section carries no feed graph (a start.gg event scraped before its sets have
   prereqs, or FACEIT which ships none), it falls back to geometric column
@@ -1532,15 +1616,55 @@ local dev).
   jumps into place. New pages under `/tournaments` should return content only.
 - **On-demand top-up refresh.** The branded view renders from the cached
   projection first (never blank), then [ExternalTournamentRefresh](components/dashboard/tournaments/ExternalTournamentRefresh.tsx)
-  (client) POSTs `app/api/tournaments/external/[id]/refresh` on open — for
-  members only: the route requires a session so it can't drive provider calls
-  anonymously, and a signed-out view doesn't mount it;
+  (client) POSTs `app/api/tournaments/external/[id]/refresh` on open, **for
+  every visitor, signed in or not** (the tournament page and the series shell
+  both mount it);
   [lib/external-refresh.ts](lib/external-refresh.ts) asks the **cen-scraper**
   Worker (`CEN_SCRAPER_URL` + shared `CEN_REFRESH_SECRET`) to re-pull just that
   tournament, and only a real change triggers a `router.refresh()`. The Commons
-  still never writes `cen-sql` — the scraper owns the write, gated by a bearer
-  secret and a per-tournament ~2 min TTL lease. Every hop degrades: no secret,
-  no scraper URL, a timeout, or an error just leaves the cached view in place.
+  still never writes `cen-sql`: the scraper owns the write. Every hop degrades:
+  no secret, no scraper URL, a timeout, an error, or the scraper answering
+  `fresh` or `busy` just leaves the cached view in place.
+  - **Why the route needs no session.** Until December 2026 it required one, so
+    that provider calls could not be driven anonymously. The tournament pages
+    are public and are what a shared link lands on, so that left exactly the
+    visitors the pages are for reading an older bracket than a member. What
+    bounds the cost now is not who is asking:
+    - *The request must come from a page of this site.* `refreshRequestCheck`
+      (lib/external-refresh.ts) requires the `Origin` header to equal the
+      request's own origin, the same check as `/api/dashboard/refresh`, and
+      `Sec-Fetch-Site`, where the browser sends it, to say `same-origin`.
+      Another site cannot make its visitors' browsers start refreshes, and a
+      plain `curl` with no Origin gets a 403.
+    - *Crawlers are refused.* `isHeadFirstClient` (lib/crawlers.ts), the same
+      pattern that decides who gets a real 404: a search engine that renders
+      the page would otherwise run the script and spend a provider read per
+      page it crawls, across thousands of pages. The component checks
+      `navigator.userAgent` too, which saves the request.
+    - *The scraper bounds everything else*, including a script that forges
+      both headers. It refreshes only a tournament already in the projection
+      (an id is the only input, so there is nothing to make it fetch); at most
+      once per tournament per lease, counted from the last complete read or
+      attempt (2 minutes while it is running or within a week of ending, 24
+      hours after that); and at most `OPEN_REFRESH_MAX_PER_HOUR` (default 300)
+      provider reads in any trailing hour across every tournament, answering
+      `busy` past that. So the worst a flood can do is spend that hour's
+      allowance, and the hourly scrape and the refresh pass are unaffected.
+    - *Nothing comes back but whether the projection changed*, and nothing
+      about a member is read or written. Responses are `no-store`.
+  - **The view skips the request when it would be answered "fresh".** The
+    detail read carries `ext_tournaments.refreshed_at` (the scraper's last
+    complete read), and `ExternalTournamentView` does not mount the refresh
+    when that is under two minutes old, the scraper's shortest lease. A link
+    posted to a busy channel then costs one refresh request, not one per
+    visitor.
+  - **"Updating…" is never in the server's HTML.** The indicator appears in the
+    component's effect. The page is indexed, and rendered on the server the
+    word would be part of every external tournament's indexed text.
+  - The LIST's after-paint refresh (`/api/dashboard/refresh`) is unchanged and
+    still member-only: it starts the org-wide Challonge reconciliation and a
+    member's own schedule sync, neither of which has a per-item lease like
+    this one.
 - **Reload consistency (the framework for when this data becomes writable).**
   Today the projection is read-only from the Commons, but reads and writes are
   already structured so a reader never catches cen-sql mid-reload: the scraper
@@ -1985,10 +2109,16 @@ capability re-read from D1 plus a fresh 2FA unlock (above). Every action
 re-derives authorization server-side; nothing trusts a client claim. The public
 tournament pages and the Weekly Roundup render with no session at all; they are
 read-only, and every
-write or refresh behind them still requires one. `GET /api/tournaments/list` is
-the one session-less API route behind them: it returns the same list the public
+write behind them still requires one. Two API routes behind them are
+session-less. `GET /api/tournaments/list` returns the same list the public
 page shows (it used to be embedded in that page), takes no input but a cache
-version, and reads only the cached row. The site → Google Analytics
+version, and reads only the cached row. `POST
+/api/tournaments/external/<id>/refresh` asks the scraper to re-read one
+tournament it already holds: it writes nothing in the Commons, takes no input
+but the id, returns only whether anything changed, accepts only a same-origin
+request from a client that is not a crawler, and is bounded by the scraper's
+per-tournament lease and hourly cap whoever calls it (see "On-demand top-up
+refresh"). Every other refresh route still requires a session. The site → Google Analytics
 flow carries only allowlisted public paths, validated campaign tags and the
 events lib/analytics-shared.ts builds, and never anything that identifies a
 member (see "Public tournament pages, indexing and analytics").

@@ -153,12 +153,49 @@ test('LeagueOS provider uses supplied logo and appears on general surfaces',()=>
  const {withoutDiscordSourced}=load('@/lib/tournaments-shared');
  assert.equal(withoutDiscordSourced([{source:'leagueos'},{source:'discord'},{source:'faceit'}]).map(t=>t.source).join(','),'leagueos,faceit');
 });
-test('LeagueOS overview keeps stage positions out of the overall podium and mounts refresh',()=>{
+test('LeagueOS overview keeps stage positions out of the overall podium',()=>{
  const {ExternalTournamentView}=load('@/components/dashboard/tournaments/ExternalTournamentView');
  const tournament={id:'leagueos:league:event',source:'leagueos',name:'NECC Spring',game:'Overwatch',status:'completed',startAt:new Date(100000),endAt:new Date(200000),numAttendees:2,bannerUrl:null,url:'https://necc.leagueos.gg/schedule/overwatch/event/standings',description:'About the event',contact:null,contactType:null,streamUrl:null,registrationClosesAt:null,prizePool:null,videoUrl:null,organizer:'NECC',organizerUrl:'https://necc.leagueos.gg',links:[],images:[],aboutLayout:[],events:[{id:'stage',name:'Division 1',state:'completed',numEntrants:2,matches:[],standings:[{entrantName:'School',entrantLogoUrl:null,entrantSchool:null,isTeam:true,placement:1}]}]};
  const html=renderToStaticMarkup(React.createElement(ExternalTournamentView,{tournament,shareUrl:'https://example.test',shareMessage:'NECC'}));
- assert.match(html,/View on LeagueOS/);assert.match(html,/Updating…/);assert.match(html,/About the event/);
+ assert.match(html,/View on LeagueOS/);assert.match(html,/About the event/);
  assert.doesNotMatch(html,/aria-label="Top finishers"/);
+ // The refresh indicator appears only once the script runs, so the HTML a
+ // search engine indexes (the page is public) never says "Updating…".
+ assert.doesNotMatch(html,/Updating…/);
+});
+test('the after-paint refresh mounts for every visitor unless the scraper just read the tournament',()=>{
+ const modulePath=resolve(root,'components/dashboard/tournaments/ExternalTournamentView.tsx');
+ cache.delete(modulePath);
+ mocks.set('@/components/dashboard/tournaments/ExternalTournamentRefresh',{ExternalTournamentRefresh:({id})=>React.createElement('i',{'data-refresh':id})});
+ try {
+  const {ExternalTournamentView}=load('@/components/dashboard/tournaments/ExternalTournamentView');
+  const base={id:'faceit:abc',source:'faceit',name:'Cup',game:'Overwatch',status:'active',startAt:null,endAt:null,numAttendees:8,bannerUrl:null,url:'https://faceit.test',description:null,links:[],images:[],aboutLayout:[],events:[]};
+  // No session is passed to the view at all: it has no "signed in" to check.
+  const render=extra=>renderToStaticMarkup(React.createElement(ExternalTournamentView,{tournament:{...base,...extra},shareUrl:'https://example.test',shareMessage:'Cup'}));
+  assert.match(render({}),/data-refresh="faceit:abc"/,'a hand-built or pre-0019 detail has no refreshedAt');
+  assert.match(render({refreshedAt:null}),/data-refresh="faceit:abc"/);
+  assert.match(render({refreshedAt:new Date(Date.now()-10*60*1000)}),/data-refresh="faceit:abc"/);
+  // Inside the scraper's shortest lease it would answer "fresh" unasked.
+  assert.doesNotMatch(render({refreshedAt:new Date(Date.now()-30*1000)}),/data-refresh/);
+ } finally { mocks.clear();cache.delete(modulePath); }
+});
+test('standings show the provider record columns only where a row has one',()=>{
+ const {StandingsTable}=load('@/components/dashboard/tournaments/StandingsTable');
+ const row=(entrantName,placement,record)=>({entrantName,entrantLogoUrl:null,placement,record});
+ const cells=html=>[...html.matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/g)].map(m=>m[1].replace(/<[^>]+>/g,''));
+ const full={wins:5,losses:1,gameWins:11,gameLosses:4};
+ const recorded=renderToStaticMarkup(React.createElement(StandingsTable,{showPlace:true,rows:[
+  row('Gold',1,full),row('Blue',2,{wins:4,losses:2,gameWins:null,gameLosses:null}),row('Late',3,null)]}));
+ assert.deepEqual(cells(recorded),['#','Entrant','W','L','Maps','1st','Gold','5','1','11–4','2nd','Blue','4','2','—','3rd','Late','—','—','—']);
+ // Match records without map counts: no Maps column of dashes.
+ const matchesOnly=renderToStaticMarkup(React.createElement(StandingsTable,{showPlace:true,rows:[row('Gold',1,{wins:5,losses:1,gameWins:null,gameLosses:null})]}));
+ assert.deepEqual(cells(matchesOnly),['#','Entrant','W','L','1st','Gold','5','1']);
+ // No record anywhere (start.gg, FACEIT, a bracket-derived table): as before.
+ const plain=renderToStaticMarkup(React.createElement(StandingsTable,{showPlace:true,rows:[row('Gold',1,null),{entrantName:'Blue',entrantLogoUrl:null,placement:1}]}));
+ assert.deepEqual(cells(plain),['#','Entrant','1st – 2nd','Gold','Blue']);
+ // An unplaced roster that has records keeps its missing rank column.
+ const unplaced=renderToStaticMarkup(React.createElement(StandingsTable,{showPlace:false,rows:[row('Gold',null,full)]}));
+ assert.deepEqual(cells(unplaced),['Entrant','W','L','Maps','Gold','5','1','11–4']);
 });
 test('LeagueOS artwork repairs cached league URLs and preserves other artwork',()=>{
  const {normalizeTournamentArtwork,TournamentBannerImage}=load('@/components/dashboard/tournaments/TournamentBannerImage');

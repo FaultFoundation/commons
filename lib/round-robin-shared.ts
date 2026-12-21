@@ -8,6 +8,10 @@ import type {
   ExternalTournamentMatch,
 } from "@/lib/external-tournaments";
 import type { BracketSnapshot } from "@/lib/tournaments-shared";
+import {
+  externalScoreLabels,
+  forfeitBits,
+} from "@/components/dashboard/tournaments/tournament-view-shared";
 
 // ---------------------------------------------------------------------------
 // Round-robin normalisation — the FIRST concrete per-format view built on the
@@ -35,7 +39,9 @@ export type RRMatch = {
   /** Entrant ids for each side; "" for a bye/TBD slot. */
   aId: string;
   bId: string;
-  /** Pre-formatted display scores ("2", "–"); never a raw/negative number. */
+  /** Pre-formatted display scores ("2", "–", "FF" for a forfeiting side, "W"
+      for a side that won by forfeit with no maps played); never a raw/negative
+      number. */
   aScore: string;
   bScore: string;
   /** Which side won, or null when undecided. */
@@ -45,9 +51,10 @@ export type RRMatch = {
   timeLabel: string | null;
   /** Deep link to the provider match page; null for internal / no link. */
   url: string | null;
-  /** The provider marked that side as forfeited (a negative score). Its score
-      reads as a dash like any missing one, so the Swiss view needs this to tell
-      a forfeit (decided, no maps) from a match with no score yet. */
+  /** The provider marked that side as forfeited: the projection's forfeit flag,
+      or a negative score on a row from before the flag existed (`forfeitBits`).
+      The Swiss view reads these to tell a forfeit (decided, and left out of the
+      map differential) from a match with no score yet. */
   aForfeit?: boolean;
   bForfeit?: boolean;
 };
@@ -71,13 +78,6 @@ export type RRStanding = {
   /** Competition-ranked placement (ties share a place); 1-based. */
   placement: number;
 };
-
-/** Default to a dash whenever there's no real score — unplayed, TBD, or a
-    forfeit/DQ side (negative) — never a blank cell. */
-function scoreText(s: number | null): string {
-  if (s == null || !Number.isFinite(s) || s < 0) return "–";
-  return String(s);
-}
 
 /** Sum a Challonge scores_csv ("3-1,2-3,3-0") into set wins per side. Mirrors the
     internal BracketView so the matrix and the bracket agree on a score. */
@@ -263,21 +263,23 @@ export function rrGroupsFromExternal(
       remember(m.entrant1Name, m.entrant1LogoUrl);
       remember(m.entrant2Name, m.entrant2LogoUrl);
     }
-    const matches: RRMatch[] = group.matches.map((m, index) => {
+    const matches: RRMatch[] = group.matches.map((m) => {
       const [a, b] = externalSides(m);
+      const [aScore, bScore] = externalScoreLabels(m);
+      const forfeits = forfeitBits(m);
       return {
         id: m.id,
         round: externalRound(m, 0),
         aId: a ?? "",
         bId: b ?? "",
-        aScore: scoreText(m.entrant1Score),
-        bScore: scoreText(m.entrant2Score),
+        aScore,
+        bScore,
         winner: m.winner === 1 ? "a" : m.winner === 2 ? "b" : null,
         state: externalState(m),
         timeLabel: formatMatchTime(m.scheduledAt),
         url: m.url,
-        aForfeit: m.entrant1Score != null && m.entrant1Score < 0,
-        bForfeit: m.entrant2Score != null && m.entrant2Score < 0,
+        aForfeit: (forfeits & 1) !== 0,
+        bForfeit: (forfeits & 2) !== 0,
       };
     });
     return {

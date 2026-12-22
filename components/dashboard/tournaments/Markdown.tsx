@@ -1,9 +1,26 @@
 import { Fragment, type ReactNode } from "react";
 
+import {
+  looksLikeAddress,
+  outboundImage,
+  outboundLink,
+  outboundRel,
+  REMOVED_LINK_TEXT,
+} from "@/lib/outbound-links";
+
 // A tiny, dependency-free markdown renderer for provider-authored blurbs
-// (start.gg widget markdown, FACEIT descriptions). It builds React nodes
-// directly — no dangerouslySetInnerHTML — so untrusted text can never inject
-// markup, and link/image URLs are restricted to http(s)/mailto/relative.
+// (start.gg widget markdown, FACEIT descriptions) and member-written ones
+// (a sign-up form's description). It builds React nodes directly — no
+// dangerouslySetInnerHTML — so untrusted text can never inject markup.
+//
+// Nothing in the text can link to or load from a blocked site
+// (lib/outbound-links.ts): a link to one becomes its label as plain text (or
+// "[link removed]" when the label is itself the address), a bare address
+// becomes "[link removed]", and a picture hosted on one is not rendered at
+// all. Anyone can write a description, and a lookalike domain behind an
+// "Official FACEIT verification" label is exactly what one did. A link to any
+// other site off the listed ones is still a link: the warning it carries is
+// OutboundLinkGuard's, which reads the address when it is clicked.
 // Deliberately a SUBSET: headings, bold, italic, inline code, links, images,
 // bare URLs, unordered/ordered lists, blockquotes, thematic breaks, paragraphs
 // with soft line breaks.
@@ -14,11 +31,13 @@ import { Fragment, type ReactNode } from "react";
 // into markdown (links, images, breaks, emphasis) and strip the rest (the styling
 // wrappers), keeping the structure while dropping the untrusted inline CSS.
 
-/** Only allow safe schemes; anything else renders as plain text (no link). */
+/** Where a link in the text may go: an email address, or a web address that
+    is not blocked. Anything else is not a link. That includes a relative
+    address: one written on start.gg never meant a page of ours, and "//host"
+    reads as relative while leaving the site. */
 function safeHref(url: string): string | null {
-  if (/^https?:\/\//i.test(url) || /^mailto:/i.test(url)) return url;
-  if (url.startsWith("/")) return url;
-  return null;
+  if (/^mailto:/i.test(url)) return url;
+  return outboundLink(url);
 }
 
 /** Decode the handful of HTML entities that show up in provider blurbs. */
@@ -87,15 +106,14 @@ function inline(text: string, inLink = false): ReactNode[] {
     }
     if (m.index > 0) out.push(rest.slice(0, m.index));
     if (m[1]) {
-      // Image: ![alt](url)
-      const src = safeHref(m[3]);
-      out.push(
-        src ? (
-          <img key={key++} className="ff-md__img" src={src} alt={m[2] ?? ""} loading="lazy" />
-        ) : (
-          m[0]
-        ),
-      );
+      // Image: ![alt](url). One hosted on a blocked site is left out whole,
+      // alt text included: the alt of a lure is part of the lure.
+      const src = outboundImage(m[3]);
+      if (src) {
+        out.push(
+          <img key={key++} className="ff-md__img" src={src} alt={m[2] ?? ""} loading="lazy" />,
+        );
+      }
     } else if (m[4]) {
       out.push(<strong key={key++}>{inline(m[5], inLink)}</strong>);
     } else if (m[6]) {
@@ -105,29 +123,39 @@ function inline(text: string, inLink = false): ReactNode[] {
         </code>,
       );
     } else if (m[8]) {
-      const href = inLink ? null : safeHref(m[10]);
+      const href = safeHref(m[10]);
       out.push(
-        inLink ? (
+        !href ? (
+          // Not a link we make. The label stays as text unless it is itself
+          // an address, which would point at the same place in words.
+          looksLikeAddress(m[9]) ? (
+            REMOVED_LINK_TEXT
+          ) : (
+            <Fragment key={key++}>{inline(m[9], true)}</Fragment>
+          )
+        ) : inLink ? (
           <Fragment key={key++}>{inline(m[9], true)}</Fragment>
-        ) : href ? (
-          <a key={key++} href={href} target="_blank" rel="noreferrer noopener">
+        ) : (
+          <a key={key++} href={href} target="_blank" rel={outboundRel(href)}>
             {inline(m[9], true)}
           </a>
-        ) : (
-          m[0]
         ),
       );
     } else if (m[11]) {
       out.push(<em key={key++}>{inline(m[12], inLink)}</em>);
     } else if (m[13]) {
-      const href = inLink ? null : safeHref(m[13]);
+      // A bare address. A link (plain text inside another link's label)
+      // unless it is blocked: then it is taken out, wherever it sits.
+      const href = safeHref(m[13]);
       out.push(
-        href ? (
-          <a key={key++} href={href} target="_blank" rel="noreferrer noopener">
+        !href ? (
+          REMOVED_LINK_TEXT
+        ) : inLink ? (
+          m[13]
+        ) : (
+          <a key={key++} href={href} target="_blank" rel={outboundRel(href)}>
             {m[13]}
           </a>
-        ) : (
-          m[13]
         ),
       );
     }
@@ -136,14 +164,26 @@ function inline(text: string, inLink = false): ReactNode[] {
   return out;
 }
 
-/** Paragraph with single newlines preserved as soft line breaks. */
+/** Whether inline content has anything to show: a picture that was left out
+    (a blocked site's, above) renders nothing, and the line, paragraph or quote
+    that held only that picture should not stay behind as an empty box. */
+function hasContent(nodes: ReactNode[]): boolean {
+  return nodes.some((node) => (typeof node === "string" ? node.trim() !== "" : node != null));
+}
+
+/** Paragraph with single newlines preserved as soft line breaks. Lines that
+    render nothing are dropped; a paragraph of only such lines is too. */
 function paragraph(block: string, key: number): ReactNode {
-  const lines = block.split("\n");
+  const lines = block
+    .split("\n")
+    .map((line) => inline(line))
+    .filter(hasContent);
+  if (!lines.length) return null;
   return (
     <p key={key}>
       {lines.map((line, i) => (
         <Fragment key={i}>
-          {inline(line)}
+          {line}
           {i < lines.length - 1 ? <br /> : null}
         </Fragment>
       ))}
@@ -185,11 +225,8 @@ function renderBlock(block: string, key: number): ReactNode {
     );
   }
   if (lines.every((l) => /^\s*>\s?/.test(l))) {
-    return (
-      <blockquote key={key}>
-        {inline(lines.map((l) => l.replace(/^\s*>\s?/, "")).join("\n"))}
-      </blockquote>
-    );
+    const quoted = inline(lines.map((l) => l.replace(/^\s*>\s?/, "")).join("\n"));
+    return hasContent(quoted) ? <blockquote key={key}>{quoted}</blockquote> : null;
   }
 
   return paragraph(trimmed, key);

@@ -106,7 +106,11 @@ driven against a fake window and a fake Google tag), `short-links` (every form o
 each one resolves to as the analytics rules read them, and that none can fail or lead off the site), `weekly` (the Weekly Roundup's upload-date bucketing on Eastern
 days and the `/weekly/` public-path entry), `tournament-status` (external status
 derivation, including the Cancelled state, upload-date precedence, and a
-missing tournament told apart from an unreachable cen-sql), and the
+missing tournament told apart from an unreachable cen-sql), `outbound-links`
+(a link's standing as listed, unlisted or blocked: lookalike domains,
+credentials in an address, shorteners; what the Markdown renderer does with
+each, including the description that was live; and which clicks the
+leaving-the-site warning holds), and the
 legacy import's own
 `migrate-legacy-bot-data`. The
 `leagueos` "screenshot leagues group…" case already fails on the Oct 7 2026
@@ -238,10 +242,12 @@ row, not by column. Layer comments in the file mark the tiers.
 `signup-forms-shared.ts`, `analytics-shared.ts`, `seo-shared.ts`,
 `weekly-shared.ts`, `tournament-list-shared.ts`, `regions-shared.ts`, `nav-shared.ts` are importable from **client**
 components: they must stay free of server-only imports (db, cloudflare context).
-`next-path.ts`, `public-paths.ts`, `short-links.ts` and `crawlers.ts` follow the
-same rule without the suffix (`crawlers.ts` is also imported by
-`next.config.ts`, so it must not import anything at all; `short-links.ts` ships
-in the middleware bundle, so it imports only `tournaments-shared.ts`).
+`next-path.ts`, `public-paths.ts`, `short-links.ts`, `crawlers.ts` and
+`outbound-links.ts` follow the same rule without the suffix (`crawlers.ts` is
+also imported by `next.config.ts`, so it must not import anything at all, and
+neither does `outbound-links.ts`; `short-links.ts` ships in the middleware
+bundle, so it imports only `tournaments-shared.ts`, which imports only
+`outbound-links.ts`).
 Constants, enums, labels, and pure validators live there; the server-only
 counterpart (`teams.ts`, `staff.ts`, `tickets.ts`) does the D1 work.
 
@@ -1277,7 +1283,8 @@ external detection authoritative; the inference stays as the fallback.
   circular avatar — its favicon/logo, or a neutral person placeholder when it has
   none. **When the provider publishes records, W, L and Maps columns follow the
   entrant** (`ext_standings.wins`/`losses`/`game_wins`/`game_losses`, scraper
-  migration 0019; LeagueOS today). They are the provider's own numbers and are
+  migration 0019; LeagueOS in full, and start.gg wins and losses since the
+  scraper began asking for them in December 2026). They are the provider's own numbers and are
   never counted from the matches here: a league's table can include results
   the projection does not hold, and its tie-breaks are its own. Each column
   shows only when some row has a value for it (no column of dashes beside a
@@ -1402,7 +1409,7 @@ normalized model.
 
 **The live cen-sql schema is owned by the SCRAPER, not this repo.** Production
 cen-sql is migrated by `cen-news-notifications/migrations/` (its
-`db:migrate:remote`, latest `0019_refresh_runs_and_records`); the Commons
+`db:migrate:remote`, latest `0020_page_data`); the Commons
 `drizzle-cen/` (`npm run db:cen:*`) is a **read-side mirror** — it shapes the
 LOCAL dev DB and lets the Drizzle schema in `db/cen-schema.ts` typecheck, nothing
 more. The two histories share only `0000`/`0001` then diverge, so **never run
@@ -1416,6 +1423,44 @@ column therefore goes in the **scraper's** `migrations/` + is added to
 local dev). The mirror declares only what the Commons reads: the scraper's
 foreign keys, unique indexes and its run log (`cen_runs`, `cen_run_errors`) are
 not in it.
+
+**Scraper migration `0020` ("page data", December 2026) is mirrored for two
+columns only** (`entry_requirement` and `forfeits`, below). It makes the
+scraper keep everything a provider's page shows: more
+columns on the four projection tables (venue, online flag, entry fee, team
+size, registration and check-in times, stream and prize lists, a match's
+start, finish and games, seeds), one profile per organizer account
+(`ext_organizers`, the planned organizer page's table, keyed by
+`ext_tournaments.organizer_id`), and start.gg leagues (`ext_leagues`,
+`ext_league_events`). The list is in [db/README.md](db/README.md). Declare a
+column in `db/cen-schema.ts` in the change that first reads it, coerced like
+any other new column. **`ext_people` and `ext_participants` are personal data
+(names, birthdays, places, connected accounts) the owner chose to collect for
+completeness and never show (2026-12-22): never declare them in the mirror,
+read them, or return them from a route.** What a page may show about an
+organizer is on `ext_organizers`; the person behind a start.gg account is not.
+
+**"Site only" is not "none".** Only FACEIT's keyed API is read; nothing is
+collected from FACEIT's website (owner, 2026-12-22). That API has no forfeit
+flag and does not say when a championship needs a paid pass, so the scraper
+stores `ext_tournaments.entry_requirement` and `ext_tournaments.forfeits` as
+`'site only'` (`SITE_ONLY`, [lib/tournaments-shared.ts](lib/tournaments-shared.ts))
+for FACEIT, and the Details panel shows **"Check on FACEIT ↗"** to the event
+page for each. **Never print an unknown as "free" or as "no forfeits"**, here
+or on any page built later: a null entry fee is not a free event, and a FACEIT
+match without a forfeit flag is not a match that was played. A pass the API
+does name reads "Requires a FACEIT pass": the requirement, never a price.
+
+Data changes that came with it and need no code here, but explain what a
+page now shows: a FACEIT championship has an `end_at` (the finish of its last
+match) and a null `start_at` where FACEIT sent 0 (it used to be stored as
+1970); a FACEIT championship with no art of its own has no banner (the
+organizer's cover used to stand in); a FACEIT match with no time of its own
+has none (the round's planned date used to stand in); the FACEIT organizer
+link carries the organizer's name, without which FACEIT answers "Page Not
+Found"; a LeagueOS season has a `country` (the one most of its schools are
+in), so it now appears under the Region filter; and start.gg standings carry
+wins and losses, so the Standings table shows W and L for them.
 
 **A column the Commons reads may not exist yet, and D1 does not say so.** The
 Commons and the scraper deploy separately, so a read of a new column has to
@@ -2201,6 +2246,105 @@ Both ends are best-effort by design: the bot logs and returns `None` rather than
 raising into a Discord flow, and an unconfigured bridge silently no-ops on the
 bot side while the site's routes return 503. Discord keeps working when the site
 is unreachable, and vice versa.
+
+## Links that leave the site: listed, behind a warning, or blocked
+
+The portal shows text and links it did not write: descriptions and organizer
+links scraped from start.gg, FACEIT and LeagueOS, and links members type into
+teams and sign-up forms. Anyone can open an organizer account on those
+platforms. In December 2026 twenty-one FACEIT championships were found whose
+descriptions carried a "JOIN TOURNAMENT" picture and an "Official FACEIT
+verification" link, both on a lookalike domain, and the Commons had been
+rendering both under its own name (and loading the picture from that domain
+on every page view).
+
+**The rule (owner, 2026-12-22).** [lib/outbound-links.ts](lib/outbound-links.ts)
+is the one place that decides, and it gives every address that leaves the
+site one of three standings (`linkStanding`):
+
+- **Listed** (`OUTBOUND_LINK_DOMAINS`): an ordinary link.
+- **Unlisted** (any other site): still a link, but a click first opens a
+  warning that names the site, says it is not on our list and to use caution,
+  and continues only on "I understand".
+- **Blocked** (`OUTBOUND_BLOCKED_DOMAINS`, and any address `outboundHost`
+  refuses): never a link and never a picture, with no way through.
+
+The first version that day was a strict allowlist that removed every link off
+the list. On the stored data that was 3,712 links to 813 sites, nearly all of
+them real (venues, hotels, sponsors, an organizer's own site), so the owner
+changed it the same day: the list decides whether a link carries the warning,
+not whether it exists. **Do not turn it back into a removal rule, and do not
+take the warning off to save a click**: it is what lets a page say which links
+the Commons stands behind.
+
+- **Both lists are the owner's to approve.** Each entry covers the domain and
+  its subdomains, never a domain that merely contains it. Adding a site is one
+  line with a comment saying why. **No link shorteners on the listed sites**
+  (bit.ly, tinyurl.com, goo.gl, t.co) and no hosting that hands out subdomains
+  to anyone (github.io, cloudfront.net, pages.dev): listing one would take the
+  warning off every link through it, and the test fails if one is added. A
+  site our own pages link to (the news site in the header) is listed, or its
+  link would open the warning.
+- **A blocklist only knows what has been reported.** The blocked list holds
+  the fakes found in stored text: seven "join the match" and "verification"
+  pages from FACEIT descriptions, and one misspelling of start.gg. A new fake
+  is unlisted until someone adds it, so its link carries the warning and its
+  picture loads. That is the accepted cost of keeping every other site
+  reachable.
+- **The host is what the browser will open, not what the text looks like.**
+  `outboundHost` parses with `URL`, and refuses (so: blocked) anything that is
+  not http(s), has a username or password (`https://faceit.com@evil.example/`),
+  has a port, or is an IP address. An internationalised lookalike comes back
+  in its `xn--` form, which is the name the warning shows.
+- **Every `href` that comes from data goes through `outboundLink()`** and is
+  rendered only when it comes back (null is a blocked address). For the
+  scraped projection that happens once, at the read
+  ([lib/external-tournaments.ts](lib/external-tournaments.ts): the
+  tournament's page, organizer, stream, video, contact and social links, each
+  match's page, the About layout's pictures and videos, the list and the
+  calendar), so the cards, the Details panel, the bracket and anything built
+  later get an address that was already checked, or null. Links from
+  website-sql and ow-player-data (a team's Discord, a tournament's rules, a
+  sign-up form's event link, a member's match pages, FACEIT profile links in
+  Scouting) are checked where they are rendered.
+- **The warning is one component,
+  [OutboundLinkGuard](components/OutboundLinkGuard.tsx), mounted by the root
+  layout.** One click listener on the document (the `TournamentLinkTracker`
+  pattern) reads the address the browser would open and holds a click on an
+  unlisted site's link. Nothing marks a link as needing the warning and none
+  can opt out, so a link added later, or one inside organizer text, is covered
+  without anyone remembering to wrap it. "I understand" clicks the original
+  link, so it opens with its own `target` and `rel`, and that is the click
+  `TournamentLinkTracker` counts as `outbound_click`: a visitor who goes back
+  is not counted. A blocked address that reaches the page anyway is refused
+  there. Its one gap is the moment before hydration, when a click goes
+  straight through; a blocked address is never in the HTML, so that moment
+  can only skip the warning.
+- **An unlisted link is not our recommendation, and says so to search
+  engines.** `outboundRel()` gives it `nofollow ugc` (the Markdown renderer,
+  the About layout, a sign-up form's event link), and a tournament's JSON-LD
+  names an organizer's page only on a listed site (`isListedLink`): structured
+  data is the Commons stating a fact.
+- **Pictures inside scraped text load from any site that is not blocked**
+  (owner, same day; the first version had a list of picture hosts). A picture
+  cannot be put behind a click, so there is no warning step for one.
+- **The Markdown renderer** (provider descriptions, start.gg About text, and a
+  sign-up form's description) links to and loads nothing blocked: a link to a
+  blocked site becomes its label as plain text, or "[link removed]" when the
+  label is itself the address; a bare blocked address becomes "[link
+  removed]"; a picture on a blocked host is not rendered at all, alt text
+  included (the alt of a lure is part of the lure). A relative address is not
+  a link either: one written on start.gg never meant a page of ours, and
+  `//host` reads as relative while leaving the site.
+- **A member is told when a link is saved, not left to find a missing
+  button**: a sign-up form's event link and a tournament's rules link are
+  refused only when they would not be rendered (a blocked site, or an address
+  with a sign-in or a port in it). Any other site is accepted and opens behind
+  the warning. A team's Discord link must be a Discord address.
+- A tournament's banner and team logos are NOT checked: they come from the
+  provider's own upload fields, on the provider's CDN, not from text anyone
+  can type. Plain text is not rewritten either: a description that spells out
+  a blocked domain without a link still shows those words.
 
 ## Security across the seams
 

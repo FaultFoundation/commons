@@ -27,6 +27,7 @@ import {
   type ScheduleProvider,
   type ScheduleStatus,
 } from "@/lib/schedule-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 // ---------------------------------------------------------------------------
 // Personal schedule sync — the server-only half. Pulls each connected member's
@@ -546,7 +547,9 @@ function toEntry(row: {
     round: row.round,
     status: row.status as ScheduleStatus,
     scheduledAt: row.scheduledAt ? row.scheduledAt.getTime() : null,
-    url: row.url,
+    // A provider's match page, unless the address is a blocked one
+    // (lib/outbound-links.ts).
+    url: outboundLink(row.url),
     href: null, // external — links out to the native site, not a Commons view
   };
 }

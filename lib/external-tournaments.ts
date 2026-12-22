@@ -22,6 +22,10 @@ import {
   extTournaments,
 } from "@/db/cen-schema";
 import { getCenDb } from "@/lib/cen-db";
+import {
+  outboundImage,
+  outboundLink,
+} from "@/lib/outbound-links";
 import { discordSupplement } from "@/lib/discord-tournaments";
 import {
   isScheduleProvider,
@@ -255,6 +259,11 @@ export const listExternalTournaments = cache(async function listExternalTourname
     }
     return rows.map(({ updatedAt, ...r }) => ({
       ...r,
+      // Every address that leaves the site goes through
+      // lib/outbound-links.ts here at the read, so nothing downstream (a
+      // card, the calendar, the JSON-LD) can link a blocked one.
+      url: outboundLink(r.url),
+      organizerUrl: outboundLink(r.organizerUrl),
       firstMatchAt: firstMatchByTournament.get(r.id) ?? null,
       addedAt: addedByTournament.get(r.id) ?? null,
       status: deriveStatus(
@@ -350,7 +359,9 @@ export type ExternalStandingRecord = {
 /** One content widget in the start.gg About layout (mirrors the scraper). */
 export type AboutWidget =
   | { type: "md"; content: string }
-  | { type: "img"; url: string; caption: string | null }
+  /** `url` is the picture; `link` is where the organizer made it click
+      through to, when they set one (rows scraped since December 2026). */
+  | { type: "img"; url: string; caption: string | null; link?: string | null }
   | { type: "vid"; url: string };
 /** One row of the About layout, preserving start.gg's column split. `title` is
     the section header start.gg shows above the row (its `widgetTitle`, e.g.
@@ -395,6 +406,16 @@ export type ExternalTournamentDetail = {
   /** start.gg's About-tab layout (rows/columns of markdown+image+video widgets),
       so the view mimics the source. Empty for FACEIT / no widget content. */
   aboutLayout: AboutRow[];
+  /** What entering takes beyond signing up, as the provider names it (a paid
+      pass or membership), or `SITE_ONLY` when the provider shows that on its
+      website and its API does not return it. Null = not known to be anything:
+      never to be shown as "free". */
+  entryRequirement?: string | null;
+  /** `SITE_ONLY` when the provider shows this tournament's forfeits on its
+      website and its API does not return them, so no match here carries a
+      forfeit flag and none may be read as "no forfeits". Null = forfeits come
+      with the matches. */
+  forfeits?: string | null;
   /** When the scraper last read this tournament COMPLETELY and wrote it. Null
       when it never has under that bookkeeping (an upload-sweep row, or one
       from before scraper migration 0019), or when cen-sql has no such column
@@ -529,7 +550,7 @@ async function buildUpcomingExternalScheduleEntries(): Promise<ScheduleEntry[]> 
         status: state,
         scheduledAt: matchTime,
         dayAt,
-        url: row.matchUrl ?? row.tournamentUrl,
+        url: outboundLink(row.matchUrl) ?? outboundLink(row.tournamentUrl),
         href: null,
         // Collapse every match of one tournament into a single calendar chip
         // (a bracket day otherwise floods the cell); the popup expands them.
@@ -633,8 +654,10 @@ function schoolIdentity(
 }
 
 /** Parse an `about_layout` column into `AboutRow[]`, tolerating null/junk. Each
-    row keeps only well-formed content widgets with safe http(s) URLs; empty
-    columns/rows are dropped. Returns [] on anything malformed. */
+    row keeps only well-formed content widgets whose addresses are not blocked
+    (lib/outbound-links.ts): a picture or video on a blocked site is dropped,
+    and so is a picture's click-through link to one. Empty columns/rows are
+    dropped. Returns [] on anything malformed. */
 function parseAboutLayout(value: unknown): AboutRow[] {
   if (typeof value !== "string" || value.trim() === "") return [];
   try {
@@ -650,22 +673,18 @@ function parseAboutLayout(value: unknown): AboutRow[] {
         for (const w of rawCell) {
           if (w?.type === "md" && typeof w.content === "string" && w.content) {
             cell.push({ type: "md", content: w.content });
-          } else if (
-            w?.type === "img" &&
-            typeof w.url === "string" &&
-            /^https?:\/\//i.test(w.url)
-          ) {
+          } else if (w?.type === "img" && typeof w.url === "string") {
+            const url = outboundImage(w.url);
+            if (!url) continue;
             cell.push({
               type: "img",
-              url: w.url,
+              url,
               caption: typeof w.caption === "string" ? w.caption : null,
+              link: typeof w.link === "string" ? outboundLink(w.link) : null,
             });
-          } else if (
-            w?.type === "vid" &&
-            typeof w.url === "string" &&
-            /^https?:\/\//i.test(w.url)
-          ) {
-            cell.push({ type: "vid", url: w.url });
+          } else if (w?.type === "vid" && typeof w.url === "string") {
+            const url = outboundLink(w.url);
+            if (url) cell.push({ type: "vid", url });
           }
         }
         if (cell.length) columns.push(cell);
@@ -684,7 +703,10 @@ function parseAboutLayout(value: unknown): AboutRow[] {
 
 /** Parse a `links_json` column into `{label,url}[]`, tolerating null/junk (D1 is
     dynamically typed and the projection can be reloaded by other tools). Only
-    entries with a safe http(s) URL and a label survive. */
+    entries with a label and an address that may be linked survive
+    (lib/outbound-links.ts): an organizer's "website" can be anything they
+    typed, so a blocked one is dropped and an unlisted one carries the
+    warning when it is clicked. */
 function parseLinkList(value: unknown): { label: string; url: string }[] {
   if (typeof value !== "string" || value.trim() === "") return [];
   try {
@@ -693,7 +715,7 @@ function parseLinkList(value: unknown): { label: string; url: string }[] {
     return parsed.flatMap((entry): { label: string; url: string }[] => {
       const label = typeof entry?.label === "string" ? entry.label.trim() : "";
       const url = typeof entry?.url === "string" ? entry.url.trim() : "";
-      if (!label || !/^https?:\/\//i.test(url)) return [];
+      if (!label || !outboundLink(url)) return [];
       return [{ label, url }];
     });
   } catch {
@@ -710,7 +732,7 @@ function parseImageList(value: unknown): { url: string; caption: string | null }
     if (!Array.isArray(parsed)) return [];
     return parsed.flatMap((entry): { url: string; caption: string | null }[] => {
       const url = typeof entry?.url === "string" ? entry.url.trim() : "";
-      if (!/^https?:\/\//i.test(url)) return [];
+      if (!outboundImage(url)) return [];
       const caption =
         typeof entry?.caption === "string" && entry.caption.trim()
           ? entry.caption.trim()
@@ -779,6 +801,9 @@ const PRE_0019_TOURNAMENT_COLUMNS = withoutColumns(
   getTableColumns(extTournaments),
   "refreshedAt",
   "refreshAttemptedAt",
+  // Scraper migration 0020: the same rule, so the same fallback selection.
+  "entryRequirement",
+  "forfeits",
 );
 const PRE_0019_MATCH_COLUMNS = withoutColumns(
   getTableColumns(extMatches),
@@ -806,7 +831,10 @@ type Pre0019<Row, Added extends keyof Row> = Omit<Row, Added> &
   Partial<Pick<Row, Added>>;
 
 type TournamentSnapshot = {
-  tournaments: Pre0019<TournamentRow, "refreshedAt" | "refreshAttemptedAt">[];
+  tournaments: Pre0019<
+    TournamentRow,
+    "refreshedAt" | "refreshAttemptedAt" | "entryRequirement" | "forfeits"
+  >[];
   events: (typeof extEvents.$inferSelect)[];
   standings: Pre0019<
     StandingRow,
@@ -905,6 +933,18 @@ function standingRecord(
 }
 
 /** A bitmask column (`forfeit`, `prereq_losers`): its two low bits, or null. */
+/**
+ * A text column the scraper added after this mirror first read the table. On a
+ * cen-sql that does not have it yet, D1 answers the column's own name as the
+ * value (see PRE_0019_TOURNAMENT_COLUMNS), so that exact text is "no such
+ * column", not a value; so is anything that is not text.
+ */
+function addedText(value: unknown, column: string): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  return text && text !== column ? text : null;
+}
+
 function toBits(value: unknown): number | null {
   const n = toNum(value);
   return n == null || !Number.isInteger(n) || n < 0 ? null : n & 3;
@@ -1062,7 +1102,7 @@ export const readExternalTournament = cache(async function readExternalTournamen
         phaseGroupName: m.phaseGroupName,
         phaseGroupOrder: toNum(m.phaseGroupOrder),
         bracketType: m.bracketType,
-        url: m.url,
+        url: outboundLink(m.url),
       });
       matchesByEvent.set(m.eventId, list);
     }
@@ -1075,7 +1115,10 @@ export const readExternalTournament = cache(async function readExternalTournamen
       if (!layout.length && t.description) layout.push({title:null,columns:[[{type:"md",content:t.description}]]});
       layout.push({title:"Discord updates",columns:[[{type:"md",content:supplement.notes}]]});
     }
-    const extraLinks = [["Register",extra?.registrationUrl],["Contact",extra?.contactUrl],["Rules",extra?.rulesUrl],["Watch",extra?.streamUrl]].filter(([,url]) => typeof url === "string" && /^https:\/\//.test(url)).map(([label,url]) => ({label:label!,url:url!}));
+    const extraLinks = [["Register",extra?.registrationUrl],["Contact",extra?.contactUrl],["Rules",extra?.rulesUrl],["Watch",extra?.streamUrl]].filter(([,url]) => typeof url === "string" && /^https:\/\//.test(url) && outboundLink(url) != null).map(([label,url]) => ({label:label!,url:url!}));
+    // A contact is an email, a handle or an address; only an address is a
+    // link, and only an allowed one is kept.
+    const contact = t.contact && /^https?:\/\//i.test(t.contact.trim()) ? outboundLink(t.contact) : t.contact;
     return {
       id: t.id,
       source: t.source,
@@ -1093,24 +1136,26 @@ export const readExternalTournament = cache(async function readExternalTournamen
       numAttendees: t.numAttendees,
       city: t.city,
       country: t.country,
-      url: t.url,
+      url: outboundLink(t.url),
       bannerUrl: t.bannerUrl,
       description: t.description,
-      contact: t.contact,
+      contact,
       contactType: t.contactType,
-      streamUrl: t.streamUrl ?? extra?.streamUrl ?? null,
+      streamUrl: outboundLink(t.streamUrl) ?? outboundLink(extra?.streamUrl),
       registrationClosesAt: t.registrationClosesAt ?? (extra?.registrationClosesAt ? new Date(extra.registrationClosesAt) : null),
       prizePool: t.prizePool ?? extra?.prizePool ?? null,
-      videoUrl: t.videoUrl,
+      videoUrl: outboundLink(t.videoUrl),
       // The provider's organizer only. A Discord post never stands in for it:
       // a name read from an announcement is not the organizer the provider
       // records, and one tournament would then name different organizers on
       // different pages.
       organizer: t.organizer,
-      organizerUrl: t.organizerUrl,
+      organizerUrl: outboundLink(t.organizerUrl),
       links: [...parseLinkList(t.links), ...extraLinks],
       images: parseImageList(t.images),
       aboutLayout: layout,
+      entryRequirement: addedText(t.entryRequirement, "entry_requirement"),
+      forfeits: addedText(t.forfeits, "forfeits"),
       // Text in the column (a cen-sql without it: see PRE_0019_TOURNAMENT_COLUMNS)
       // parses to an invalid Date; treat it as unknown.
       refreshedAt:

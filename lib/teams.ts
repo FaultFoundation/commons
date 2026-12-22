@@ -29,6 +29,7 @@ import {
   type TeamCapability,
   type TeamRole,
 } from "@/lib/teams-shared";
+import { outboundHost } from "@/lib/outbound-links";
 
 // ---------------------------------------------------------------------------
 // Team reads + the rules that don't belong in any single action.
@@ -171,11 +172,20 @@ export function cleanUrl(input: string): string | null | undefined {
   try {
     const url = new URL(raw);
     if (url.protocol !== "https:") return undefined;
+    // The one link a team sets is its Discord invite, and the button says
+    // "Team Discord": it goes to Discord or it is not saved. (It goes through
+    // lib/outbound-links.ts again where it is rendered.)
+    const host = outboundHost(raw);
+    if (!host || !DISCORD_HOSTS.some((d) => host === d || host.endsWith(`.${d}`))) {
+      return undefined;
+    }
     return url.toString().slice(0, 300);
   } catch {
     return undefined;
   }
 }
+
+const DISCORD_HOSTS = ["discord.gg", "discord.com", "discordapp.com"];
 
 /** Validates against the runtime's own zone database rather than a hardcoded
     list. Returns null to clear, undefined when the zone isn't recognized. */

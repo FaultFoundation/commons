@@ -9,6 +9,7 @@ import {
   type ScoutScoreboardPlayer,
   type ScoutScoreboardTeam,
 } from "@/lib/faceit-scouting-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 // The expanded body of a match row (mockup #2): per-round tabs, both teams'
 // scoreboards, a match-overview panel and hero bans. When a match carries more
@@ -172,11 +173,11 @@ function OverviewPanel({ detail }: { detail: ScoutMatchDetail }) {
             <dd className="ff-tfacts__value">{f.value}</dd>
           </div>
         ))}
-        {detail.faceitUrl ? (
+        {outboundLink(detail.faceitUrl) ? (
           <div className="ff-tfacts__item">
             <dt className="ff-tfacts__label">Link</dt>
             <dd className="ff-tfacts__value">
-              <a href={detail.faceitUrl} target="_blank" rel="noreferrer">
+              <a href={detail.faceitUrl ?? undefined} target="_blank" rel="noreferrer">
                 View on FACEIT
               </a>
             </dd>

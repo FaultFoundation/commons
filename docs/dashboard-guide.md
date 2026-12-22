@@ -168,7 +168,7 @@ events, the link format posts use, and what has to exist in Google's admin.
 | `tournament_click` | A tournament link in the roundup is followed | `tournament_id`, `tournament_name`, `game`, `organizer`, `platform`, `week_id`, `link_position`, `click_surface` |
 | `roundup_more_click` | "+N more" or "See ongoing tournaments" | `week_id`, `game`, `link_kind` (`more` / `ongoing`) |
 | `tournament_view` | A tournament page is opened, however it was reached (`/tournaments/<id>/`, a series' tournament, or `/t/<id>/`) | `tournament_id`, `tournament_name`, `game`, `organizer`, `platform` |
-| `outbound_click` | A link leaves a tournament page | the tournament parameters, `link_kind` (`provider`, `match`, `stream`, `organizer`, `rules`, `social`, `contact`, `other`), `outbound_domain` |
+| `outbound_click` | A link leaves a tournament page (to a site off the listed ones: once the visitor chooses "I understand" on the warning, not when it opens) | the tournament parameters, `link_kind` (`provider`, `match`, `stream`, `organizer`, `rules`, `social`, `contact`, `other`), `outbound_domain` |
 | `share` | A share control is used | `method`, `content_type` (`weekly_roundup` / `tournament`), `item_id`, the tournament parameters on a tournament page |
 
 - **Adding a tracked link.** In a client component, spread
@@ -1301,6 +1301,38 @@ lazy TTL). Portal conventions specific to this surface:
   and the list sorts by that full timestamp. External tournaments use the
   earliest scheduled match (`firstMatchAt` from the projection) as their start
   when the projection has match times, falling back to the tournament start.
+
+### Links that leave the site
+
+Any `href` that comes from stored data (scraped or typed by a member) is
+rendered only when `outboundLink()` from `lib/outbound-links.ts` returns it:
+
+```tsx
+const href = outboundLink(tournament.streamUrl);
+return href ? <a href={href} target="_blank" rel={outboundRel(href)}>Watch</a> : null;
+```
+
+It returns null only for a blocked address (a known fake site, or an address
+with a sign-in or a port in it). Then show the thing without the link or leave
+it out: do not render a dead button. Text goes through `Markdown`, which
+applies the same rule to links and pictures.
+
+A link to a site that is not on the listed ones needs nothing more from the
+component that renders it. `OutboundLinkGuard`, mounted once by the root
+layout, holds the click and opens the warning: "You are leaving Esports
+Commons", the site's name, the full address, a line asking for caution, and
+two buttons, **Go back** (focused, so Enter stays) and **I understand**, which
+opens the link the way it was written. Do not build a second warning, wrap a
+link to get one, or add a way for a link to skip it. A site our own pages link
+to goes on the listed sites instead.
+
+Both lists in that file are the owner's to approve; adding a site is one line
+with a comment. The reasoning is in CLAUDE.md, "Links that leave the site:
+listed, behind a warning, or blocked".
+
+On a FACEIT tournament the Details panel shows **Entry** and **Forfeits** as
+"Check on FACEIT ↗": FACEIT's API does not return either, and an unknown is
+never shown as "free" or as "no forfeits".
 
 ### Scores, forfeits and records on an external tournament
 

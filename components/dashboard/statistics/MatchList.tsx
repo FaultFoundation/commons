@@ -8,6 +8,7 @@ import {
   type ExternalMatchRow,
   type PdProvider,
 } from "@/lib/player-data-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 // The universal external-match row list — shared (no directive) so the server
 // -rendered team detail and the client-side Match Data tab draw identical rows.
@@ -97,10 +98,10 @@ export function MatchList({ matches }: { matches: ExternalMatchRow[] }) {
                 </span>
               ) : null}
               <span className="ff-pdmatch__score">{score ?? "—"}</span>
-              {m.url ? (
+              {outboundLink(m.url) ? (
                 <a
                   className="ff-btn ff-btn--outline ff-btn--sm"
-                  href={m.url}
+                  href={m.url ?? undefined}
                   target="_blank"
                   rel="noreferrer"
                 >

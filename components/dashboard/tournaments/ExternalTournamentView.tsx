@@ -38,6 +38,7 @@ import {
 } from "@/lib/bracket-graph-shared";
 import { resolveExternalFormat, externalFormatStages } from "@/lib/tournament-format";
 import { readRegion, storedRegionLabel } from "@/lib/regions-shared";
+import { outboundLink } from "@/lib/outbound-links";
 import { tournamentListPath, type Crumb } from "@/lib/seo-shared";
 import { StageTabs, type StageTab } from "@/components/dashboard/tournaments/StageTabs";
 import {
@@ -46,7 +47,7 @@ import {
   rrGroupsFromExternal,
   type RRGroup,
 } from "@/lib/round-robin-shared";
-import { TOURNAMENT_STATUS_LABELS } from "@/lib/tournaments-shared";
+import { SITE_ONLY, TOURNAMENT_STATUS_LABELS } from "@/lib/tournaments-shared";
 import type {
   ExternalTournamentDetail,
   ExternalTournamentMatch,
@@ -608,7 +609,9 @@ export function ExternalTournamentView({
   const hasLayout = tournament.aboutLayout.length > 0;
   const description = tournament.description?.trim() ?? "";
   const prose = description && !isBareUrl(description) ? description : "";
-  const rulesUrl = description && isBareUrl(description) ? description : null;
+  // A description that is only an address is a rules link, unless the
+  // address is a blocked one (lib/outbound-links.ts).
+  const rulesUrl = description && isBareUrl(description) ? outboundLink(description) : null;
   const hasAbout = hasLayout || Boolean(prose);
 
   // The country is a code (start.gg's ISO country, FACEIT's server region),
@@ -671,6 +674,30 @@ export function ExternalTournamentView({
     if (closesLabel) {
       details.push({ label: "Registration closes", node: closesLabel });
     }
+  }
+  // Facts the provider shows on its website and does not return through its
+  // API (FACEIT's entry requirements and forfeits): never "free", never "no
+  // forfeits", but a link to the page that does say. See SITE_ONLY.
+  const checkOnProvider = tournament.url ? (
+    <a href={tournament.url} target="_blank" rel="noreferrer noopener" data-ga-link="provider">
+      Check on {sourceLabel} ↗
+    </a>
+  ) : (
+    `Check on ${sourceLabel}`
+  );
+  if (tournament.entryRequirement) {
+    details.push({
+      label: "Entry",
+      node:
+        tournament.entryRequirement === SITE_ONLY
+          ? checkOnProvider
+          : // A pass or membership is named, not priced: the price and terms
+            // of a pass change (owner, 2026-12-22).
+            `Requires a ${sourceLabel} pass`,
+    });
+  }
+  if (tournament.forfeits === SITE_ONLY) {
+    details.push({ label: "Forfeits", node: checkOnProvider });
   }
   if (tournament.streamUrl) {
     details.push({

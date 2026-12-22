@@ -2421,6 +2421,35 @@ a.ff-dash__link--brand:hover {
 .ff-dialog--unlock .ff-auth__alts {
   margin-bottom: 0;
 }
+/* The leaving-the-site warning (components/OutboundLinkGuard.tsx). The root
+   layout mounts it, so it opens on pages outside .ff-dash, where the
+   dashboard's type tokens do not exist: this one dialog states its own sizes.
+   The site's name is the line to read, so it is the largest and brightest;
+   the full address under it is there to be checked, not read. */
+.ff-dialog--leave {
+  width: min(440px, calc(100% - 32px));
+}
+.ff-dialog--leave .ff-dialog__title {
+  color: #fff;
+  font-size: 1.0625rem;
+}
+.ff-dialog--leave .ff-dialog__text {
+  margin-bottom: 8px;
+  font-size: 0.8125rem;
+}
+.ff-leave__site {
+  margin: 0;
+  color: #fff;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.ff-leave__address {
+  margin: 2px 0 14px;
+  color: var(--ff-text-dim);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
 
 /* ===========================================================================
    Home board — the customizable widget dashboard (/home/). A toolbar with the

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
+import { leaveCheck } from "@/components/OutboundLinkGuard";
 import { trackEvent } from "@/lib/analytics-client";
 import { outboundLink, tournamentParams } from "@/lib/analytics-shared";
 
@@ -81,6 +82,10 @@ export function TournamentLinkTracker({
 
       const anchor = target.closest<HTMLAnchorElement>("a[href]");
       if (!anchor) return;
+      // A link to a site off the listed ones opens the leaving-the-site
+      // warning first, and a visitor may go back from it. The click that
+      // counts is the one OutboundLinkGuard makes on "I understand".
+      if (anchor instanceof HTMLAnchorElement && leaveCheck(anchor)) return;
       const link = outboundLink(anchor.href, window.location.origin, anchor.dataset.gaLink);
       if (!link) return;
       trackEvent("outbound_click", {

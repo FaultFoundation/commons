@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { GameLogo } from "@/components/brand/GameLogo";
 import { Avatar } from "@/components/dashboard/Avatar";
 import { TEAM_ROLE_LABELS, teamColor, type TeamRole } from "@/lib/teams-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 /**
  * The team page's hero — a normal dark bubble with the team's chosen colour as
@@ -79,10 +80,10 @@ export function TeamHero({
           All Teams
         </a>
         <a className="ff-btn ff-btn--outline ff-btn--sm" href={`/statistics/?tab=team${teamId ? `&team=${encodeURIComponent(teamId)}` : ""}`}>View Statistics</a>
-        {discordInviteUrl ? (
+        {outboundLink(discordInviteUrl) ? (
           <a
             className="ff-btn ff-btn--sm"
-            href={discordInviteUrl}
+            href={discordInviteUrl ?? undefined}
             target="_blank"
             rel="noreferrer noopener"
           >

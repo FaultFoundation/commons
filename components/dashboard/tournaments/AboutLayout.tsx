@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 
 import { Markdown } from "@/components/dashboard/tournaments/Markdown";
 import type { AboutRow, AboutWidget } from "@/lib/external-tournaments";
+import { outboundRel } from "@/lib/outbound-links";
 
 // Renders start.gg's About-tab layout faithfully: each row is a CSS grid of its
 // own column count (1–3), each column a stack of the organizer's widgets —
@@ -27,12 +28,16 @@ function Widget({ widget }: { widget: AboutWidget }) {
     );
   }
   if (widget.type === "img") {
+    // Neither address is a blocked one: both were checked when the layout was
+    // read (parseAboutLayout). The picture clicks through to the link the
+    // organizer gave it, else to itself at full size.
+    const href = widget.link ?? widget.url;
     return (
       <a
         className="ff-about-img"
-        href={widget.url}
+        href={href}
         target="_blank"
-        rel="noreferrer noopener"
+        rel={outboundRel(href)}
       >
         <img src={widget.url} alt={widget.caption ?? ""} loading="lazy" />
         {widget.caption ? (
@@ -61,7 +66,7 @@ function Widget({ widget }: { widget: AboutWidget }) {
       className="ff-btn ff-btn--outline ff-btn--sm"
       href={widget.url}
       target="_blank"
-      rel="noreferrer noopener"
+      rel={outboundRel(widget.url)}
     >
       Watch video ↗
     </a>

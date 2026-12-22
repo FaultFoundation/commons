@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Script from "next/script";
 
 import { Analytics } from "@/components/Analytics";
+import { OutboundLinkGuard } from "@/components/OutboundLinkGuard";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteHeaderGate } from "@/components/SiteHeaderGate";
@@ -66,6 +67,9 @@ export default function RootLayout({
         {/* Google Analytics, public pages only: the component loads the tag
             itself, and only once a tracked page is reached. */}
         <Analytics />
+        {/* The warning before a link leaves for a site off the listed ones
+            (lib/outbound-links.ts). Here, so it covers every page. */}
+        <OutboundLinkGuard />
         <Script
           src="https://widgets.givebutter.com/latest.umd.cjs?acct=SyOqvC7iDnp3tRJY&p=wordpress"
           strategy="lazyOnload"

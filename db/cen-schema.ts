@@ -32,6 +32,17 @@ import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqli
 // standings to their event (ON DELETE CASCADE), unique indexes on
 // (tournament_id, source_event_id) and (event_id, source_match_id), and the
 // `cen_runs` / `cen_run_errors` history tables, which nothing here reads.
+//
+// Its 0020 ("page data", December 2026) adds columns to the four tables below
+// (venue, online flag, fees, team size, registration and check-in times,
+// stream and prize lists, match start and finish, games, seeds) and five
+// tables: `ext_organizers`, `ext_leagues`, `ext_league_events`, `ext_people`
+// and `ext_participants`. NONE of that is declared here yet, because no page
+// reads it yet: add a column to this file in the change that first reads it,
+// coerced like every other new column. `ext_people` and `ext_participants`
+// hold personal data (names, birthdays, places, connected accounts) collected
+// for completeness and shown nowhere: they must never be declared in this
+// file or read by the Commons.
 // ===========================================================================
 
 /** Compact school-name lookup used by the scraper to replace provider defaults. */
@@ -121,7 +132,10 @@ export const extTournaments = sqliteTable(
     images: text("images_json"),
     // The full start.gg About-tab layout, JSON `[{columns:[[widget,…],…]}]` — rows
     // preserving the source's 1–3 column split, each widget `{type:"md",content}`
-    // / `{type:"img",url,caption}` / `{type:"vid",url}`. Lets the branded view
+    // / `{type:"img",url,caption,link}` (`url` the picture, `link` where the
+    // organizer made it click through to; rows scraped before December 2026
+    // have no `link`, and 839 of them hold the link in `url`, which the
+    // scraper corrects as it re-reads them) / `{type:"vid",url}`. Lets the branded view
     // mimic start.gg's own layout instead of flattening to one column; the
     // markdown widgets carry inline HTML the renderer folds in. Null for FACEIT
     // and start.gg tournaments with no widget content.
@@ -149,6 +163,17 @@ export const extTournaments = sqliteTable(
     refreshAttemptedAt: integer("refresh_attempted_at", {
       mode: "timestamp_ms",
     }),
+    // Scraper migration 0020. Scraper-owned, read-only here.
+    // entry_requirement: what entering takes beyond signing up, as the
+    //   provider names it (a paid pass or membership). A name, never a price.
+    // forfeits: how the tournament's forfeits are known; NULL = they come
+    //   with its matches (ext_matches.forfeit).
+    // Both hold 'site only' where the provider shows the fact on its website
+    // and its API does not return it (FACEIT: only its keyed API is read, by
+    // the owner's decision). 'site only' is not "free" and not "no forfeits":
+    // the page shows a "Check on FACEIT" link, never either of those.
+    entryRequirement: text("entry_requirement"),
+    forfeits: text("forfeits"),
   },
   (t) => [
     index("ext_tournaments_start_at_idx").on(t.startAt),

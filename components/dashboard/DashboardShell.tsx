@@ -39,20 +39,11 @@ export type DashboardNavKey =
 
 /** Items without an href have no page yet: rendered dimmed and inert. */
 const NAV_ITEMS: NavItem[] = [
-  // First, and top-level: /home/ is the post-sign-in landing page and the
-  // AdminGate's redirect target, so the rail's own entry for it has to be
-  // reachable in one click rather than behind the Experimental dropdown.
-  { key: "home", label: "Home", href: "/home/" },
   { key: "schedule", label: "Schedule", href: "/schedule/" },
   { key: "tournaments", label: "Tournaments", href: "/tournaments/" },
   // What started each week, per game. Public like the tournament pages, and
   // beside them because it is a view onto the same list.
   { key: "weekly", label: "Weekly Roundup", href: "/weekly/" },
-  { key: "teams", label: "Teams", href: "/teams/" },
-  // League registration (school verification, Discord + Blizzard, a team).
-  // Signing up no longer routes anyone through it, so the rail is where it is
-  // found — outlined in the brand yellow like the header's Commons pill.
-  { key: "overfault", label: "Overfault", href: "/overfault/", tone: "brand" },
   // Route stays /account/ (many callbackURLs and OAuth redirects point at it);
   // only the label reads "Settings".
   { key: "account", label: "Settings", href: "/account/" },
@@ -64,6 +55,15 @@ const NAV_ITEMS: NavItem[] = [
     key: "experimental",
     label: "Experimental",
     children: [
+      // Home, Teams and Overfault moved here on 2026-12-21 (Oscar): the top
+      // level is for the primary public tabs. /home/ is still the landing
+      // page after sign-in and AdminGate's redirect target; the group opens
+      // itself when one of its pages is the current one.
+      { key: "home", label: "Home", href: "/home/" },
+      { key: "teams", label: "Teams", href: "/teams/" },
+      // League registration (school verification, Discord + Blizzard, a team).
+      // No longer outlined in yellow.
+      { key: "overfault", label: "Overfault", href: "/overfault/" },
       // Grouped competition — the series/league rail that used to sit above
       // the /tournaments/ list, plus Discord-sourced tournaments.
       { key: "series", label: "Series", href: "/series/" },

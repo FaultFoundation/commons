@@ -669,8 +669,8 @@ code-entry page passes `1` because it belongs to step 1. Ticks come from
 
 There is no site-wide "action required" banner or auto-opening Getting Started
 popup any more. Both pushed every member toward verification and account
-linking, which is now opt-in league registration. The yellow-outlined
-Overfault tab is the standing pointer instead (see "Rail groups" below).
+linking, which is now opt-in league registration. The
+Overfault tab (under Experimental, no longer yellow-outlined) is the standing pointer instead (see "Rail groups" below).
 
 ## Recipe: add a new tab
 

@@ -703,7 +703,7 @@ has no dotted URL, so the main matcher covers it.
     (tried and removed 2026-12-21: they repeat the Filter menu); region and
     game-in-region pages are linked from every tournament's breadcrumb and
     listed in the sitemap. **The breadcrumb is its own bar above the page's
-    bubble** (`.ff-crumbs`, current step outlined), never inside it: the list
+    bubble** (`.ff-crumbs`, current step white, the steps above it dim), never inside it: the list
     renders its bubble through `frame` so the trail, which follows the list's
     filter state, sits outside. Its steps are real links answered in place
     (`showView` in `TournamentList`): the list stays mounted across its own

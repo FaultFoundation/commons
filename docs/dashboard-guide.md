@@ -137,11 +137,12 @@ indexed or measured:
   is shown. The last step is the page itself and is not a link. A new public
   page gets one; a member tab does not (the rail already says where it is).
   Styles are `.ff-crumbs*`, sized by the dashboard tokens. The bar is a thin
-  strip (about 27px, small text), not a bubble-sized row. Its steps are spaced
-  by one gap measured from what is drawn: a plain step is bare text with no
-  padding, and only the current step has an outline, so the arrow sits the same
-  distance from the text before it as from the outline after it. Giving every
-  step the outlined step's padding is what made the arrows look off-centre.
+  strip (about 25px, the smallest text size), not a bubble-sized row. Its steps
+  are bare text with one gap between each word and each arrow, so the arrows
+  sit evenly. No step has a box: the steps above the page are the dim text
+  colour and the page itself is white. An outline around the current step was
+  tried and removed (2026-12-21), along with the per-step padding that made
+  the arrows look off-centre.
 - **Measured means allowlisted.** `isTrackedPath` (`lib/analytics-shared.ts`)
   lists the measured pages; `lib/analytics-client.ts` sends a page view for
   those only, as the bare path, and sends nothing anywhere else. The `/join/`,
@@ -1562,7 +1563,7 @@ checked and locked while the region is selected), then the places in no group.
 A member's older single-`country` blob migrates to a one-element list in
 `asDiscoveryFilters`, which also upgrades a remembered FACEIT whole-region code
 (`NA`) to its group. The breadcrumb is a bar of its own above the page's bubble (`.ff-crumbs`), with
-the current step outlined; a click on one of the list's steps sets the filter
+the current step in white and the steps above it dimmed; a click on one of the list's steps sets the filter
 in place. `activeFilterCount` (in
 `lib/discovery-shared.ts`) owns the discovery part of the button's badge and the
 list's "no matches" copy, so the empty `countries: []` array is never mistaken for

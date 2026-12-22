@@ -37,6 +37,7 @@ import {
   type SnapshotMatch,
   type SnapshotParticipant,
 } from "@/lib/tournaments-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 /** Sum a Challonge scores_csv ("3-1,2-3,3-0") into set wins per side, as display
     strings ("2", "1"); "–" when a side has no games recorded. */
@@ -362,10 +363,10 @@ export async function InternalTournamentView({
           title={`${TOURNAMENT_FORMAT_LABELS[tournament.format] ?? tournament.format} Bracket`}
           className="ff-bubble--divided"
           actions={
-            initial && tournament.externalUrl ? (
+            initial && outboundLink(tournament.externalUrl) ? (
               <a
                 className="ff-btn ff-btn--outline ff-btn--sm"
-                href={tournament.externalUrl}
+                href={tournament.externalUrl ?? undefined}
                 target="_blank"
                 rel="noreferrer noopener"
                 data-ga-link="provider"
@@ -405,9 +406,9 @@ export async function InternalTournamentView({
 
   const rules = (
     <Bubble title="Rules" span="full">
-      {tournament.rulesUrl ? (
+      {outboundLink(tournament.rulesUrl) ? (
         <p className="ff-ext-about">
-          <a href={tournament.rulesUrl} target="_blank" rel="noreferrer noopener" data-ga-link="rules">
+          <a href={tournament.rulesUrl ?? undefined} target="_blank" rel="noreferrer noopener" data-ga-link="rules">
             View the full ruleset ↗
           </a>
         </p>

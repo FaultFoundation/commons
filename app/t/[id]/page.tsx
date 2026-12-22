@@ -17,6 +17,7 @@ import {
   isTournamentId,
   type BracketSnapshot,
 } from "@/lib/tournaments-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 // Reads the per-request D1 binding.
 export const dynamic = "force-dynamic";
@@ -107,10 +108,10 @@ export default async function PublicBracketPage({
               })}`
             : ""}
         </p>
-        {tournament.rulesUrl ? (
+        {outboundLink(tournament.rulesUrl) ? (
           <a
             className="ff-btn ff-btn--outline ff-btn--sm"
-            href={tournament.rulesUrl}
+            href={tournament.rulesUrl ?? undefined}
             target="_blank"
             rel="noreferrer noopener"
             data-ga-link="rules"

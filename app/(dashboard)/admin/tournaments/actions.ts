@@ -236,7 +236,13 @@ export async function updateTournamentSettings(
   if (patch.rulesUrl !== undefined) {
     if (patch.rulesUrl.trim()) {
       const url = cleanRulesUrl(patch.rulesUrl);
-      if (!url) return { ok: false, error: "Enter a full https:// rules link." };
+      if (!url) {
+        return {
+          ok: false,
+          error:
+            "Enter the rules page's plain web address, starting with https://.",
+        };
+      }
       fields.rulesUrl = url;
     } else {
       fields.rulesUrl = null;

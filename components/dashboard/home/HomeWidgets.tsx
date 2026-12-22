@@ -35,6 +35,7 @@ import {
   TOURNAMENT_STATUS_LABELS,
   tournamentPagePath,
 } from "@/lib/tournaments-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 // ---------------------------------------------------------------------------
 // The Home board's widget map: widget id -> the REAL bubble from its own tab.
@@ -267,11 +268,11 @@ function MatchRow({ entry }: { entry: ScheduleEntry }) {
       </Link>
     );
   }
-  if (entry.url) {
+  if (outboundLink(entry.url)) {
     return (
       <a
         className="ff-hw-row"
-        href={entry.url}
+        href={entry.url ?? undefined}
         target="_blank"
         rel="noreferrer noopener"
       >

@@ -13,6 +13,7 @@ import {
 } from "@/components/dashboard/teams/PlayerDataRefresh";
 import type { ExternalTeamDetail } from "@/lib/player-data";
 import { PD_PROVIDER_LABELS } from "@/lib/player-data-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 // The branded view of an EXTERNAL team (FACEIT / start.gg), reached from the
 // Teams tab exactly like an internal team — /teams/<source:id>/ — but rendering
@@ -45,10 +46,10 @@ export function ExternalTeamView({ detail }: { detail: ExternalTeamDetail }) {
             <PlayerDataAutoRefresh />
             <PlayerDataRefreshButton />
             <Link className="ff-btn ff-btn--outline ff-btn--sm" href={`/statistics/?tab=team&team=${encodeURIComponent(team.id)}`}>View Statistics</Link>
-            {team.url ? (
+            {outboundLink(team.url) ? (
               <a
                 className="ff-btn ff-btn--outline ff-btn--sm"
-                href={team.url}
+                href={team.url ?? undefined}
                 target="_blank"
                 rel="noreferrer"
               >

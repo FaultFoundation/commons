@@ -211,6 +211,9 @@ test("on D1 a missing 0019 column reads as its own name, which is nobody's forfe
     assert.equal(f.batches(), 1, "the query succeeds: no second attempt");
     assert.equal(detail.name, "Spring Split");
     assert.equal(detail.refreshedAt, null, 'not new Date("refreshed_at")');
+    // The 0020 columns too: "entry_requirement" is not an entry requirement.
+    eq(sqlite.prepare('SELECT "entry_requirement" AS a, "forfeits" AS b FROM ext_tournaments').get(), { a: "entry_requirement", b: "forfeits" });
+    eq([detail.entryRequirement, detail.forfeits], [null, null]);
     const match = detail.events[0].matches[0];
     eq([match.forfeit, match.prereqLosers], [null, null]);
     eq([match.entrant1Score, match.entrant2Score, match.winner], [-1, 2, 2], "the real columns are untouched");
@@ -256,7 +259,7 @@ test("on a strict SQLite the read retries without the 0019 columns, and reads th
       }
     }
     for (const [table, added] of [
-      ["ext_tournaments", ["refreshed_at", "refresh_attempted_at"]],
+      ["ext_tournaments", ["refreshed_at", "refresh_attempted_at", "entry_requirement", "forfeits"]],
       ["ext_matches", ["forfeit", "prereq_losers"]],
       ["ext_standings", ["wins", "losses", "draws", "game_wins", "game_losses", "forfeits", "forfeit_wins", "no_shows", "byes"]],
     ]) {
@@ -268,6 +271,7 @@ test("on a strict SQLite the read retries without the 0019 columns, and reads th
     const untouched = await after.readExternalTournament("leagueos:l:e");
     assert.equal(after.batches(), 1, "one batch once the columns exist");
     eq([untouched.refreshedAt, untouched.events[0].matches[0].forfeit, untouched.events[0].standings[0].record], [null, null, null]);
+    eq([untouched.entryRequirement, untouched.forfeits], [null, null], "unknown stays unknown: never free, never no forfeits");
 
     // The scraper rewrites the tournament: real score + flags + records.
     sqlite.exec(`
@@ -279,6 +283,13 @@ test("on a strict SQLite the read retries without the 0019 columns, and reads th
     `);
     const fresh = await after.readExternalTournament("leagueos:l:e");
     assert.equal(fresh.refreshedAt.getTime(), 1798761600000);
+    // A provider whose API has no forfeit flag and names no entry requirement
+    // (FACEIT): both read "site only", and a named pass reads as its name.
+    sqlite.exec("UPDATE ext_tournaments SET entry_requirement = 'site only', forfeits = ' site only '");
+    const siteOnly = await after.readExternalTournament("leagueos:l:e");
+    eq([siteOnly.entryRequirement, siteOnly.forfeits], ["site only", "site only"]);
+    sqlite.exec("UPDATE ext_tournaments SET entry_requirement = 'premium', forfeits = NULL");
+    eq([(await after.readExternalTournament("leagueos:l:e")).entryRequirement], ["premium"]);
     const match = fresh.events[0].matches[0];
     eq([match.entrant1Score, match.entrant2Score, match.forfeit, match.prereqLosers], [1, 2, 1, 3]);
     eq(view.externalScoreLabels(match), ["FF", "2"], "the same line as the old row");
@@ -289,9 +300,10 @@ test("on a strict SQLite the read retries without the 0019 columns, and reads th
     ]);
 
     // D1 is dynamically typed: junk in a flag column is "unknown", not a forfeit.
-    sqlite.exec("UPDATE ext_matches SET forfeit = 'forfeit', prereq_losers = -1; UPDATE ext_tournaments SET refreshed_at = 'refreshed_at'");
+    sqlite.exec("UPDATE ext_matches SET forfeit = 'forfeit', prereq_losers = -1; UPDATE ext_tournaments SET refreshed_at = 'refreshed_at', entry_requirement = 'entry_requirement', forfeits = '  '");
     const junk = await after.readExternalTournament("leagueos:l:e");
     eq([junk.refreshedAt, junk.events[0].matches[0].forfeit, junk.events[0].matches[0].prereqLosers], [null, null, null]);
+    eq([junk.entryRequirement, junk.forfeits], [null, null]);
   } finally {
     sqlite.close();
   }

@@ -6,6 +6,7 @@ import type {
   ResultRow,
   ResultSide,
 } from "@/components/dashboard/tournaments/tournament-view-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 // The "Recent Results" card — a column of broadcast-style scoreboard cards, each
 // a header row (round + date) over a hairline, a centred "Final" status, then the
@@ -75,10 +76,10 @@ export function ResultCard({ row }: { row: ResultRow }) {
       </div>
     </>
   );
-  return row.url ? (
+  return outboundLink(row.url) ? (
     <a
       className="ff-recent__row ff-recent__row--link"
-      href={row.url}
+      href={row.url ?? undefined}
       target="_blank"
       rel="noreferrer noopener"
       data-ga-link="match"

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { TicketReply } from "@/components/dashboard/admin/tickets/TicketReply";
+import { outboundImage, outboundLink } from "@/lib/outbound-links";
 
 type ThreadMessage = {
   id: string;
@@ -99,9 +100,15 @@ export function TicketThread({ ticketId }: { ticketId: string }) {
                   <ul className="ff-ticket-msg__files">
                     {attachments.map((file) => (
                       <li key={file.url}>
-                        <a href={file.url} target="_blank" rel="noreferrer">
-                          {file.name || "Attachment"}
-                        </a>
+                        {/* A ticket's files are Discord uploads; one that
+                            claims another host is named, not linked. */}
+                        {outboundImage(file.url) ? (
+                          <a href={file.url} target="_blank" rel="noreferrer">
+                            {file.name || "Attachment"}
+                          </a>
+                        ) : (
+                          file.name || "Attachment"
+                        )}
                       </li>
                     ))}
                   </ul>

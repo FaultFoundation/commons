@@ -21,6 +21,7 @@ import {
   type ExternalTournamentDetail,
 } from "@/lib/external-tournaments";
 import { listGames } from "@/lib/games";
+import { isListedLink } from "@/lib/outbound-links";
 import {
   DEFAULT_OG_IMAGE,
   SITE_NAME,
@@ -225,9 +226,16 @@ export function externalTournamentSeo(t: ExternalTournamentDetail): TournamentSe
     venue,
     image: banner,
     organizer: t.organizer
-      ? { name: t.organizer, url: httpUrl(t.organizerUrl) }
+      ? {
+          name: t.organizer,
+          // Structured data is the Commons stating a fact to a search engine,
+          // so it names an organizer's page only on a listed site
+          // (lib/outbound-links.ts); the page itself may still link another
+          // site, behind the leaving-the-site warning.
+          url: isListedLink(t.organizerUrl) ? httpUrl(t.organizerUrl) : null,
+        }
       : null,
-    sourceUrl: httpUrl(t.url),
+    sourceUrl: isListedLink(t.url) ? httpUrl(t.url) : null,
   });
   // The region step is the group the stored country / provider region falls
   // in, read for the source that stored it, or no step at all.

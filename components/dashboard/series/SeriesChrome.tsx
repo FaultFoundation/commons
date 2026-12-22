@@ -18,6 +18,7 @@ import {
   type RegisterTeam,
 } from "@/components/dashboard/tournaments/TournamentRegister";
 import type { DiscoveryProfile } from "@/lib/discovery-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 /** Everything the persistent hero + strip need for one member tournament. A
     deliberately small projection of TournamentListEntry: the chrome is a client
@@ -229,10 +230,10 @@ export function SeriesChrome({
                 <SignInLink label="Sign in to register" small />
               ) : null
             ) : null}
-            {selected?.externalUrl ? (
+            {selected && outboundLink(selected.externalUrl) ? (
               <a
                 className="ff-btn ff-btn--outline ff-btn--sm"
-                href={selected.externalUrl}
+                href={selected.externalUrl ?? undefined}
                 target="_blank"
                 rel="noreferrer noopener"
                 data-ga-link="provider"

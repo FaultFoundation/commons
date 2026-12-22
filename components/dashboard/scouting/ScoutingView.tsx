@@ -25,6 +25,7 @@ import {
 } from "@/lib/faceit-scouting-shared";
 import { finishDeepScout, scoutRequest } from "@/lib/scouting-request";
 import { usePersistentState } from "@/lib/view-state";
+import { outboundLink } from "@/lib/outbound-links";
 
 // The whole Scouting surface (Experimental → Scouting). Search ANY FACEIT
 // Overwatch player by nickname; the result is a tournament-view-style profile —
@@ -624,10 +625,10 @@ function ScoutHeader({
               Deep scan
             </button>
           ) : null}
-          {player.faceitUrl ? (
+          {outboundLink(player.faceitUrl) ? (
             <a
               className="ff-btn ff-btn--outline ff-btn--sm"
-              href={player.faceitUrl}
+              href={player.faceitUrl ?? undefined}
               target="_blank"
               rel="noreferrer"
             >

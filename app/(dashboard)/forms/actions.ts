@@ -37,6 +37,7 @@ import {
   type FormStatus,
   type RequirementKind,
 } from "@/lib/signup-forms-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 // ---------------------------------------------------------------------------
 // Owner actions for sign-up forms. Any signed-in member may build forms (there
@@ -192,6 +193,18 @@ export async function updateEventDetails(
   const eventUrl = normalizeHttpUrl(eventUrlRaw);
   if (eventUrlRaw && !eventUrl) {
     return { ok: false, error: "The event link must start with https://." };
+  }
+  // The link is shown on a public page under our name. One the page would
+  // not render (a blocked site, or an address with a sign-in or a port in it:
+  // lib/outbound-links.ts) is refused here, so the organizer is told instead
+  // of finding the link missing. Any other site is accepted; off the listed
+  // ones it opens behind the leaving-the-site warning.
+  if (eventUrl && !outboundLink(eventUrl)) {
+    return {
+      ok: false,
+      error:
+        "That event link can't be used. Paste the event page's plain web address, starting with https://.",
+    };
   }
   let closesAt: Date | null = null;
   if (String(input.closesAt ?? "").trim()) {

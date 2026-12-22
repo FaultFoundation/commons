@@ -12,6 +12,7 @@ import { getSessionCached } from "@/lib/session";
 import { requireStaffCapability } from "@/lib/staff";
 import { canAny } from "@/lib/staff-shared";
 import { getTeamDetail } from "@/lib/teams";
+import { outboundLink } from "@/lib/outbound-links";
 
 export const dynamic = "force-dynamic";
 
@@ -69,10 +70,10 @@ async function TeamContent({ teamId }: { teamId: string }) {
           <a className="ff-btn ff-btn--outline ff-btn--sm" href="/admin/teams/">
             All Teams
           </a>
-          {team.discordInviteUrl ? (
+          {outboundLink(team.discordInviteUrl) ? (
             <a
               className="ff-btn ff-btn--outline ff-btn--sm"
-              href={team.discordInviteUrl}
+              href={team.discordInviteUrl ?? undefined}
               target="_blank"
               rel="noreferrer noopener"
             >

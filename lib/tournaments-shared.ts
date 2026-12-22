@@ -7,6 +7,17 @@
 // (formats, match/side labels) are *our* names for what Challonge reports; the
 // mapping to Challonge's own strings lives in CHALLONGE_TYPE / matchStatus etc.
 
+// Pure and import-free itself, so this file stays safe for the client and
+// for the middleware bundle (lib/short-links.ts imports it).
+import { outboundLink } from "@/lib/outbound-links";
+
+/** The scraper's value for a fact a provider shows on its website and does
+    not return through its API (its model.ts, `SITE_ONLY`): today a FACEIT
+    championship's entry requirement and its forfeits. It means "look on the
+    provider's page", never "none": a page shows a "Check on FACEIT" link for
+    it, and must not print an unknown as "free" or as "no forfeits". */
+export const SITE_ONLY = "site only";
+
 // ---------------------------------------------------------------------------
 // Formats — our id <-> Challonge `tournament_type`
 // ---------------------------------------------------------------------------
@@ -408,7 +419,11 @@ export function cleanRulesUrl(raw: string): string | null {
   if (!url) return null;
   try {
     const parsed = new URL(url);
-    return parsed.protocol === "https:" ? parsed.href : null;
+    // https, and an address the Commons would render (lib/outbound-links.ts:
+    // not a blocked site, no sign-in or port in it). A rules link that would
+    // not be rendered is refused when it is saved, so staff are told instead
+    // of finding the button missing.
+    return parsed.protocol === "https:" && outboundLink(url) ? parsed.href : null;
   } catch {
     return null;
   }

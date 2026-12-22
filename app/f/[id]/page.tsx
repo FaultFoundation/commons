@@ -37,6 +37,7 @@ import {
   type FormItem,
   type FormStatus,
 } from "@/lib/signup-forms-shared";
+import { outboundLink, outboundRel } from "@/lib/outbound-links";
 
 // Per member: requirement state and their own response.
 export const dynamic = "force-dynamic";
@@ -133,6 +134,10 @@ async function FormHeader({
     host = owner[0]?.name ?? null;
   }
   const platform = EVENT_PLATFORMS.find((p) => p.value === form.eventPlatform);
+  // The organizer typed this link; it is shown unless it is a blocked address
+  // (lib/outbound-links.ts), and carries the leaving-the-site warning when it
+  // goes to a site off the listed ones.
+  const eventUrl = outboundLink(form.eventUrl);
   // An open form past its close time is closed, whatever its status says.
   const state: FormStatus = accepting ? "open" : form.status === "draft" ? "draft" : "closed";
   const closesAhead = form.closesAt ? form.closesAt.getTime() > Date.now() : false;
@@ -159,13 +164,13 @@ async function FormHeader({
           <Markdown source={form.description} />
         </div>
       ) : null}
-      {form.eventUrl || form.closesAt ? (
+      {eventUrl || form.closesAt ? (
         <dl className="ff-survey__facts">
-          {form.eventUrl ? (
+          {eventUrl ? (
             <div className="ff-survey__fact">
               <dt>Event</dt>
               <dd>
-                <a href={form.eventUrl} target="_blank" rel="noopener noreferrer">
+                <a href={eventUrl} target="_blank" rel={outboundRel(eventUrl)}>
                   {platform && platform.value !== "other" ? `On ${platform.label}` : "Event page"}
                   <ExternalMark />
                 </a>

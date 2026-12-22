@@ -48,6 +48,7 @@ import {
   type RequirementKind,
   type StoredValue,
 } from "@/lib/signup-forms-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 // ---------------------------------------------------------------------------
 // Sign-up forms — the server half. Form reads, the requirement checks, and the
@@ -570,8 +571,11 @@ export async function checkRequirements({
           break;
         }
         const serverName = cfg.serverName ?? "the organizer's server";
-        const joinAction: RequirementAction | null = cfg.inviteUrl
-          ? { type: "href", href: cfg.inviteUrl, label: "Join Server", external: true }
+        // The organizer typed this invite. It was matched against Discord's
+        // invite form when saved; lib/outbound-links.ts is the second check.
+        const inviteUrl = outboundLink(cfg.inviteUrl);
+        const joinAction: RequirementAction | null = inviteUrl
+          ? { type: "href", href: inviteUrl, label: "Join Server", external: true }
           : null;
         const guild = await checkDiscordGuild(userId, cfg.guildId, headers);
         if (guild.state === "not_linked") {

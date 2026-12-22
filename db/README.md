@@ -43,6 +43,35 @@ scraper's `0019` also adds foreign keys, unique indexes and its run log
 (`cen_runs`, `cen_run_errors`); none of those are mirrored here, and the Commons
 never reads the run tables.
 
+**Scraper migration `0020` ("page data", December 2026) is mirrored for two
+columns only**, `ext_tournaments.entry_requirement` and
+`ext_tournaments.forfeits` (drizzle-cen `0018`), because those are the two a
+page reads. Both hold `'site only'` where the provider shows the fact on its
+website and its API does not return it (FACEIT: only its keyed API is read).
+The Details panel shows "Check on FACEIT ↗" for each; an unknown is never
+shown as "free" or as "no forfeits". On a cen-sql without the columns they
+read as their own names, which `addedText` treats as no value. The rest of
+`0020` exists so the scraper keeps everything a provider's page shows. What is
+there for the first page that wants it (declare the column here in that
+change, coerced on read):
+
+| Table | Added by `0020` |
+| --- | --- |
+| `ext_tournaments` | `organizer_id` (the account id at the provider: with `source`, the key of `ext_organizers`), `is_online`, `venue_name`, `venue_address`, `addr_state`, `postal_code`, `lat`, `lng`, `timezone`, `registration_opens_at`, `checkin_starts_at`, `checkin_ends_at`, `entrant_cap` (FACEIT slots, never a head count), `entry_fee` + `currency` (a fee for the whole tournament: LeagueOS team fee), `entry_requirement` and `forfeits` (mirrored, above), `rules`, `streams_json` (every channel), `prizes_json`, `details_json` (the rest of what the provider returns, kept as sent) |
+| `ext_events` | `start_at`, `is_online`, `entry_fee` (start.gg charges per event), `team_size_min`, `team_size_max`, `rules`, `prizes_json` (start.gg's per-place payouts), `details_json` |
+| `ext_matches` | `started_at`, `finished_at` (the match's own stamps; `scheduled_at` stays where the calendar puts it), `best_of`, `games_json` (`[{n,winner,s1,s2,map}]`: FACEIT and LeagueOS maps; start.gg games are not collected, see the scraper's startgg.ts) |
+| `ext_standings` | `seed` (start.gg) |
+| `ext_organizers` (new) | One row per organizer account: name, profile link, logo, banner, description, `links_json`, follower count, `stats_json`. The planned organizer page's table |
+| `ext_leagues`, `ext_league_events` (new) | start.gg leagues and which events each holds, read from the league's own list (a start.gg event never names its league). `ext_leagues.organizer_id` is the league's owner |
+| `ext_people`, `ext_participants`, `ext_people_sync` (new) | **Personal data, never read by the Commons.** Who entered each event and what their account returns (real name, birthday, pronouns, place, connected accounts). Collected for completeness by the owner's decision (2026-12-22), shown nowhere, and kept in tables of their own so all of it can be deleted in one statement. Do not declare them in `db/cen-schema.ts` |
+
+Three values in the projection are a provider fact read another way, each by
+the owner's decision and documented where the scraper computes it. They are
+not stand-ins for a missing field: a FACEIT `end_at` is the finish of the
+championship's last match (FACEIT has no end date), a FACEIT team size is the
+roster size its matches list, and a LeagueOS `country` is the country most of
+the season's schools are in (LeagueOS gives a league no region).
+
 **Reading a column the scraper has not added yet.** The two repos deploy
 separately, so a new column must read safely before production cen-sql has it.
 D1 does not fail such a query: Drizzle double-quotes identifiers, and D1 reads
@@ -54,12 +83,15 @@ rule for the next column is the same: coerce it, and never test its raw
 truthiness.
 
 `ext_matches.scheduled_at` is nullable by design: start.gg often leaves a
-pending set's `startedAt` empty. FACEIT rarely stamps an individual match, but
-the scraper backfills each match from its championship's per-round `schedule`
-(round → date), so most FACEIT matches carry an approximate round-level time
-instead of none; genuinely-undated rows still render under **Date TBD** rather
-than inventing a time. `banner_url` comes from FACEIT (the championship
-`cover_image`, else the **organizer's** cover/avatar — most championships leave
+pending set's `startedAt` empty, and a FACEIT match carries only its own
+scheduled or start time. Until December 2026 the scraper filled an untimed
+FACEIT match from its championship's per-round `schedule`; that was the
+round's planned date standing in for the match's, and it was removed with the
+other stand-ins, so rows written since hold a time only when the match has
+one. Undated rows render under **Date TBD**. `banner_url` comes from FACEIT
+(the championship's own `cover_image`, background or avatar; since December
+2026 a championship with no art of its own has no banner, where the scraper
+used to store the **organizer's** cover/avatar — most championships leave
 their own image empty even when the site shows the organizer's banner) or
 start.gg's banner image; `description` comes from the FACEIT championship blurb
 or start.gg's `rules` field (the organizer's about/details text). The branded

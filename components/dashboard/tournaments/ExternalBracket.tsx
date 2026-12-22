@@ -14,6 +14,7 @@ import {
   advancementEdges,
   externalScoreLabels,
 } from "@/components/dashboard/tournaments/tournament-view-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 // The branded bracket for an external (start.gg / FACEIT) tournament. It reuses
 // the internal BracketView's column + connector styling (the ff-bracket__*
@@ -190,10 +191,10 @@ function MatchCard({ match }: { match: ExternalTournamentMatch }) {
       />
     </div>
   );
-  return match.url ? (
+  return outboundLink(match.url) ? (
     <a
       className="ff-bracket__match-link"
-      href={match.url}
+      href={match.url ?? undefined}
       target="_blank"
       rel="noreferrer noopener"
       data-ga-link="match"

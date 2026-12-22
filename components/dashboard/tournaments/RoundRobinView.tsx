@@ -14,6 +14,7 @@ import {
   SCORE_FORFEIT,
   SCORE_FORFEIT_WIN,
 } from "@/components/dashboard/tournaments/tournament-view-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 // The round-robin view — the first per-format tournament view (routed to by the
 // format framework's `roundrobin` kind). Three linked pieces on one panel:
@@ -461,10 +462,10 @@ export function MatchDetailPopup({
           {match.timeLabel ? (
             <p className="ff-rr-detail__time">{match.timeLabel}</p>
           ) : null}
-          {match.url ? (
+          {outboundLink(match.url) ? (
             <a
               className="ff-btn ff-btn--outline ff-btn--sm"
-              href={match.url}
+              href={match.url ?? undefined}
               target="_blank"
               rel="noreferrer noopener"
               data-ga-link="match"

@@ -27,6 +27,7 @@ import {
   TOURNAMENT_STATUS_LABELS,
   tournamentPath,
 } from "@/lib/tournaments-shared";
+import { outboundLink } from "@/lib/outbound-links";
 
 export const dynamic = "force-dynamic";
 
@@ -93,10 +94,10 @@ async function TournamentContent({ tournamentId }: { tournamentId: string }) {
               Public Bracket
             </a>
           ) : null}
-          {tournament.externalUrl ? (
+          {outboundLink(tournament.externalUrl) ? (
             <a
               className="ff-btn ff-btn--outline ff-btn--sm"
-              href={tournament.externalUrl}
+              href={tournament.externalUrl ?? undefined}
               target="_blank"
               rel="noreferrer noopener"
             >

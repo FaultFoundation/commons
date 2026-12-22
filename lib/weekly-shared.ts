@@ -25,9 +25,10 @@ export const WEEKLY_WEEKS = 5;
 const WEEK_STARTS_ON = 5;
 
 /** A game lists every new tournament up to this many. Past it — Smash sees
-    ~200 uploads a week even limited to US + online — the card lists its
-    `OVERFLOW_LISTED` soonest-starting (fresh uploads rarely have entrants yet,
-    so size says little) and links to the rest, so one game can't bury the
+    ~200 uploads a week even limited to US + online — the card lists the
+    `OVERFLOW_LISTED` with the most entrants, biggest first (decided
+    2026-12-21: of two hundred locals, the ones people have signed up for are
+    the ones worth a line), and links to the rest, so one game can't bury the
     others. */
 export const LIST_ALL_UP_TO = 15;
 export const OVERFLOW_LISTED = 8;
@@ -329,6 +330,12 @@ const soonestFirst = (a: Folded, b: Folded) =>
   b.lead.entrantCount - a.lead.entrantCount ||
   a.lead.name.localeCompare(b.lead.name);
 
+/** Most entrants first, for choosing what a card past the cap lists. Fresh
+    uploads often have none yet; among equals the soonest start leads, so a
+    week where nobody has signed up anywhere reads as it always did. */
+const biggestFirst = (a: Folded, b: Folded) =>
+  b.lead.entrantCount - a.lead.entrantCount || soonestFirst(a, b);
+
 /** Rows that are one tournament share `${source}:${sourceTournamentId}`;
     anything without one (an internal tournament) is its own. */
 function fold(rows: readonly Dated[]): Folded[] {
@@ -457,7 +464,10 @@ export function buildWeeklyRoundup(
       // A tournament is ongoing if any of its rows was; fold first so one with
       // two titles running counts once.
       const ongoing = fold(pool.filter((t) => t.startDay < start && t.endDay >= start)).length;
-      const listed = fresh.length > LIST_ALL_UP_TO ? fresh.slice(0, OVERFLOW_LISTED) : fresh;
+      const listed =
+        fresh.length > LIST_ALL_UP_TO
+          ? fresh.slice().sort(biggestFirst).slice(0, OVERFLOW_LISTED)
+          : fresh;
       // "+N more" can only land on a filtered list when it's one game; a
       // family (Smash's several titles) has no single `?game=` to name.
       const names = new Set(fresh.flatMap((f) => f.rows.map((t) => t.game)));

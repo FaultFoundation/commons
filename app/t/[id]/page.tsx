@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { JsonLd } from "@/components/JsonLd";
 import { BracketView } from "@/components/tournaments/BracketView";
 import { RoundRobinView } from "@/components/dashboard/tournaments/RoundRobinView";
@@ -91,6 +92,7 @@ export default async function PublicBracketPage({
           on, so its views and outbound clicks are reported like the portal
           page's (the tracker counts clicks inside `data-ga-scope`). */}
       <TournamentLinkTracker id={tournament.id} name={tournament.name} game={game} />
+      <Breadcrumbs items={seo.crumbs} />
       <header className="ff-bracket-page__head">
         <h1 className="ff-bracket-page__title">{tournament.name}</h1>
         <p className="ff-bracket-page__sub">

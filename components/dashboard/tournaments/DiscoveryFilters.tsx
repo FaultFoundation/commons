@@ -20,7 +20,13 @@ import {
   type DiscoveryFacetCounts,
   type DiscoveryFilters as Filters,
 } from "@/lib/discovery-shared";
-import { regionLabel } from "@/lib/seo-shared";
+import {
+  REGION_GROUPS,
+  isCountryCode,
+  isRegionGroup,
+  regionGroupOfKey,
+  regionName,
+} from "@/lib/regions-shared";
 import type { TournamentListEntry } from "./TournamentList";
 
 /** Everything the popover needs to know about the list it filters. */
@@ -33,8 +39,10 @@ export type DiscoveryFacetsModel = {
   available: DiscoveryFacetCounts;
   /** The Games entries, families folded, most tournaments first. */
   gameGroups: { family: string | null; games: string[] }[];
-  /** Region codes on offer, most tournaments first. */
-  countries: string[];
+  /** The Region entries, most tournaments first: each region group with the
+      countries (and FACEIT sub-regions) beneath it, then the places in no
+      group, one entry each. Keys are `regionKeys` (lib/regions-shared.ts). */
+  regions: { group: string | null; keys: string[] }[];
 };
 
 const NO_FOLLOWS: string[] = [];
@@ -103,18 +111,29 @@ export function useDiscoveryFacets<T extends TournamentListEntry>({
     [items, filters, games, follows, inView, groupKey, familyOf],
   );
 
-  const countries = useMemo(() => {
+  const regions = useMemo(() => {
     const has = available.countries;
-    const codes = Object.keys(has).filter(Boolean);
-    for (const code of filters.countries) if (!codes.includes(code)) codes.push(code);
-    return codes.sort(
-      (a, b) =>
-        (has[b] ?? 0) - (has[a] ?? 0) ||
-        regionLabel(a).localeCompare(regionLabel(b)),
-    );
+    const keys = Object.keys(has).filter(Boolean);
+    // A selected key with nothing in view is still listed, so it can be
+    // turned off.
+    for (const key of filters.countries) if (!keys.includes(key)) keys.push(key);
+    const mostFirst = (a: string, b: string) =>
+      (has[b] ?? 0) - (has[a] ?? 0) || regionName(a).localeCompare(regionName(b));
+    const beneath = (group: string) =>
+      keys.filter((key) => regionGroupOfKey(key) === group).sort(mostFirst);
+    const groups = REGION_GROUPS.map((group) => group.slug as string)
+      .filter((slug) => keys.includes(slug) || beneath(slug).length > 0)
+      .sort(mostFirst);
+    return [
+      ...groups.map((group) => ({ group, keys: beneath(group) })),
+      ...keys
+        .filter((key) => !isRegionGroup(key) && !regionGroupOfKey(key))
+        .sort(mostFirst)
+        .map((key) => ({ group: null, keys: [key] })),
+    ];
   }, [available, filters.countries]);
 
-  return { counts, available, gameGroups, countries };
+  return { counts, available, gameGroups, regions };
 }
 
 /**
@@ -348,18 +367,9 @@ export function DiscoveryFilters({
               onChange={(days) => onChange({ ...value, days })}
             />
 
-            {facets.countries.length > 0 ? (
-              <Checklist
-                title="Region"
-                noun="regions"
-                // Codes are a mix of ISO countries and FACEIT server regions;
-                // show the names the region pages are titled with.
-                entries={facets.countries.map((code) => ({
-                  family: null,
-                  games: [code],
-                }))}
-                choices={value.countries.length}
-                labelFor={regionLabel}
+            {facets.regions.length > 0 ? (
+              <RegionChecklist
+                entries={facets.regions}
                 counts={counts.countries}
                 selected={new Set(value.countries)}
                 onChange={(countries) => onChange({ ...value, countries })}
@@ -596,11 +606,15 @@ function Option({
   label,
   count,
   checked,
+  locked = false,
   onToggle,
 }: {
   label: string;
   count: number;
   checked: boolean;
+  /** Shown checked and not changeable: implied by a choice above it (a
+      country under a region group that is selected whole). */
+  locked?: boolean;
   onToggle: () => void;
 }) {
   return (
@@ -609,13 +623,161 @@ function Option({
         <input
           type="checkbox"
           checked={checked}
-          disabled={!checked && count === 0}
+          disabled={locked || (!checked && count === 0)}
           onChange={onToggle}
         />
         <span className="ff-fopt__name">{label}</span>
         <Count n={count} />
         <span className="ff-fopt__slot" aria-hidden="true" />
       </label>
+    </li>
+  );
+}
+
+/**
+ * The Region facet: region groups (North America, Europe…), each opening to
+ * the countries beneath it, then the places that belong to no group. A group
+ * is ONE choice, not a shortcut for its countries: its key matches every
+ * tournament in the region, including countries that have nothing in view
+ * today, and it is the choice the address bar can name
+ * (`?region=north-america`). The list is short (six groups and a few FACEIT
+ * regions), so there is no "Show all".
+ */
+function RegionChecklist({
+  entries,
+  counts,
+  selected,
+  onChange,
+}: {
+  entries: { group: string | null; keys: string[] }[];
+  counts: Record<string, number>;
+  selected: ReadonlySet<string>;
+  onChange: (next: string[]) => void;
+}) {
+  function toggle(key: string) {
+    onChange(
+      selected.has(key) ? [...selected].filter((v) => v !== key) : [...selected, key],
+    );
+  }
+  return (
+    <FilterSection
+      title="Region"
+      action={
+        selected.size > 0 ? (
+          <button
+            type="button"
+            className="ff-filtersec__clear"
+            onClick={() => onChange([])}
+          >
+            Clear {selected.size}
+          </button>
+        ) : null
+      }
+    >
+      <ul className="ff-fopts" aria-label="Region">
+        {entries.map((entry) =>
+          entry.group && entry.keys.length > 0 ? (
+            <RegionGroupOption
+              key={entry.group}
+              group={entry.group}
+              members={entry.keys}
+              counts={counts}
+              selected={selected}
+              onToggle={toggle}
+            />
+          ) : (
+            <Option
+              key={entry.group ?? entry.keys[0]}
+              label={regionName(entry.group ?? entry.keys[0])}
+              count={counts[entry.group ?? entry.keys[0]] ?? 0}
+              checked={selected.has(entry.group ?? entry.keys[0])}
+              onToggle={() => toggle(entry.group ?? entry.keys[0])}
+            />
+          ),
+        )}
+      </ul>
+    </FilterSection>
+  );
+}
+
+/**
+ * A region group's row: its checkbox selects the whole region, the rest of
+ * the row opens the countries beneath. While the region is selected its
+ * countries show as covered by it. It opens already expanded when the member
+ * picked countries inside it rather than the region, so their choice is
+ * visible on reopening the popover.
+ */
+function RegionGroupOption({
+  group,
+  members,
+  counts,
+  selected,
+  onToggle,
+}: {
+  group: string;
+  members: string[];
+  counts: Record<string, number>;
+  selected: ReadonlySet<string>;
+  onToggle: (key: string) => void;
+}) {
+  const whole = selected.has(group);
+  const chosen = members.filter((m) => selected.has(m)).length;
+  const [open, setOpen] = useState(!whole && chosen > 0);
+  const listId = useId();
+  const count = counts[group] ?? 0;
+  const name = regionName(group);
+  const noun = members.every((m) => isCountryCode(m.toUpperCase()))
+    ? ["country", "countries"]
+    : ["place", "places"];
+
+  return (
+    <li
+      className="ff-fopt ff-fopt--family"
+      data-empty={count === 0 ? "" : undefined}
+    >
+      <div className="ff-fopt__row">
+        <input
+          type="checkbox"
+          checked={whole}
+          aria-label={`All of ${name}`}
+          disabled={!whole && count === 0}
+          onChange={() => onToggle(group)}
+        />
+        <button
+          type="button"
+          className="ff-fopt__expand"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span className="ff-fopt__name">
+            {name}
+            <span className="ff-fopt__sub">
+              {!whole && chosen > 0
+                ? `${chosen} of ${members.length} ${noun[1]}`
+                : `${members.length} ${members.length === 1 ? noun[0] : noun[1]}`}
+            </span>
+          </span>
+          <Count n={count} />
+          <span className="ff-fopt__slot">
+            <Chevron open={open} />
+          </span>
+        </button>
+      </div>
+      {open ? (
+        <ul className="ff-fopts ff-fopts--nested" id={listId} aria-label={name}>
+          {members.map((member) => (
+            <Option
+              key={member}
+              label={regionName(member)}
+              count={counts[member] ?? 0}
+              checked={whole || selected.has(member)}
+              locked={whole}
+              onToggle={() => onToggle(member)}
+            />
+          ))}
+        </ul>
+      ) : null}
     </li>
   );
 }

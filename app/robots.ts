@@ -25,7 +25,6 @@ export default function robots(): MetadataRoute.Robots {
         // would then post one without its card.
         disallow: [
           "/home/",
-          "/schedule/",
           "/teams/",
           "/account/",
           "/series/",

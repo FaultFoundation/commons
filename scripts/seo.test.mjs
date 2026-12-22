@@ -161,6 +161,77 @@ test("region codes read as places, FACEIT regions winning the NA/SA collisions",
   assert.equal(seo.isCountryCode("EU"), false);
 });
 
+test("region groups: one table places every stored value, and one rule says what is indexed", () => {
+  const regions = load("@/lib/regions-shared");
+  const read = (country, source) => plain(regions.readRegion(country, source));
+  assert.deepEqual(read("US", "startgg"), { group: "north-america", code: "US" });
+  assert.deepEqual(read("NA", "faceit"), { group: "north-america", code: null });
+  assert.deepEqual(read("Oceania", "faceit"), { group: "oceania", code: null });
+  assert.deepEqual(read("EUW", "faceit"), { group: "europe", code: "EUW" });
+  assert.deepEqual(read("SA", "startgg"), { group: "middle-east-and-africa", code: null }, "Saudi Arabia");
+  assert.deepEqual(read("SA", "faceit"), { group: "south-america", code: null });
+  assert.deepEqual(read("EMEA", "faceit"), { group: null, code: "EMEA" });
+  assert.deepEqual(read("GLOBAL", "faceit"), { group: null, code: "GLOBAL" });
+  assert.deepEqual(read(null, "leagueos"), { group: null, code: null });
+  assert.equal(regions.storedRegionLabel("SA", "startgg"), "Saudi Arabia");
+  assert.equal(regions.canonicalRegionKey("NA"), "north-america");
+  assert.equal(regions.regionName("middle-east-and-africa"), "Middle East and Africa");
+
+  const listed = [
+    { game: "Overwatch", country: "US", source: "startgg", status: "registration" },
+    { game: "Overwatch", country: "NA", source: "faceit", status: "active" },
+    { game: "Overwatch", country: "CA", source: "startgg", status: "completed" },
+    { game: "Rocket League", country: "FR", source: "startgg", status: "registration" },
+    { game: "VALORANT", country: "GLOBAL", source: "faceit", status: "registration" },
+  ];
+  // The group's slug, the old FACEIT address and a country all resolve.
+  const preset = (params) => plain(seo.resolveListPreset(params, listed));
+  assert.equal(preset({ region: "north-america" }).region, "north-america");
+  assert.equal(preset({ region: "na" }).region, "north-america");
+  assert.equal(preset({ region: "us" }).region, "US");
+  assert.equal(preset({ region: "asia" }).unmatched, true);
+  // A group counts every member; a game inside a GROUP is indexable, inside a country not.
+  const page = (game, region) => seo.listPageSeo({ game, region, unmatched: false }, listed);
+  assert.match(page(null, "north-america").description, /2 upcoming now\.$/);
+  assert.equal(page("Overwatch", "north-america").index, true);
+  assert.equal(page("Overwatch", "north-america").canonical, "/tournaments/?game=overwatch&region=north-america");
+  assert.equal(page("Overwatch", "US").index, false);
+  assert.equal(page("Rocket League", "north-america").index, false, "nothing upcoming there");
+  // The sitemap's views are exactly the indexable ones.
+  const views = seo.openListViews(listed);
+  const paths = Array.from(views, (v) => seo.tournamentListPath(v)).sort();
+  assert.deepEqual(paths, [
+    "/tournaments/?game=overwatch",
+    "/tournaments/?game=overwatch&region=north-america",
+    "/tournaments/?game=rocket-league",
+    "/tournaments/?game=rocket-league&region=europe",
+    "/tournaments/?game=valorant",
+    "/tournaments/?region=europe",
+    "/tournaments/?region=fr",
+    "/tournaments/?region=north-america",
+    "/tournaments/?region=us",
+  ]);
+  for (const v of views) assert.equal(page(v.game, v.region).index, true, seo.tournamentListPath(v));
+  // Hubs: the bare list links regions and games; a region its games and countries.
+  const titles = (current) => Array.from(seo.listHubSections(views, current), (sec) => [sec.title, Array.from(sec.links, (l) => l.name)]);
+  assert.deepEqual(plain(titles({})), [
+    ["Regions", ["North America", "Europe"]],
+    ["Games", ["Overwatch", "Rocket League", "VALORANT"]],
+  ]);
+  assert.deepEqual(plain(titles({ region: "north-america" })), [
+    ["Games in North America", ["Overwatch"]],
+    ["Countries", ["United States"]],
+  ]);
+  assert.deepEqual(plain(titles({ game: "Overwatch" })), [["Overwatch by region", ["North America"]]]);
+  // The filter matches a group's members and counts them under it.
+  const d = load("@/lib/discovery-shared");
+  const inGroup = (t) => d.matchesDiscovery({ id: "x", name: "x", startsAt: null, featured: false, ...t }, { ...d.EMPTY_FILTERS, countries: ["north-america"] }, [], 0);
+  assert.equal(inGroup(listed[0]), true);
+  assert.equal(inGroup(listed[1]), true);
+  assert.equal(inGroup(listed[3]), false);
+  assert.deepEqual(plain(d.asDiscoveryFilters({ countries: ["NA", "US"] }).countries), ["north-america", "US"]);
+});
+
 test("tournament titles and descriptions use only structured facts", () => {
   assert.equal(seo.tournamentTitle("Winter Clash", "Overwatch"), "Esports Commons | Overwatch – Winter Clash Results and Bracket");
   assert.equal(seo.tournamentTitle("ECG Summerfest - Overwatch", "Overwatch"), "Esports Commons | ECG Summerfest - Overwatch Results and Bracket");
@@ -194,6 +265,132 @@ test("tournament titles and descriptions use only structured facts", () => {
     }),
     "Esports tournament, online. Hosted on FACEIT. See the bracket, standings and results.",
   );
+});
+
+test("a tournament's breadcrumb puts the region before the game", () => {
+  const trail = (t) => plain(seo.tournamentCrumbs({ name: "Winter Clash", path: "/tournaments/winter-clash/", ...t }));
+  assert.deepEqual(trail({ game: "Overwatch", region: "US" }), [
+    { name: "Esports Commons", path: "/" },
+    { name: "Tournaments", path: "/tournaments/" },
+    { name: "North America", path: "/tournaments/?region=north-america" },
+    { name: "Overwatch", path: "/tournaments/?game=overwatch&region=north-america" },
+    { name: "Winter Clash", path: "/tournaments/winter-clash/" },
+  ]);
+  // A FACEIT server region that is a whole group is that group.
+  assert.deepEqual(
+    trail({ game: "Overwatch", region: "EU", source: "faceit" })[2],
+    { name: "Europe", path: "/tournaments/?region=europe" },
+  );
+  // NA is FACEIT's North America, and Namibia from a source that writes countries.
+  assert.equal(trail({ game: null, region: "NA", source: "faceit" })[2].name, "North America");
+  assert.equal(trail({ game: null, region: "NA", source: "startgg" })[2].name, "Middle East and Africa");
+  // A region spanning groups is its own step, and the game step is the game's own list.
+  assert.deepEqual(trail({ game: "Overwatch", region: "EMEA", source: "faceit" }).slice(2, 4), [
+    { name: "Europe, the Middle East and Africa", path: "/tournaments/?region=emea" },
+    { name: "Overwatch", path: "/tournaments/?game=overwatch" },
+  ]);
+});
+
+test("the region step is left out when the data names no place", () => {
+  const names = (t) =>
+    Array.from(
+      seo.tournamentCrumbs({ name: "Winter Clash", path: "/t/123456/", ...t }),
+      (step) => step.name,
+    );
+  // No region stored (LeagueOS, our own tournaments, many online events).
+  assert.deepEqual(names({ game: "Overwatch", region: null }), [
+    "Esports Commons", "Tournaments", "Overwatch", "Winter Clash",
+  ]);
+  assert.deepEqual(names({ game: "Overwatch", region: "  " }), [
+    "Esports Commons", "Tournaments", "Overwatch", "Winter Clash",
+  ]);
+  // GLOBAL is "anywhere", not a place.
+  assert.deepEqual(names({ game: "Overwatch", region: "GLOBAL" }), [
+    "Esports Commons", "Tournaments", "Overwatch", "Winter Clash",
+  ]);
+  // Neither a region nor a game.
+  assert.deepEqual(names({ game: null, region: null }), [
+    "Esports Commons", "Tournaments", "Winter Clash",
+  ]);
+});
+
+test("the list's breadcrumb names the filter it shows, region first", () => {
+  const trail = (filter) => plain(seo.listCrumbs(filter)).map(({ name, path }) => ({ name, path }));
+  assert.deepEqual(trail(), [
+    { name: "Esports Commons", path: "/" },
+    { name: "Tournaments", path: "/tournaments/" },
+  ]);
+  assert.deepEqual(trail({ game: "Overwatch", region: null }).slice(2), [
+    { name: "Overwatch", path: "/tournaments/?game=overwatch" },
+  ]);
+  // A country sits beneath its region group.
+  assert.deepEqual(trail({ game: null, region: "CA" }).slice(2), [
+    { name: "North America", path: "/tournaments/?region=north-america" },
+    { name: "Canada", path: "/tournaments/?region=ca" },
+  ]);
+  assert.deepEqual(trail({ game: "Overwatch", region: "europe" }).slice(2), [
+    { name: "Europe", path: "/tournaments/?region=europe" },
+    { name: "Overwatch", path: "/tournaments/?game=overwatch&region=europe" },
+  ]);
+  // Each step of the list's trail carries the view it is, for an in-page click.
+  assert.deepEqual(plain(seo.listCrumbs({ region: "CA" })[2].filter), { game: null, region: "north-america" });
+  // Both: the region's own view, then the page itself.
+  assert.deepEqual(trail({ game: "Overwatch", region: "CA" }).slice(2), [
+    { name: "North America", path: "/tournaments/?region=north-america" },
+    { name: "Canada", path: "/tournaments/?region=ca" },
+    { name: "Overwatch", path: "/tournaments/?game=overwatch&region=ca" },
+  ]);
+  // On its own filter page GLOBAL is the page, so it is named.
+  assert.deepEqual(trail({ region: "GLOBAL" }).slice(2), [
+    { name: "Global", path: "/tournaments/?region=global" },
+  ]);
+  assert.deepEqual(plain(seo.pageCrumbs("Weekly Roundup", "/weekly/")), [
+    { name: "Esports Commons", path: "/" },
+    { name: "Weekly Roundup", path: "/weekly/" },
+  ]);
+});
+
+test("the structured breadcrumb is the trail the page shows", () => {
+  const { externalTournamentSeo, breadcrumbJsonLd } = load("@/lib/seo");
+  const page = externalTournamentSeo({
+    id: "startgg:956899:g44087",
+    source: "startgg",
+    name: "Winter Clash",
+    game: "Overwatch",
+    city: "Pessac",
+    country: "FR",
+    status: "registration",
+    startAt: new Date("2026-12-20T23:00:00Z"),
+    endAt: null,
+    organizer: "ECG",
+    organizerUrl: "https://www.start.gg/user/abc",
+    url: "https://www.start.gg/tournament/winter-clash",
+    bannerUrl: null,
+    numAttendees: 6,
+  });
+  assert.deepEqual(
+    Array.from(page.crumbs, (step) => step.name),
+    ["Esports Commons", "Tournaments", "Europe", "Overwatch", "Winter Clash"],
+  );
+  const list = page.jsonLd.find((item) => item["@type"] === "BreadcrumbList");
+  assert.deepEqual(plain(list), plain(breadcrumbJsonLd(page.crumbs)));
+  assert.deepEqual(
+    plain(list.itemListElement.map((item) => [item.position, item.name, item.item])),
+    [
+      [1, "Esports Commons", "https://commons.fault.foundation/"],
+      [2, "Tournaments", "https://commons.fault.foundation/tournaments/"],
+      [3, "Europe", "https://commons.fault.foundation/tournaments/?region=europe"],
+      [4, "Overwatch", "https://commons.fault.foundation/tournaments/?game=overwatch&region=europe"],
+      [5, "Winter Clash", "https://commons.fault.foundation/tournaments/winter-clash-overwatch-startgg_956899_g44087/"],
+    ],
+  );
+  // The organizer in the Event is the stored one, and absent when none is.
+  const event = page.jsonLd.find((item) => item["@type"] === "Event");
+  assert.deepEqual(plain(event.organizer), {
+    "@type": "Organization",
+    name: "ECG",
+    url: "https://www.start.gg/user/abc",
+  });
 });
 
 // ---------------------------------------------------------------------------

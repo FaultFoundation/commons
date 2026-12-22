@@ -25,15 +25,15 @@ import {
   DEFAULT_OG_IMAGE,
   SITE_NAME,
   SITE_ORIGIN,
-  isCountryCode,
   previewMetadata,
-  regionLabel,
+  tournamentCrumbs,
   tournamentDescription,
-  tournamentListPath,
   tournamentTitle,
   tournamentVenue,
+  type Crumb,
   type TournamentVenue,
 } from "@/lib/seo-shared";
+import { countryLabel } from "@/lib/regions-shared";
 import { getTournament, type TournamentRow } from "@/lib/tournaments";
 import {
   canonicalTournamentPath,
@@ -92,7 +92,9 @@ export function websiteJsonLd(): JsonLdObject {
   };
 }
 
-export function breadcrumbJsonLd(items: { name: string; path: string }[]): JsonLdObject {
+/** A trail (lib/seo-shared.ts `tournamentCrumbs`, `listCrumbs`, `pageCrumbs`)
+    as a schema.org BreadcrumbList: the same steps the page shows. */
+export function breadcrumbJsonLd(items: Crumb[]): JsonLdObject {
   return {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -105,29 +107,21 @@ export function breadcrumbJsonLd(items: { name: string; path: string }[]): JsonL
   };
 }
 
-/** Home > Tournaments > {Game} > {Tournament}, the game step linking its
-    filtered list. */
-function tournamentBreadcrumb(name: string, game: string | null, canonical: string) {
-  return breadcrumbJsonLd([
-    { name: SITE_NAME, path: "/" },
-    { name: "Tournaments", path: "/tournaments/" },
-    ...(game ? [{ name: game, path: tournamentListPath({ game }) }] : []),
-    { name, path: canonical },
-  ]);
-}
-
 function eventLocation(venue: TournamentVenue, onlineUrl: string): JsonLdObject {
   if (venue.kind === "online") return { "@type": "VirtualLocation", url: onlineUrl };
   const country = venue.country;
   const address: JsonLdObject = { "@type": "PostalAddress" };
   if (venue.kind === "in-person") address.addressLocality = venue.city;
+  // A venue's country comes from a source that writes ISO countries (FACEIT,
+  // whose "NA" and "SA" are server regions, is always online), so two letters
+  // here are a country code whatever FACEIT uses them for.
   if (country) {
-    if (isCountryCode(country)) address.addressCountry = country;
-    else address.addressRegion = regionLabel(country);
+    if (/^[A-Z]{2}$/.test(country)) address.addressCountry = country;
+    else address.addressRegion = countryLabel(country);
   }
   return {
     "@type": "Place",
-    name: venue.kind === "in-person" ? venue.city : regionLabel(venue.country),
+    name: venue.kind === "in-person" ? venue.city : countryLabel(venue.country),
     address,
   };
 }
@@ -191,7 +185,13 @@ function eventJsonLd(e: {
   };
 }
 
-export type TournamentSeo = { metadata: Metadata; jsonLd: JsonLdObject[] };
+export type TournamentSeo = {
+  metadata: Metadata;
+  jsonLd: JsonLdObject[];
+  /** The page's visible breadcrumb; the BreadcrumbList in `jsonLd` is made
+      from this same list. */
+  crumbs: Crumb[];
+};
 
 /** Discord-sourced tournaments are experimental and series-only; test events
     are dropped from the list. Both stay reachable by URL, out of the index. */
@@ -229,7 +229,17 @@ export function externalTournamentSeo(t: ExternalTournamentDetail): TournamentSe
       : null,
     sourceUrl: httpUrl(t.url),
   });
+  // The region step is the group the stored country / provider region falls
+  // in, read for the source that stored it, or no step at all.
+  const crumbs = tournamentCrumbs({
+    name: t.name,
+    game: t.game,
+    region: t.country,
+    source: t.source,
+    path: canonical,
+  });
   return {
+    crumbs,
     metadata: {
       title: { absolute: title },
       description,
@@ -244,7 +254,7 @@ export function externalTournamentSeo(t: ExternalTournamentDetail): TournamentSe
       }),
       ...(isDiscordSourced(t) || isTestTournamentName(t.name) ? NOINDEX : {}),
     },
-    jsonLd: [...(event ? [event] : []), tournamentBreadcrumb(t.name, t.game, canonical)],
+    jsonLd: [...(event ? [event] : []), breadcrumbJsonLd(crumbs)],
   };
 }
 
@@ -288,7 +298,10 @@ export async function internalTournamentSeo(t: TournamentRow): Promise<Tournamen
     organizer: { name: SOURCE_LABELS.commons, url: "https://fault.foundation/" },
     sourceUrl: null,
   });
+  // Our own tournaments record no place, so their trail has no region step.
+  const crumbs = tournamentCrumbs({ name: t.name, game, region: null, path: canonical });
   return {
+    crumbs,
     metadata: {
       title: { absolute: title },
       description,
@@ -303,7 +316,7 @@ export async function internalTournamentSeo(t: TournamentRow): Promise<Tournamen
       }),
       ...(isTestTournamentName(t.name) ? NOINDEX : {}),
     },
-    jsonLd: [...(event ? [event] : []), tournamentBreadcrumb(t.name, game, canonical)],
+    jsonLd: [...(event ? [event] : []), breadcrumbJsonLd(crumbs)],
   };
 }
 

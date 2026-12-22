@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 
-import { listPageSeo, tournamentListPath, SITE_ORIGIN } from "@/lib/seo-shared";
+import { SCHEDULE_PATH } from "@/lib/public-paths";
+import { openListViews, tournamentListPath, SITE_ORIGIN } from "@/lib/seo-shared";
 import { loadTournamentEntries } from "@/lib/tournament-entries";
 import {
   canonicalTournamentPath,
@@ -25,17 +26,18 @@ const MAX_URLS = 50_000;
 
 /**
  * The indexable pages: the landing page, the public tournament list, the
- * Weekly Roundup (its weeks are #fragments, so it is one URL), the list's
- * single-filter views (`?game=…`, `?region=…`), and every listed tournament at
- * its canonical URL. Built on each request from the cached list, so a
- * tournament the scraper adds shows up within the list cache's TTL — nothing
- * here is maintained by hand.
+ * Weekly Roundup (its weeks are #fragments, so it is one URL), the Schedule,
+ * the list's filter views (`?game=…`, `?region=…`, and a game inside a region
+ * group), and every listed tournament at its canonical URL. Built on each
+ * request from the cached list, so a tournament the scraper adds shows up
+ * within the list cache's TTL — nothing here is maintained by hand.
  *
  * - Tournament URLs come from `canonicalTournamentPath` — the same builder as
  *   the pages' canonical tags, so the two never disagree.
- * - A filter view is listed only when `listPageSeo` — the function that writes
- *   that page's robots tag — calls it indexable: one game or one region, with
- *   something upcoming. A sitemap URL that answers noindex is wasted crawl.
+ * - The filter views are `openListViews`: the ones `listViewIndexable`, the
+ *   rule behind each page's robots tag, calls indexable. One game, one region
+ *   or place, or a game inside a region group, each with something upcoming.
+ *   A sitemap URL that answers noindex is wasted crawl.
  * - Cancelled tournaments and ones that ended with no entrants stay in, by
  *   decision (2026-12-18): they are part of the record people search for.
  * - `lastModified` only where it's honest: a concluded tournament's results
@@ -55,20 +57,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_ORIGIN}/` },
     { url: `${SITE_ORIGIN}/tournaments/` },
     { url: `${SITE_ORIGIN}${WEEKLY_PATH}` },
+    { url: `${SITE_ORIGIN}${SCHEDULE_PATH}` },
   ];
   try {
     const listed = withoutDiscordSourced(await loadTournamentEntries());
 
-    const games = [...new Set(listed.map((t) => t.game).filter((g): g is string => Boolean(g)))];
-    const regions = [
-      ...new Set(listed.map((t) => t.country).filter((c): c is string => Boolean(c))),
-    ];
-    const filters: MetadataRoute.Sitemap = [
-      ...games.sort().map((game) => ({ game, region: null })),
-      ...regions.sort().map((region) => ({ game: null, region })),
-    ]
-      .filter((preset) => listPageSeo({ ...preset, unmatched: false }, listed).index)
-      .map((preset) => ({ url: `${SITE_ORIGIN}${tournamentListPath(preset)}` }));
+    // Sorted so the file reads the same on every request: regions, then games,
+    // then each game inside a region.
+    const rank = (view: { game: string | null; region: string | null }) =>
+      view.game ? (view.region ? 2 : 1) : 0;
+    const filters: MetadataRoute.Sitemap = openListViews(listed)
+      .map((view) => ({ rank: rank(view), path: tournamentListPath(view) }))
+      .sort((a, b) => a.rank - b.rank || a.path.localeCompare(b.path))
+      .map(({ path }) => ({ url: `${SITE_ORIGIN}${path}` }));
 
     const room = MAX_URLS - fixed.length - filters.length;
     if (listed.length > room) {

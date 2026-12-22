@@ -1,4 +1,5 @@
 import { inferAudience } from "@/lib/discovery-audience";
+import { canonicalRegionKey, regionKeys } from "@/lib/regions-shared";
 
 /** Pure discovery rules. Unknown is a first-class value, never "not collegiate". */
 export type DiscoveryFacts = {
@@ -197,9 +198,11 @@ export type DiscoveryFilters = {
   competition: string;
   source: string;
   /** Region is multi-select: an empty list means "any region", otherwise a
-   * tournament matches when its `country` is one of these. Persisted as an array
-   * so it round-trips through localStorage; the popover renders it as a
-   * multi-select dropdown. */
+   * tournament matches when one of its region keys is among these. A key is a
+   * region group ("north-america") or a narrower place as its provider stored
+   * it ("US", "EUW"): see `regionKeys` in lib/regions-shared.ts. Persisted as
+   * an array so it round-trips through localStorage. The name is from when
+   * every key was a country code. */
   countries: string[];
   registration: string;
   days: string;
@@ -270,13 +273,21 @@ export function asDiscoveryFilters(raw: unknown): DiscoveryFilters {
   // Region is an array now. A blob written while it was a single `country`
   // string is migrated into a one-element list rather than silently dropped, so
   // a member's saved region survives the change.
-  const countries = Array.isArray(v.countries)
-    ? v.countries
-        .filter((c): c is string => typeof c === "string" && c.length <= 200)
-        .slice(0, 50)
-    : typeof v.country === "string" && v.country
-      ? [v.country.slice(0, 200)]
-      : [];
+  // A FACEIT region that is now a whole region group ("NA") is upgraded to
+  // the group's key: on its own it would match nothing, and the popover no
+  // longer offers it to be switched off.
+  const countries = [
+    ...new Set(
+      (Array.isArray(v.countries)
+        ? v.countries
+            .filter((c): c is string => typeof c === "string" && c.length <= 200)
+            .slice(0, 50)
+        : typeof v.country === "string" && v.country
+          ? [v.country.slice(0, 200)]
+          : []
+      ).map(canonicalRegionKey),
+    ),
+  ];
   return {
     query: str("query"),
     audience: str("audience"),
@@ -384,7 +395,7 @@ function facetPasses(
     case "countries":
       return (
         !f.countries.length ||
-        (t.country != null && f.countries.includes(t.country))
+        regionKeys(t).some((key) => f.countries.includes(key))
       );
     case "registration":
       return !f.registration || closingSoon(t, now);
@@ -425,7 +436,7 @@ function facetValues(
     case "days":
       return STARTS_WITHIN_DAYS.filter((n) => startsWithin(t, Number(n), now));
     case "countries":
-      return t.country ? [t.country] : [];
+      return regionKeys(t);
     case "registration":
       return closingSoon(t, now) ? ["closing"] : [];
     case "following":

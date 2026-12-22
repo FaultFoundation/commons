@@ -89,11 +89,14 @@ export default async function TournamentPage({
   if (!isTournamentId(id)) {
     const external = await getExternalTournament(id);
     if (!external) notFound();
+    // One trail for both: the links above the hero and the BreadcrumbList.
+    const seo = externalTournamentSeo(external);
     return (
       <>
-        <JsonLd data={externalTournamentSeo(external).jsonLd} />
+        <JsonLd data={seo.jsonLd} />
         <ExternalTournamentView
           tournament={external}
+          crumbs={seo.crumbs}
           shareUrl={`https://${host}${canonicalTournamentPath(external.id, external.name, external.game)}`}
           shareMessage={tournamentShareText(external.name)}
         />
@@ -106,11 +109,15 @@ export default async function TournamentPage({
   if (!tournament || !isPublic(tournament.status)) notFound();
 
   // No JSON-LD here: this page's canonical is `/t/<id>/`, which carries it.
+  // The visible breadcrumb is the same trail; its game lookup is the cached
+  // read the metadata above already made.
+  const { crumbs } = await internalTournamentSeo(tournament);
   return (
     <InternalTournamentView
       tournament={tournament}
       userId={userId}
       host={host}
+      crumbs={crumbs}
     />
   );
 }

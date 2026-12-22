@@ -99,7 +99,8 @@ tournament detail read on a cen-sql with and without the scraper's newest
 columns, a start.gg tournament still opening at the id it had before the
 scraper moved it, and the session-less refresh route: same-origin only, no crawlers,
 `busy` as "not refreshed"), `seo` (readable tournament URLs, list filter presets and their
-indexing rules, the first view the list page is rendered with, which clients
+indexing rules, the breadcrumb a page shows and the BreadcrumbList made from
+it, the first view the list page is rendered with, which clients
 count as crawlers and when a tournament URL is a 404), `analytics` (what Google Analytics may be sent, and the sender
 driven against a fake window and a fake Google tag), `short-links` (every form of `/go/` link, the tags
 each one resolves to as the analytics rules read them, and that none can fail or lead off the site), `weekly` (the Weekly Roundup's upload-date bucketing on Eastern
@@ -235,7 +236,7 @@ row, not by column. Layer comments in the file mark the tiers.
 `lib/teams-shared.ts`, `staff-shared.ts`, `tickets-shared.ts`,
 `registration-shared.ts`, `lfg-shared.ts`, `integrations-shared.ts`,
 `signup-forms-shared.ts`, `analytics-shared.ts`, `seo-shared.ts`,
-`weekly-shared.ts`, `tournament-list-shared.ts` are importable from **client**
+`weekly-shared.ts`, `tournament-list-shared.ts`, `regions-shared.ts` are importable from **client**
 components: they must stay free of server-only imports (db, cloudflare context).
 `next-path.ts`, `public-paths.ts`, `short-links.ts` and `crawlers.ts` follow the
 same rule without the suffix (`crawlers.ts` is also imported by
@@ -551,9 +552,14 @@ link and the **canonical (indexed) URL** for an internal tournament;
 
 ### Public tournament pages, indexing and analytics
 
-The tournament pages and the Weekly Roundup are the portal's only signed-out
-surface: `/tournaments/`, every `/tournaments/<id>/`, the series pages under
-`/tournaments/discovery/`, and `/weekly/`.
+The tournament pages, the Weekly Roundup and the Schedule are the portal's only
+signed-out surface: `/tournaments/`, every `/tournaments/<id>/`, the series
+pages under `/tournaments/discovery/`, `/weekly/` and `/schedule/`. Signed out,
+`/schedule/` is the All Matches calendar alone (the cached, global scraped
+list): a member's own matches and results, their connected accounts and the
+after-paint provider sync are read only with a session, and "Your Matches" is
+replaced by a sign-in link. It is indexed, in the sitemap, and measured as the
+bare path.
 [lib/public-paths.ts](lib/public-paths.ts) `isPublicPortalPath` is the one
 definition — exactly `/tournaments` or `/tournaments/…`, plus `/weekly/` itself
 (no sub-paths: its weeks are `#fragments`), never `/admin/tournaments/` — and it
@@ -677,11 +683,33 @@ has no dotted URL, so the main matcher covers it.
     deliberately NOT made noindex. `?game=<slug>` and `?region=<code>` are the
     same page with one filter preset, rendered filtered on the server (see
     "Remembered view state"), each with its own title, description and
-    self-canonical. A game's slug spells out "+" (`project-plus` for Project+;
+    self-canonical. **Regions are groups** ([lib/regions-shared.ts](lib/regions-shared.ts)):
+    the stored `country` mixes start.gg's ISO countries with FACEIT's server
+    regions, and six region groups (North America, Europe, South America,
+    Asia, Oceania, Middle East and Africa) hold both by a fixed table, nothing
+    inferred. `?region=north-america` lists the United States, Canada, Mexico
+    and FACEIT's NA together; a country page (`?region=us`) sits beneath its
+    group; FACEIT's whole-group codes (`?region=na`) resolve to the group,
+    whose address is the canonical. EMEA, LATAM, APAC and GLOBAL span groups
+    and stay their own pages. NA / SA / ME are FACEIT regions only when FACEIT
+    stored them; from start.gg they are Namibia, Saudi Arabia and Montenegro
+    (`readRegion` takes the source). The Region filter stores region KEYS
+    (`regionKeys`: the group and the narrower place), so a group matches every
+    member and the counts agree. **A game inside a region GROUP is indexable**
+    (`?game=overwatch&region=north-america`, decided 2026-12-21) while it has
+    something upcoming; a game inside one country stays noindex.
+    `listViewIndexable` is the one rule behind the robots tag, the sitemap
+    (`openListViews`) and the **hub links** the list shows under its
+    breadcrumb (`listHubSections`: regions and games on the bare list, a
+    region's games and countries, a game's regions), so none of the three can
+    offer a noindex page. Hub links and the list's own breadcrumb steps are
+    real links answered in place (`showView` in `TournamentList`): the list
+    stays mounted across its own URLs, so a navigation would change the
+    address and not the filter. A game's slug spells out "+" (`project-plus` for Project+;
     it was `project`, which read as a typo beside `project-m`), and an old slug
     still resolves, so its canonical names the new one. Exactly one filter with something upcoming is indexable
-    (`listPageSeo`); a game+region combination, a filter with nothing upcoming,
-    and `GLOBAL` are noindex; a slug that matches nothing listed is noindex with
+    (`listPageSeo`), and so is a game inside a region group; a game inside a
+    country, a filter with nothing upcoming, and `GLOBAL` are noindex; a slug that matches nothing listed is noindex with
     no canonical. Region codes mix start.gg's ISO countries with FACEIT's server
     regions, and `regionLabel` spells both out (FACEIT's reading wins NA/SA).
   - **Canonicals come from `canonicalTournamentPath`**
@@ -709,12 +737,42 @@ has no dotted URL, so the main matcher covers it.
     Event JSON-LD names the same picture (Google flags an Event without an
     image). The homepage
     carries Organization (NGO) + WebSite (site name "Esports Commons") JSON-LD;
-    every tournament carries Event + BreadcrumbList (Home › Tournaments › Game ›
-    Tournament) — on `/t/<id>/` for an internal one, since that is its canonical.
+    every tournament carries Event + BreadcrumbList (next bullet) — on
+    `/t/<id>/` for an internal one, since that is its canonical.
     Online events get `VirtualLocation`; Google gives Event rich results only to
     physical venues, so expect understanding, not a rich result.
     [components/JsonLd.tsx](components/JsonLd.tsx) escapes `<` so organizer text
     can't close the script element.
+  - **Breadcrumbs: one trail, shown and structured.** Every public page says
+    where it sits in the site tree: `Esports Commons › Tournaments › {Region} ›
+    {Game} › {Tournament}`, the region before the game (decided 2026-12-21).
+    The trail is built once, in [lib/seo-shared.ts](lib/seo-shared.ts)
+    (`tournamentCrumbs`, `listCrumbs`, `pageCrumbs`), and both readers take
+    that list: [components/Breadcrumbs.tsx](components/Breadcrumbs.tsx) renders
+    it above the tournament hero, the list's head bar and the roundup, and
+    `breadcrumbJsonLd` turns it into the page's BreadcrumbList. A tournament
+    page gets both from one `TournamentSeo.crumbs`, so they cannot disagree.
+    - The region is the region GROUP the tournament's stored `country` falls
+      in (North America for a US venue and for FACEIT's NA); a FACEIT region
+      spanning groups is its own step.
+      **The step is left out when the data has none** (LeagueOS, our own
+      tournaments, many online start.gg events) and for `GLOBAL`, which is not
+      a place. Nothing stands in for a missing region.
+    - Every step links a page that exists by itself: the region its
+      `?region=` view, and the game step under a region group links that game
+      inside the group, an indexable page. Under a place in no group the game
+      step links the game's own `?game=` view. A country's list page has both
+      steps (North America › United States).
+    - The first step is the site's name, not "Home": in the portal "Home" is
+      the member's board (`/home/`), and this step is the public front page.
+    - On `/tournaments/` the visible trail is the list's own (client), by the
+      same rule as its address bar: a game or region is a step only when
+      exactly one is selected, so it follows the filters. The JSON-LD is the
+      server's, from the URL as requested, and is left out for a slug that
+      names nothing. Only the page that owns its URL shows one, so the pinned
+      Home tile does not.
+    - A series page keeps its own trail in the shell's hero; a tournament
+      embedded in a series renders none.
   - Each tournament page's visible title is its one `<h1>` (the hero); embedded
     in a series, the series shell owns the hero instead.
   - Missing or draft → `{ title, robots: noindex }` and no canonical (the
@@ -951,9 +1009,11 @@ Discord-sourced), run in the page's server render and covered by
   `LIST_ALL_UP_TO` (15), soonest start first, each with when it starts, when
   sign-ups close (if the provider says, and it isn't the start day) and its
   entrants. Past 15 (Smash, about 200 a week even limited to US + online) it
-  lists the `OVERFLOW_LISTED` (8) soonest-starting, because fresh uploads rarely
-  have entrants yet, and links the rest: `?game=<slug>` when they're one title,
-  plain `/tournaments/` for a family, which has no single `?game=`.
+  lists the `OVERFLOW_LISTED` (8) with the most entrants, biggest first
+  (decided 2026-12-21; it was the 8 soonest-starting). Fresh uploads often have
+  no entrants yet, so equal counts fall back to the soonest start. It links the
+  rest: `?game=<slug>` when they're one title, plain `/tournaments/` for a
+  family, which has no single `?game=`.
 - **"Ongoing"** means it started before the week and was still running when the
   week began. With no end date, an open tournament counts as running for at
   most 30 days (the projection's own fallback) and a finished one as a one-day

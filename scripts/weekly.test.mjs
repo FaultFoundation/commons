@@ -124,14 +124,16 @@ test("never new: no upload date, or already started when it was added", () => {
   assert.deepEqual(names(byKey(week, "overwatch")), ["Genuinely New"]);
 });
 
-test("items run soonest start first; past the cap, the soonest-starting are listed", () => {
+test("items run soonest start first; past the cap, the ones with the most entrants are listed", () => {
   const rl = Array.from({ length: 13 }, (_, i) =>
     upload("Rocket League", et(12, 11 + (i % 3)), et(12, 31 - i), { name: `RL ${i}` }),
   );
+  // The later a Smash tournament starts here, the more entrants it has, so
+  // "soonest" and "biggest" pick opposite ends of the week.
   const smash = Array.from({ length: 20 }, (_, i) =>
     upload(i % 2 ? "Super Smash Bros. Melee" : "Project+", et(12, 12), et(12, 14) + i * 3_600_000, {
       name: `Smash ${i}`,
-      entrantCount: 100 - i,
+      entrantCount: 10 + i,
     }),
   );
   const [week] = weekly.buildWeeklyRoundup([...rl, ...smash], NOW);
@@ -149,9 +151,33 @@ test("items run soonest start first; past the cap, the soonest-starting are list
   assert.equal(smashGame.count, 20);
   assert.equal(smashGame.items.length, weekly.OVERFLOW_LISTED);
   assert.equal(smashGame.more, 20 - weekly.OVERFLOW_LISTED);
-  assert.deepEqual(names(smashGame), smash.slice(0, weekly.OVERFLOW_LISTED).map((t) => t.name));
+  assert.deepEqual(
+    names(smashGame),
+    smash.slice().reverse().slice(0, weekly.OVERFLOW_LISTED).map((t) => t.name),
+    "the eight biggest, biggest first",
+  );
   assert.deepEqual(new Set(smashGame.items.flatMap((t) => [...t.tags])), new Set(["Melee", "Project+"]));
   assert.equal(smashGame.moreHref, "/tournaments/", "a family has no single ?game=");
+});
+
+test("past the cap, equal entrant counts fall back to the soonest start", () => {
+  // Fresh uploads often have nobody signed up yet.
+  const empty = Array.from({ length: 18 }, (_, i) =>
+    upload("Super Smash Bros. Ultimate", et(12, 12), et(12, 30) - i * 3_600_000, { name: `Local ${i}` }),
+  );
+  // Two with entrants, starting last of all, still lead the card.
+  const signedUp = [
+    upload("Super Smash Bros. Ultimate", et(12, 12), et(12, 31, 12), { name: "Major", entrantCount: 300 }),
+    upload("Super Smash Bros. Ultimate", et(12, 12), et(12, 31, 18), { name: "Regional", entrantCount: 40 }),
+  ];
+  const [week] = weekly.buildWeeklyRoundup([...empty, ...signedUp], NOW);
+  const smashGame = byKey(week, "smash");
+  assert.equal(smashGame.count, 20);
+  assert.deepEqual(names(smashGame), [
+    "Major",
+    "Regional",
+    ...empty.slice().sort((a, b) => a.startsAt - b.startsAt).slice(0, 6).map((t) => t.name),
+  ]);
 });
 
 test("'more' links to the game's filtered list when the overflow is one title", () => {

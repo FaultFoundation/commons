@@ -52,7 +52,7 @@ Ships to `commons.fault.foundation`. The public marketing site is a
 | `lib/public-paths.ts` | Which portal paths render signed out (the tournament pages and `/weekly/`) — shared by the dashboard layout and analytics |
 | `lib/weekly-shared.ts`, `app/(dashboard)/weekly/` | The Weekly Roundup: Friday-to-Thursday Eastern weeks of newly uploaded (and ongoing) tournaments per game, built from the cached tournament list |
 | `lib/analytics-shared.ts`, `lib/analytics-client.ts` | Google Analytics: the allowlist of pages that may be measured, the campaign tags, traffic sources and events (rules), and the one module that loads the Google tag and sends to it |
-| `lib/seo-shared.ts`, `lib/seo.ts`, `components/JsonLd.tsx` | Search and link previews: page titles/descriptions, the `/tournaments/?game=`/`?region=` filter URLs and their indexing rules, region labels, Open Graph fields, and schema.org JSON-LD (Organization, WebSite, Event, BreadcrumbList) |
+| `lib/seo-shared.ts`, `lib/seo.ts`, `components/JsonLd.tsx`, `components/Breadcrumbs.tsx` | Search and link previews: page titles/descriptions, the `/tournaments/?game=`/`?region=` filter URLs and their indexing rules, region labels, Open Graph fields, the breadcrumb trail each public page shows, and schema.org JSON-LD (Organization, WebSite, Event, BreadcrumbList) |
 | `lib/lfg-shared.ts` | Shapes for the matchmaking (LFG/LFM) JSON columns |
 | `lib/signup-forms.ts`, `lib/signup-forms-shared.ts` | Sign-up forms: requirement checks, the bucket/question registry, and the export columns behind CSV, PDF and platform lists |
 | `db/schema.ts` | Drizzle schema: Better Auth tables + `profiles` |

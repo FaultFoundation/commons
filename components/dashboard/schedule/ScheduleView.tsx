@@ -1,5 +1,6 @@
 "use client";
 
+import { SignInLink } from "@/components/auth/SignInLink";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -31,11 +32,15 @@ export function ScheduleView({
   upcoming,
   past,
   anyConnected,
+  signedIn = true,
 }: {
   allUpcoming: ScheduleEntry[];
   upcoming: ScheduleEntry[];
   past: ScheduleEntry[];
   anyConnected: boolean;
+  /** False on the public page: the calendar alone, with a sign-in link where
+      the member's own matches and results would be. */
+  signedIn?: boolean;
 }) {
   return (
     <div className="ff-bubble-grid">
@@ -43,8 +48,9 @@ export function ScheduleView({
         allUpcoming={allUpcoming}
         upcoming={upcoming}
         anyConnected={anyConnected}
+        signedIn={signedIn}
       />
-      <ResultsPanel past={past} anyConnected={anyConnected} />
+      {signedIn ? <ResultsPanel past={past} anyConnected={anyConnected} /> : null}
     </div>
   );
 }
@@ -58,14 +64,18 @@ export function CalendarPanel({
   allUpcoming,
   upcoming,
   anyConnected,
+  signedIn = true,
   chrome,
 }: {
   allUpcoming: ScheduleEntry[];
   upcoming: ScheduleEntry[];
   anyConnected: boolean;
+  signedIn?: boolean;
   chrome?: PanelChrome;
 }) {
-  const [scope, setScope] = useState<"all" | "mine">("all");
+  const [chosen, setScope] = useState<"all" | "mine">("all");
+  // Signed out there is no "Your Matches" to switch to.
+  const scope = signedIn ? chosen : "all";
   const entries = scope === "all" ? allUpcoming : upcoming;
 
   return (
@@ -74,7 +84,9 @@ export function CalendarPanel({
       {...mergeChrome(chrome, {
         span: "full",
         className: "ff-schedule-calendar",
-        actions: (
+        actions: !signedIn ? (
+          <SignInLink label="Sign in to see your matches" small />
+        ) : (
           <div
             className="ff-segment ff-schedule-scope"
             role="group"

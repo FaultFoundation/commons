@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 
+import { JsonLd } from "@/components/JsonLd";
 import { DashboardDataRefresh } from "@/components/dashboard/DashboardDataRefresh";
 import { TournamentsPanel } from "@/components/dashboard/tournaments/TournamentsPanel";
 import { discoveryFollowIds } from "@/lib/discovery";
+import { breadcrumbJsonLd } from "@/lib/seo";
 import {
+  listCrumbs,
   listPageSeo,
+  openListViews,
   previewMetadata,
   resolveListPreset,
 } from "@/lib/seo-shared";
@@ -48,11 +52,13 @@ async function listView(searchParams: SearchParams) {
 }
 
 /**
- * Public and indexable (lib/public-paths.ts). The bare list and each
- * single-filter view (`?game=overwatch`, `?region=us`) are their own indexable
- * pages with a self-referencing canonical; a game+region combination, a filter
- * with nothing upcoming, or a slug that names nothing listed is noindex (see
- * `listPageSeo`). Every other facet lives in localStorage, never the URL.
+ * Public and indexable (lib/public-paths.ts). The bare list, each
+ * single-filter view (`?game=overwatch`, `?region=north-america`,
+ * `?region=us`) and each game inside a region group
+ * (`?game=overwatch&region=north-america`) are their own indexable pages with
+ * a self-referencing canonical; a game inside one country, a filter with
+ * nothing upcoming, or a slug that names nothing listed is noindex (see
+ * `listViewIndexable`). Every other facet lives in localStorage, never the URL.
  */
 export async function generateMetadata({
   searchParams,
@@ -112,6 +118,10 @@ export default async function TournamentsPage({
   // Google reads. The browser fetches it instead (/api/tournaments/list),
   // and derives every other view with the same function used here.
   const now = Date.now();
+  // The hub links: every filter view with something upcoming, a few dozen
+  // short rows however large the catalog. The list picks the ones that sit
+  // under whatever it is showing.
+  const hubs = openListViews(tournaments);
   const initial = firstPaintView(
     deriveListView({
       tournaments,
@@ -126,6 +136,10 @@ export default async function TournamentsPage({
 
   return (
     <>
+      {/* The trail of the URL as requested, which is what a crawler reads. A
+          slug that names nothing listed has no page to place in the tree. The
+          visible breadcrumb is the list's own (it follows the filters). */}
+      {preset.unmatched ? null : <JsonLd data={breadcrumbJsonLd(listCrumbs(preset))} />}
       <h1 className="screen-reader-text">{seo.heading}</h1>
       {userId ? <DashboardDataRefresh tournaments /> : null}
       <div className="ff-bubble-grid">
@@ -137,6 +151,7 @@ export default async function TournamentsPage({
           signedIn={userId !== null}
           preset={listPreset}
           syncUrl
+          hubs={hubs}
         />
       </div>
     </>

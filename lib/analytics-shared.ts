@@ -104,6 +104,7 @@ export function analyticsPageTitle(path: string): string {
   if (path === "/signup/") return "Sign up";
   if (path.startsWith("/t/")) return "Bracket";
   if (path === "/weekly/") return "Weekly Roundup";
+  if (path === "/schedule/") return "Schedule";
   if (path === "/tournaments/") return "Tournaments";
   if (path.startsWith("/tournaments/discovery/")) return "Series";
   return "Tournament";

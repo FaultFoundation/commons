@@ -2,8 +2,11 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { cache } from "react";
 
+import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { JsonLd } from "@/components/JsonLd";
 import { WeeklyRoundup } from "@/components/dashboard/weekly/WeeklyRoundup";
-import { previewMetadata } from "@/lib/seo-shared";
+import { breadcrumbJsonLd } from "@/lib/seo";
+import { pageCrumbs, previewMetadata } from "@/lib/seo-shared";
 import { loadTournamentEntries } from "@/lib/tournament-entries";
 import { withoutDiscordSourced } from "@/lib/tournaments-shared";
 import {
@@ -39,6 +42,10 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
+/** Esports Commons › Weekly Roundup, shown above the roundup and in its
+    structured data. */
+const CRUMBS = pageCrumbs("Weekly Roundup", WEEKLY_PATH);
+
 // Renders signed out, and reads nothing member-specific: the roundup is the
 // same global data for every viewer.
 export default async function WeeklyPage() {
@@ -46,7 +53,9 @@ export default async function WeeklyPage() {
   const host = hdrs.get("host") ?? "commons.fault.foundation";
   return (
     <>
+      <JsonLd data={breadcrumbJsonLd(CRUMBS)} />
       <h1 className="screen-reader-text">Weekly Tournament Roundup</h1>
+      <Breadcrumbs items={CRUMBS} />
       <WeeklyRoundup weeks={weeks} origin={`https://${host}`} />
     </>
   );

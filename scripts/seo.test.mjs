@@ -212,17 +212,6 @@ test("region groups: one table places every stored value, and one rule says what
     "/tournaments/?region=us",
   ]);
   for (const v of views) assert.equal(page(v.game, v.region).index, true, seo.tournamentListPath(v));
-  // Hubs: the bare list links regions and games; a region its games and countries.
-  const titles = (current) => Array.from(seo.listHubSections(views, current), (sec) => [sec.title, Array.from(sec.links, (l) => l.name)]);
-  assert.deepEqual(plain(titles({})), [
-    ["Regions", ["North America", "Europe"]],
-    ["Games", ["Overwatch", "Rocket League", "VALORANT"]],
-  ]);
-  assert.deepEqual(plain(titles({ region: "north-america" })), [
-    ["Games in North America", ["Overwatch"]],
-    ["Countries", ["United States"]],
-  ]);
-  assert.deepEqual(plain(titles({ game: "Overwatch" })), [["Overwatch by region", ["North America"]]]);
   // The filter matches a group's members and counts them under it.
   const d = load("@/lib/discovery-shared");
   const inGroup = (t) => d.matchesDiscovery({ id: "x", name: "x", startsAt: null, featured: false, ...t }, { ...d.EMPTY_FILTERS, countries: ["north-america"] }, [], 0);

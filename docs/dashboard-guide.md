@@ -1488,9 +1488,9 @@ checkbox selects the whole region and whose chevron opens its countries (shown
 checked and locked while the region is selected), then the places in no group.
 A member's older single-`country` blob migrates to a one-element list in
 `asDiscoveryFilters`, which also upgrades a remembered FACEIT whole-region code
-(`NA`) to its group. Under the list's breadcrumb, the `/tournaments/` page shows
-**hub links** (`.ff-hubs`): regions and the busiest games, or the games and
-countries of the region being shown. They set the filter in place. `activeFilterCount` (in
+(`NA`) to its group. The breadcrumb is a bar of its own above the page's bubble (`.ff-crumbs`), with
+the current step outlined; a click on one of the list's steps sets the filter
+in place. `activeFilterCount` (in
 `lib/discovery-shared.ts`) owns the discovery part of the button's badge and the
 list's "no matches" copy, so the empty `countries: []` array is never mistaken for
 an active filter. **Type's "Tournament" means "not a league"** (in

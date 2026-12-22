@@ -1,3 +1,5 @@
+"use client";
+
 import { Bubble } from "@/components/dashboard/bubbles/Bubble";
 import {
   mergeChrome,
@@ -8,7 +10,6 @@ import {
   type ListPresetFilters,
   type TournamentListSource,
 } from "@/components/dashboard/tournaments/TournamentList";
-import type { OpenListView } from "@/lib/seo-shared";
 import type { TournamentLayout } from "@/lib/tournaments-shared";
 
 /**
@@ -28,7 +29,6 @@ export function TournamentsPanel({
   signedIn = true,
   preset = null,
   syncUrl = false,
-  hubs,
   ...source
 }: TournamentListSource & {
   initialLayout: TournamentLayout;
@@ -40,27 +40,25 @@ export function TournamentsPanel({
   preset?: ListPresetFilters | null;
   /** Only the /tournaments/ page owns its URL — Home must never rewrite it. */
   syncUrl?: boolean;
-  /** The /tournaments/ page's hub links (`openListViews`); never set on Home. */
-  hubs?: OpenListView[];
 }) {
   return (
+    // The list renders the bubble through `frame`, so that on the
+    // /tournaments/ page its breadcrumb bar sits above the bubble, not in it.
     // `titleHidden` on both surfaces: the list renders its own "Tournaments"
     // section head beside the matching-count, so a visible bubble title would
     // just repeat it. On Home the header row survives for the board's chrome.
-    <Bubble
-      title="Tournaments"
-      titleHidden
-      {...mergeChrome(chrome, { span: "full" })}
-    >
-      <TournamentList
-        {...source}
-        initialLayout={initialLayout}
-        follows={follows}
-        signedIn={signedIn}
-        preset={preset}
-        syncUrl={syncUrl}
-        hubs={hubs}
-      />
-    </Bubble>
+    <TournamentList
+      {...source}
+      initialLayout={initialLayout}
+      follows={follows}
+      signedIn={signedIn}
+      preset={preset}
+      syncUrl={syncUrl}
+      frame={(body) => (
+        <Bubble title="Tournaments" titleHidden {...mergeChrome(chrome, { span: "full" })}>
+          {body}
+        </Bubble>
+      )}
+    />
   );
 }

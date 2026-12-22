@@ -9,7 +9,6 @@ import { breadcrumbJsonLd } from "@/lib/seo";
 import {
   listCrumbs,
   listPageSeo,
-  openListViews,
   previewMetadata,
   resolveListPreset,
 } from "@/lib/seo-shared";
@@ -118,10 +117,6 @@ export default async function TournamentsPage({
   // Google reads. The browser fetches it instead (/api/tournaments/list),
   // and derives every other view with the same function used here.
   const now = Date.now();
-  // The hub links: every filter view with something upcoming, a few dozen
-  // short rows however large the catalog. The list picks the ones that sit
-  // under whatever it is showing.
-  const hubs = openListViews(tournaments);
   const initial = firstPaintView(
     deriveListView({
       tournaments,
@@ -151,7 +146,6 @@ export default async function TournamentsPage({
           signedIn={userId !== null}
           preset={listPreset}
           syncUrl
-          hubs={hubs}
         />
       </div>
     </>

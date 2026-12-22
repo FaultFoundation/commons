@@ -5,9 +5,17 @@ import { TournamentBannerImage as BannerImage } from "./TournamentBannerImage";
 import { Count, DiscoveryFilters, useDiscoveryFacets } from "./DiscoveryFilters";
 import { activeFilterCount } from "@/lib/discovery-shared";
 import { CorrectionDialog } from "./DiscoveryActions";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 
-import { gameSlug, regionSlug } from "@/lib/seo-shared";
+import {
+  gameSlug,
+  listCrumbs,
+  listHubSections,
+  regionSlug,
+  type HubSection,
+  type ListFilter,
+  type OpenListView,
+} from "@/lib/seo-shared";
 import {
   cachedTournamentList,
   fetchTournamentList,
@@ -31,6 +39,7 @@ import {
 } from "@/lib/tournament-list-shared";
 import { readViewState, usePersistentState } from "@/lib/view-state";
 
+import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { GameLogo } from "@/components/brand/GameLogo";
 import { SourceLogo, sourceKey } from "@/components/brand/SourceLogo";
 import {
@@ -204,6 +213,7 @@ export function TournamentList({
   signedIn = true,
   preset = null,
   syncUrl = false,
+  hubs,
 }: TournamentListSource & {
   initialLayout: TournamentLayout;
   follows?: string[];
@@ -216,6 +226,10 @@ export function TournamentList({
   /** Keep `?game=`/`?region=` in step with the filters. Only the page that
       owns the URL sets this — the pinned Home tile must never rewrite it. */
   syncUrl?: boolean;
+  /** Every filter view with something upcoming (`openListViews`), from which
+      the hub links under the breadcrumb are picked. The /tournaments/ page
+      only, like `syncUrl`. */
+  hubs?: OpenListView[];
 }) {
   // The head bar's whole state, restored from the member's last visit (see
   // lib/view-state.ts). Filtering stays a plain .filter() over the list in the
@@ -259,6 +273,22 @@ export function TournamentList({
     const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (next !== current) window.history.replaceState(null, "", next);
   }, [syncUrl, restored, state.games, state.filters.countries]);
+  // The breadcrumb follows the same rule as the address bar: a game or region
+  // is a step only when exactly one is selected. Until the restore the state
+  // is the fallback the server rendered from, so the two agree on first paint.
+  // Only the page that owns its URL shows one; the pinned Home tile does not.
+  const shown: ListFilter = {
+    game: state.games.length === 1 ? state.games[0] : null,
+    region: state.filters.countries.length === 1 ? state.filters.countries[0] : null,
+  };
+  const crumbs = syncUrl ? listCrumbs(shown) : null;
+  // The hub links beneath it: what sits under the view being shown (a
+  // region's games and countries, a game's regions, or every region and the
+  // busiest games), by the same rule.
+  const hubSections = useMemo(
+    () => (syncUrl && hubs ? listHubSections(hubs, { game: shown.game, region: shown.region }) : []),
+    [syncUrl, hubs, shown.game, shown.region],
+  );
   const { view, pageSize, page, showPast } = state;
   // Signed out, a remembered "Only followed" (left by a member whose session
   // expired in this browser) would empty the list against zero follows — so
@@ -327,6 +357,33 @@ export function TournamentList({
   const refine = (next: Partial<ListState>) =>
     update({ ...state, ...next, page: 1 });
 
+  /**
+   * A click on one of the list's own links to another view of itself: a
+   * breadcrumb step or a hub link. The link has a real address, which is what
+   * a crawler follows and what opens in a new tab, but an ordinary click is
+   * answered here, by setting the filter. Navigating would change the address
+   * and nothing else: this component stays mounted across list URLs, and its
+   * state is the remembered one, not the URL's. Setting the filter also keeps
+   * a member's other facets, as following a game link always has.
+   */
+  function showView(filter: ListFilter, event: MouseEvent<HTMLAnchorElement>) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    refine({
+      games: filter.game ? [filter.game] : [],
+      filters: { ...state.filters, countries: filter.region ? [filter.region] : [] },
+    });
+  }
+
   function chooseLayout(next: TournamentLayout) {
     setLayout(next);
     // The active view's primary list differs by layout (the compact table folds
@@ -384,6 +441,17 @@ export function TournamentList({
 
   return (
     <>
+      {crumbs ? (
+        <Breadcrumbs
+          items={crumbs}
+          onNavigate={(crumb, event) => {
+            if (crumb.filter) showView(crumb.filter, event);
+          }}
+        />
+      ) : null}
+      {hubSections.length > 0 ? (
+        <ListHubs sections={hubSections} onNavigate={showView} />
+      ) : null}
       <div className="ff-list-head">
         <div className="ff-list-head__controls">
           <ViewPills
@@ -552,6 +620,47 @@ export function TournamentList({
 /** Page numbers + a per-page dropdown, below the list. Hidden entirely when the
     list is empty; the page numbers appear only when there's more than one page,
     but the dropdown always shows so the viewer can change the page size. */
+/**
+ * The hub links under the breadcrumb: one row per section ("Regions", "Games
+ * in North America", "Countries"), each link another view of this list with
+ * how many of its tournaments are upcoming. Real addresses, so a crawler walks
+ * from the list to each region and from a region to its games; an ordinary
+ * click is answered in place (`showView`). No prefetch, like every dense list
+ * of links here: each would be a Worker render.
+ */
+function ListHubs({
+  sections,
+  onNavigate,
+}: {
+  sections: HubSection[];
+  onNavigate: (filter: ListFilter, event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
+  return (
+    <nav className="ff-hubs" aria-label="Browse tournaments">
+      {sections.map((section) => (
+        <div className="ff-hubs__row" key={section.title}>
+          <span className="ff-hubs__title">{section.title}</span>
+          <ul className="ff-hubs__list" aria-label={section.title}>
+            {section.links.map((link) => (
+              <li key={link.path}>
+                <Link
+                  className="ff-hubs__link"
+                  href={link.path}
+                  prefetch={false}
+                  onClick={(event) => onNavigate(link, event)}
+                >
+                  {link.name}
+                  <Count n={link.open} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
 function PaginationBar({
   total,
   totalPages,

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { TOURNAMENT_FORMAT_LABELS } from "@/lib/tournaments-shared";
 import { Fragment, type ReactNode } from "react";
 
+import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { Bubble } from "@/components/dashboard/bubbles/Bubble";
 import { sourceKey } from "@/components/brand/SourceLogo";
 import { AboutLayout } from "@/components/dashboard/tournaments/AboutLayout";
@@ -36,7 +37,8 @@ import {
   minOrderKey,
 } from "@/lib/bracket-graph-shared";
 import { resolveExternalFormat, externalFormatStages } from "@/lib/tournament-format";
-import { regionLabel, tournamentListPath } from "@/lib/seo-shared";
+import { readRegion, storedRegionLabel } from "@/lib/regions-shared";
+import { tournamentListPath, type Crumb } from "@/lib/seo-shared";
 import { StageTabs, type StageTab } from "@/components/dashboard/tournaments/StageTabs";
 import {
   computeRRStandings,
@@ -522,10 +524,15 @@ export function ExternalTournamentView({
   tournament,
   shareUrl,
   shareMessage,
+  crumbs,
   embedded = false,
   tabStorageKey,
 }: {
   tournament: ExternalTournamentDetail;
+  /** The page's breadcrumb, shown above the hero. The page passes the list its
+      BreadcrumbList JSON-LD is made from (lib/seo.ts). Not shown embedded: a
+      series has its own trail in the shell's hero. */
+  crumbs?: Crumb[];
   /** Absolute Commons URL for this tournament, for the ShareBar (same share
       affordance the internal tournament view uses). Always the standalone
       tournament page, even when embedded — that is the canonical link, and it
@@ -604,19 +611,26 @@ export function ExternalTournamentView({
   const rulesUrl = description && isBareUrl(description) ? description : null;
   const hasAbout = hasLayout || Boolean(prose);
 
-  // The country is a code (start.gg's ISO country, FACEIT's server region);
-  // spell it out, and link it to that region's list.
+  // The country is a code (start.gg's ISO country, FACEIT's server region),
+  // read for the source that stored it. Spell it out and link its list: the
+  // country's own page, or the region group when the stored value is the
+  // group (FACEIT's NA) or has no page of its own.
   const country = tournament.country;
+  const place = readRegion(country, tournament.source);
+  const placeKey = place.code ?? place.group;
+  const placeName = country ? storedRegionLabel(country, tournament.source) : null;
   const location =
-    tournament.city || country ? (
+    tournament.city || placeName ? (
       <>
         {tournament.city}
-        {tournament.city && country ? ", " : null}
-        {country ? (
-          <Link href={tournamentListPath({ region: country })} prefetch={false}>
-            {regionLabel(country)}
+        {tournament.city && placeName ? ", " : null}
+        {placeName && placeKey ? (
+          <Link href={tournamentListPath({ region: placeKey })} prefetch={false}>
+            {placeName}
           </Link>
-        ) : null}
+        ) : (
+          placeName
+        )}
       </>
     ) : null;
   const stageFormats = externalFormatStages(tournament.events);
@@ -1017,6 +1031,7 @@ export function ExternalTournamentView({
         game={tournament.game}
         organizer={tournament.organizer}
       />
+      {crumbs ? <Breadcrumbs items={crumbs} /> : null}
       {chrome}
     </div>
   );

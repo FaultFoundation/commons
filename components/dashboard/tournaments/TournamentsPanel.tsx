@@ -8,6 +8,7 @@ import {
   type ListPresetFilters,
   type TournamentListSource,
 } from "@/components/dashboard/tournaments/TournamentList";
+import type { OpenListView } from "@/lib/seo-shared";
 import type { TournamentLayout } from "@/lib/tournaments-shared";
 
 /**
@@ -27,6 +28,7 @@ export function TournamentsPanel({
   signedIn = true,
   preset = null,
   syncUrl = false,
+  hubs,
   ...source
 }: TournamentListSource & {
   initialLayout: TournamentLayout;
@@ -38,6 +40,8 @@ export function TournamentsPanel({
   preset?: ListPresetFilters | null;
   /** Only the /tournaments/ page owns its URL — Home must never rewrite it. */
   syncUrl?: boolean;
+  /** The /tournaments/ page's hub links (`openListViews`); never set on Home. */
+  hubs?: OpenListView[];
 }) {
   return (
     // `titleHidden` on both surfaces: the list renders its own "Tournaments"
@@ -55,6 +59,7 @@ export function TournamentsPanel({
         signedIn={signedIn}
         preset={preset}
         syncUrl={syncUrl}
+        hubs={hubs}
       />
     </Bubble>
   );

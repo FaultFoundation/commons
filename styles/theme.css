@@ -1192,6 +1192,10 @@ a.ff-dash__link--brand:hover {
 }
 .ff-dash__foot .ff-btn {
   width: 100%;
+  /* The signed-out "Sign in" is a link, and a link is content-box: at 100%
+     its padding pushed it out past the rail's edge. (Sign out is a button,
+     which is border-box already.) */
+  box-sizing: border-box;
 }
 /* The mobile-only drawer chrome. Hidden by default so on ≥600px only the
    <aside> is a grid item and the two-column layout is untouched; the mobile
@@ -4811,6 +4815,131 @@ a.ff-dash__link--brand:hover {
 }
 .ff-stat__value--hi {
   color: var(--ff-accent);
+}
+
+/* ===========================================================================
+   Breadcrumbs (components/Breadcrumbs.tsx) — a page's place in the site tree:
+   "Esports Commons › Tournaments › United States › Overwatch › Winter Clash".
+   Above the tournament hero, the list's head bar, the roundup and the
+   standalone /t/<id>/ bracket page. That last page has no .ff-dash around it,
+   so every token here carries its cozy-density value as a fallback.
+   =========================================================================== */
+.ff-crumbs {
+  margin: 0 0 var(--ff-bubble-head-gap, 12px);
+  font-size: var(--ff-dash-text-sm, 0.8125rem);
+  line-height: var(--ff-dash-leading, 1.5);
+  color: var(--ff-text-dim);
+}
+.ff-crumbs__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ff-crumbs__item {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.ff-crumbs__item + .ff-crumbs__item::before {
+  content: "›";
+  margin: 0 0.6em;
+  opacity: 0.6;
+}
+.ff-crumbs__link {
+  color: inherit;
+  text-decoration: none;
+}
+.ff-crumbs__link:hover,
+.ff-crumbs__link:focus-visible {
+  color: #fff;
+  text-decoration: underline;
+}
+/* The page itself: brighter, and the one step allowed to shorten, so a long
+   tournament name never pushes the trail onto three lines on a phone. */
+.ff-crumbs__here {
+  max-width: min(70vw, 32em);
+  overflow: hidden;
+  color: #fff;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ===========================================================================
+   Hub links (TournamentList `ListHubs`) — under the list's breadcrumb, the
+   views that sit beneath the one being shown: every region and the busiest
+   games on the bare list, a region's games and countries, a game's regions.
+   Each is a real link to that view of the list with how many tournaments are
+   upcoming there. Two columns (the section's name, then its links) so the
+   rows line up whatever the names are; on a phone each row is one line that
+   scrolls sideways, so the links never push the list itself down the page.
+   =========================================================================== */
+.ff-hubs {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px 12px;
+  margin: 0 0 var(--ff-bubble-head-gap, 12px);
+  font-size: var(--ff-dash-text-sm);
+  line-height: var(--ff-dash-leading);
+}
+.ff-hubs__row {
+  display: contents;
+}
+.ff-hubs__title {
+  color: var(--ff-text-dim);
+  font-weight: 600;
+}
+.ff-hubs__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ff-hubs__link {
+  display: inline-flex;
+  align-items: baseline;
+  padding: 2px 10px;
+  border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius-pill);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background var(--ff-transition), border-color var(--ff-transition);
+}
+.ff-hubs__link:hover,
+.ff-hubs__link:focus-visible {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+@media (max-width: 781.98px) {
+  .ff-hubs {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .ff-hubs__list {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+  .ff-hubs__list::-webkit-scrollbar {
+    display: none;
+  }
+  .ff-hubs__list > li {
+    flex: none;
+  }
+  .ff-hubs__row + .ff-hubs__row .ff-hubs__title {
+    margin-top: 4px;
+  }
 }
 
 /* ===========================================================================

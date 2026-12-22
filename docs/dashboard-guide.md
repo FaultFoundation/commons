@@ -127,6 +127,16 @@ indexed or measured:
   Member-derived data (team "Avg SR", a
   claimant's user id) stays off the page. The actions and APIs behind every
   hidden control re-check the session themselves.
+- **Every public page carries a breadcrumb.** `Esports Commons › Tournaments ›
+  United States › Overwatch › Winter Clash`: the region before the game, and
+  no region step when the tournament's data has none. Render
+  `<Breadcrumbs items={…} />` (`components/Breadcrumbs.tsx`) above the page's
+  first bubble or hero, with a trail from `lib/seo-shared.ts`
+  (`tournamentCrumbs`, `listCrumbs`, or `pageCrumbs` for a top-level page), and
+  give the same list to `breadcrumbJsonLd` so the structured data matches what
+  is shown. The last step is the page itself and is not a link. A new public
+  page gets one; a member tab does not (the rail already says where it is).
+  Styles are `.ff-crumbs*`, sized by the dashboard tokens.
 - **Measured means allowlisted.** `isTrackedPath` (`lib/analytics-shared.ts`)
   lists the measured pages; `lib/analytics-client.ts` sends a page view for
   those only, as the bare path, and sends nothing anywhere else. The `/join/`,
@@ -1471,8 +1481,16 @@ the **universal** set persisted under `tournaments:list`, shared with the pinned
 Home tile and the Series & Leagues row; there the popover counts **series**
 (distinct groups, via `groupKey`) scoped to the series' own Active/Concluded
 state, so its numbers read in the same unit as the row. Region is a list
-(`countries`, empty = any); a member's older single-`country` blob migrates to a
-one-element list in `asDiscoveryFilters`. `activeFilterCount` (in
+(`countries`, empty = any) of region keys: a region group (`north-america`) or
+a narrower place as stored (`US`, `EUW`), from `regionKeys` in
+`lib/regions-shared.ts`. The popover lists the six groups, each a row whose
+checkbox selects the whole region and whose chevron opens its countries (shown
+checked and locked while the region is selected), then the places in no group.
+A member's older single-`country` blob migrates to a one-element list in
+`asDiscoveryFilters`, which also upgrades a remembered FACEIT whole-region code
+(`NA`) to its group. Under the list's breadcrumb, the `/tournaments/` page shows
+**hub links** (`.ff-hubs`): regions and the busiest games, or the games and
+countries of the region being shown. They set the filter in place. `activeFilterCount` (in
 `lib/discovery-shared.ts`) owns the discovery part of the button's badge and the
 list's "no matches" copy, so the empty `countries: []` array is never mistaken for
 an active filter. **Type's "Tournament" means "not a league"** (in

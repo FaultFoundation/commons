@@ -1,4 +1,5 @@
 import { SignInLink } from "@/components/auth/SignInLink";
+import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { Bubble } from "@/components/dashboard/bubbles/Bubble";
 import { ShareBar } from "@/components/dashboard/tournaments/ShareBar";
 import { TournamentLinkTracker } from "@/components/dashboard/tournaments/TournamentLinkTracker";
@@ -16,6 +17,7 @@ import type {
   ResultRow,
 } from "@/components/dashboard/tournaments/tournament-view-shared";
 import { gameName } from "@/lib/seo";
+import type { Crumb } from "@/lib/seo-shared";
 import { formatViewKind } from "@/lib/tournament-format";
 import { rrGroupsFromSnapshot } from "@/lib/round-robin-shared";
 import {
@@ -132,10 +134,14 @@ export async function InternalTournamentView({
   tournament,
   userId,
   host,
+  crumbs,
   embedded = false,
   tabStorageKey,
 }: {
   tournament: NonNullable<Awaited<ReturnType<typeof getTournament>>>;
+  /** The page's breadcrumb, shown above the hero (lib/seo.ts builds it). Not
+      shown embedded: a series has its own trail in the shell's hero. */
+  crumbs?: Crumb[];
   /** Null for a signed-out visitor: the page is public (lib/public-paths.ts).
       Signed out there are no registerable teams and no team "Avg SR". */
   userId: string | null;
@@ -432,6 +438,7 @@ export async function InternalTournamentView({
   ) : (
     <div className="ff-tview">
       <TournamentLinkTracker id={tournament.id} name={tournament.name} game={game} />
+      {crumbs ? <Breadcrumbs items={crumbs} /> : null}
       {chrome}
     </div>
   );

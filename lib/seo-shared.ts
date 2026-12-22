@@ -8,7 +8,6 @@
 import type { Metadata } from "next";
 
 import {
-  REGION_GROUPS,
   canonicalRegionKey,
   countryLabel,
   isCountryCode,
@@ -175,8 +174,7 @@ export function isOpenStatus(status: string): boolean {
 /**
  * Whether a list view with `open` upcoming tournaments may be indexed. The
  * one rule behind the page's robots tag (`listPageSeo`), the sitemap
- * (`openListViews`) and the links the list offers (`listHubSections`), so the
- * three cannot disagree.
+ * (`openListViews`), so the two cannot disagree.
  */
 export function listViewIndexable(
   game: string | null,
@@ -250,20 +248,7 @@ export function listPageSeo(
 }
 
 // ---------------------------------------------------------------------------
-// Hub links
-//
-// A region page is a hub: it links the games played in that region and the
-// countries inside it, a game page links the regions it is played in, and the
-// bare list links every region and the busiest games. Those links are how a
-// crawler (and a person) walks the tree the breadcrumbs describe, top down:
-//
-//   Tournaments › North America › Overwatch
-//
-// `openListViews` counts, in one pass, every view the list can link with
-// something upcoming; the sitemap lists the same views, and the page hands
-// them to the list, which picks the ones that belong under whatever is being
-// shown (`listHubSections`). Only views `listViewIndexable` accepts are ever
-// offered, so a hub never sends a crawler to a page that answers noindex.
+// The sitemap's filter views
 // ---------------------------------------------------------------------------
 
 /** One list view and how many of its tournaments are upcoming or underway. */
@@ -297,91 +282,6 @@ export function openListViews(
   return [...counts.values()].filter((view) =>
     listViewIndexable(view.game, view.region, view.open),
   );
-}
-
-/** A link to another view of the list. It carries that view's filter beside
-    its address, for the list to apply without a reload. */
-export type HubLink = ListFilter & { name: string; path: string; open: number };
-
-export type HubSection = { title: string; links: HubLink[] };
-
-/** The most links one hub section shows; the rest are a filter away. */
-export const HUB_SECTION_MAX = 12;
-
-const mostOpenFirst = (a: HubLink, b: HubLink) =>
-  b.open - a.open || a.name.localeCompare(b.name);
-
-const groupOrder = (key: string | null) =>
-  REGION_GROUPS.findIndex((group) => group.slug === key);
-
-/**
- * The hub links for the list as it is being shown: `current` follows the
- * breadcrumb's rule (a game or region counts only when exactly one is
- * selected). Region groups keep their fixed order; games and countries are
- * listed busiest first.
- */
-export function listHubSections(
-  views: readonly OpenListView[],
-  current: { game?: string | null; region?: string | null } = {},
-): HubSection[] {
-  const game = current.game || null;
-  const region = current.region || null;
-  const link = (view: OpenListView, name: string): HubLink => ({
-    name,
-    path: tournamentListPath(view),
-    game: view.game,
-    region: view.region,
-    open: view.open,
-  });
-  const section = (title: string, links: HubLink[]): HubSection[] =>
-    links.length ? [{ title, links: links.slice(0, HUB_SECTION_MAX) }] : [];
-
-  if (game && region) return [];
-  if (game) {
-    // The regions this game is played in.
-    return section(
-      `${game} by region`,
-      views
-        .filter((v) => v.game === game && v.region)
-        .sort((a, b) => groupOrder(a.region) - groupOrder(b.region))
-        .map((v) => link(v, regionName(v.region!))),
-    );
-  }
-  if (region) {
-    if (!isRegionGroup(region)) return [];
-    const places = views.filter(
-      (v) => !v.game && v.region && regionGroupOfKey(v.region) === region,
-    );
-    return [
-      ...section(
-        `Games in ${regionLabel(region)}`,
-        views
-          .filter((v) => v.game && v.region === region)
-          .map((v) => link(v, v.game!))
-          .sort(mostOpenFirst),
-      ),
-      ...section(
-        places.every((v) => isCountryCode(v.region!.toUpperCase())) ? "Countries" : "Places",
-        places.map((v) => link(v, regionName(v.region!))).sort(mostOpenFirst),
-      ),
-    ];
-  }
-  return [
-    ...section(
-      "Regions",
-      views
-        .filter((v) => !v.game && isRegionGroup(v.region))
-        .sort((a, b) => groupOrder(a.region) - groupOrder(b.region))
-        .map((v) => link(v, regionName(v.region!))),
-    ),
-    ...section(
-      "Games",
-      views
-        .filter((v) => v.game && !v.region)
-        .map((v) => link(v, v.game!))
-        .sort(mostOpenFirst),
-    ),
-  ];
 }
 
 // ---------------------------------------------------------------------------

@@ -698,14 +698,16 @@ has no dotted URL, so the main matcher covers it.
     member and the counts agree. **A game inside a region GROUP is indexable**
     (`?game=overwatch&region=north-america`, decided 2026-12-21) while it has
     something upcoming; a game inside one country stays noindex.
-    `listViewIndexable` is the one rule behind the robots tag, the sitemap
-    (`openListViews`) and the **hub links** the list shows under its
-    breadcrumb (`listHubSections`: regions and games on the bare list, a
-    region's games and countries, a game's regions), so none of the three can
-    offer a noindex page. Hub links and the list's own breadcrumb steps are
-    real links answered in place (`showView` in `TournamentList`): the list
-    stays mounted across its own URLs, so a navigation would change the
-    address and not the filter. A game's slug spells out "+" (`project-plus` for Project+;
+    `listViewIndexable` is the one rule behind the robots tag and the sitemap
+    (`openListViews`). The list page shows no rows of region and game links
+    (tried and removed 2026-12-21: they repeat the Filter menu); region and
+    game-in-region pages are linked from every tournament's breadcrumb and
+    listed in the sitemap. **The breadcrumb is its own bar above the page's
+    bubble** (`.ff-crumbs`, current step outlined), never inside it: the list
+    renders its bubble through `frame` so the trail, which follows the list's
+    filter state, sits outside. Its steps are real links answered in place
+    (`showView` in `TournamentList`): the list stays mounted across its own
+    URLs, so a navigation would change the address and not the filter. A game's slug spells out "+" (`project-plus` for Project+;
     it was `project`, which read as a typo beside `project-m`), and an old slug
     still resolves, so its canonical names the new one. Exactly one filter with something upcoming is indexable
     (`listPageSeo`), and so is a game inside a region group; a game inside a

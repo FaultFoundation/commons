@@ -24,6 +24,9 @@ const mocks = {
     return React.createElement('a', props, children);
   },
   '@/lib/next-path': { sanitizeNextPath: (path) => path },
+  // The rail hands the Admin group to the site header's phone menu. Nothing
+  // reads it here: the rail's own markup is what these tests are about.
+  '@/lib/phone-menu': { publishPhoneMenuAdmin: () => {} },
 };
 function load(name) {
   const module = { exports: {} };

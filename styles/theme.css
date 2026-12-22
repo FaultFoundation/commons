@@ -1197,14 +1197,6 @@ a.ff-dash__link--brand:hover {
      which is border-box already.) */
   box-sizing: border-box;
 }
-/* The mobile-only drawer chrome. Hidden by default so on ≥600px only the
-   <aside> is a grid item and the two-column layout is untouched; the mobile
-   query below turns these on. */
-.ff-dash__hamburger,
-.ff-dash__scrim,
-.ff-dash__drawer-close {
-  display: none;
-}
 /* Tablet: rail collapses to a horizontal pill row above the content (same
    breakpoint as the policy TOC). The slide is dropped here — the active panel
    simply shows as pills and the inert one is removed from the flow. */
@@ -1269,111 +1261,28 @@ a.ff-dash__link--brand:hover {
     white-space: nowrap;
   }
 }
-/* Phone: the pill bar would wrap to too many rows, so the rail becomes a
-   left slide-out drawer opened by a hamburger. 767.98px is the standard phone
-   ceiling, so every phone in portrait (and most in landscape) gets the drawer;
-   768–1023px tablets keep the wrapping pill bar. The drawer and scrim are
-   position:fixed (out of the grid flow), so .ff-dash is a single column of
-   hamburger-over-content. This block re-establishes the vertical two-panel
-   slide inside the drawer, overriding the tablet pill-row rules above. */
+/* Phone: the rail is not shown. The site header's menu is the navigation
+   there (components/MainNav.tsx, "Phone layout" at the end of this file),
+   built from the same tab list. It is taken out of sight rather than out of
+   the tree (display: none) because DashboardNav inside it owns the admin
+   two-factor dialog: a native <dialog> opens in the top layer, where an
+   ancestor's size and clipping don't reach it, but a display:none ancestor
+   would hide it and `visibility` is inherited unless the dialog resets it. */
 @media (max-width: 767.98px) {
-  .ff-dash {
-    gap: 14px;
-  }
-  .ff-dash__hamburger {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    width: max-content;
-    align-self: start;
-    position: sticky;
-    top: calc(var(--ff-header-h) + 8px);
-    z-index: 20;
-    padding: 8px 14px;
-    border: 1px solid var(--ff-border);
-    border-radius: var(--ff-radius-pill);
-    background: var(--ff-surface-1);
-    color: #dfe9f4;
-    font-weight: 700;
-    font-size: var(--ff-dash-text-sm);
-    cursor: pointer;
-  }
-  .ff-dash__scrim {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 55; /* above the sticky site header (z-index 50) */
-    background: rgba(0, 0, 0, 0.55);
-  }
-  /* The rail, off-canvas on the left until [data-open]. */
   .ff-dash__nav {
     position: fixed;
-    inset: 0 auto 0 0;
-    z-index: 60;
-    width: min(84vw, 300px);
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
     margin: 0;
-    border-radius: 0;
-    overflow-y: auto;
-    display: block;
-    transform: translateX(-100%);
-    transition: transform var(--ff-transition);
-    background: var(--ff-bg);
-  }
-  .ff-dash__nav[data-open] {
-    transform: translateX(0);
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
-  }
-  .ff-dash__drawer-close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    margin: 0 0 8px auto;
-    padding: 6px;
-    background: transparent;
+    padding: 0;
     border: 0;
-    color: var(--ff-text-dim);
-    cursor: pointer;
+    overflow: hidden;
+    visibility: hidden;
   }
-  /* Restore the desktop vertical stack inside the drawer (undo the tablet pill
-     row), tray included — there is room to animate it open here. */
-  .ff-dash__nav-list {
-    display: grid;
-    flex-wrap: nowrap;
-    gap: 4px;
-  }
-  .ff-dash__group {
-    display: grid;
-  }
-  .ff-dash__subnav,
-  .ff-dash__subnav:not([data-open]) {
-    display: grid;
-    flex: none;
-  }
-  .ff-dash__sublist {
-    display: grid;
-    gap: 2px;
-    margin-top: 4px;
-  }
-  /* The tablet block's pill padding applies at this width too and would
-     flatten the indent, which is now the only thing marking a sub-tab. */
-  .ff-dash__link--child {
-    padding-left: 28px;
-  }
-  .ff-dash__link {
-    white-space: normal;
-  }
-  .ff-dash__link--group {
-    width: 100%;
-  }
-  .ff-dash__foot {
-    margin: 14px 0 0 0;
-    padding: 14px 0 0 0;
-    border-top: 1px solid var(--ff-border);
-    border-left: 0;
-  }
-  .ff-dash__foot .ff-btn {
-    width: 100%;
-    white-space: nowrap;
+  .ff-dash__nav .ff-dialog {
+    visibility: visible;
   }
 }
 /* Admin surface — "less bubble, more technical". A separate axis from density
@@ -4828,20 +4737,24 @@ a.ff-dash__link--brand:hover {
   /* Full width wherever it lands; inside a bubble grid the grid's gap spaces it. */
   grid-column: 1 / -1;
   margin: 0 0 20px;
-  padding: 10px var(--ff-bubble-pad, 20px);
+  padding: 3px var(--ff-bubble-pad, 20px);
   border: 1px solid var(--ff-border);
   border-radius: var(--ff-radius-lg);
   background: var(--ff-surface-2);
   box-shadow: var(--ff-shadow-card);
-  font-size: var(--ff-dash-text-md, 0.9375rem);
-  line-height: var(--ff-dash-leading, 1.5);
+  font-size: var(--ff-dash-text-sm, 0.8125rem);
+  line-height: 1.3;
   color: #fff;
 }
 .ff-crumbs__list {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 0;
+  /* One gap, measured from what is DRAWN: a plain step's text and the current
+     step's outline. A step has no padding of its own outside that outline, so
+     the arrow sits the same distance from the step before it and the one
+     after, outlined or not. */
+  gap: 3px 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -4849,41 +4762,39 @@ a.ff-dash__link--brand:hover {
 .ff-crumbs__item {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   min-width: 0;
 }
 .ff-crumbs__item + .ff-crumbs__item::before {
   content: "›";
-  margin: 0 0.35em;
   opacity: 0.6;
 }
-/* Every step is a pill-sized target; only the page itself is outlined. */
 .ff-crumbs__link,
 .ff-crumbs__here {
-  padding: 3px 12px;
-  border: 2px solid transparent;
-  border-radius: var(--ff-radius-pill);
   font-weight: 600;
 }
 .ff-crumbs__link {
   color: inherit;
   text-decoration: none;
-  transition: background var(--ff-transition);
 }
 .ff-crumbs__link:hover,
 .ff-crumbs__link:focus-visible {
-  background: rgba(255, 255, 255, 0.09);
   color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-/* The page itself: outlined, and the one step allowed to shorten, so a long
-   tournament name never pushes the trail onto three lines on a phone. */
 /* In a bubble grid the gap already separates it from the bubble below. */
 .ff-bubble-grid > .ff-crumbs {
   margin-bottom: 0;
 }
+/* The page itself: outlined, and the one step allowed to shorten, so a long
+   tournament name never pushes the trail onto three lines on a phone. */
 .ff-crumbs__here {
   max-width: min(70vw, 32em);
   overflow: hidden;
-  border-color: #fff;
+  padding: 0 9px;
+  border: 1px solid #fff;
+  border-radius: var(--ff-radius-pill);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -10705,4 +10616,559 @@ a.ff-sview__crumb:hover {
 }
 .ff-standings__num {
   font-variant-numeric: tabular-nums;
+}
+
+/* ===========================================================================
+   Phone layout (767.98px and below). One UI: these are phone styles on the
+   components every other width uses, not a second set of screens. Laptop and
+   tablet are untouched by everything in this section.
+
+   Slightly raised bubbles stay the root of the design: the header bar, the
+   menu, each tournament tile and the search bar are each one. Kept at the end
+   of the file so it wins over the rules above without raising specificity.
+
+   Header and menu: components/MainNav.tsx. List: TournamentList.tsx.
+   =========================================================================== */
+.ff-pbar,
+.ff-pmenu,
+.ff-pmenu__scrim {
+  display: none;
+}
+/* The tournament list's wrapper is no box of its own until a phone needs one,
+   and the status pills are pills: the toggle that folds them into a dropdown,
+   and the Filter button's icon, belong to the phone block below. */
+.ff-tlist,
+.ff-ticket-views__list {
+  display: contents;
+}
+.ff-ticket-views__toggle,
+.ff-filter__icon {
+  display: none;
+}
+
+@media (max-width: 767.98px) {
+  :root {
+    --ff-header-h: 60px;
+    --ff-phone-raised: #0f3d70; /* a bubble raised off the page */
+    --ff-phone-line: rgba(255, 255, 255, 0.12);
+  }
+
+  /* ---- Header bar: logo, the page's name (the menu button), person ---- */
+  .ff-header {
+    border-radius: 18px;
+  }
+  .ff-header__inner {
+    gap: 12px;
+    padding-inline: 14px 6px;
+  }
+  .ff-header__brand {
+    flex: none;
+  }
+  .ff-header__brand img {
+    height: 32px;
+  }
+  /* The page's name stands where the wordmark was. */
+  .ff-header__title,
+  .ff-nav__open {
+    display: none;
+  }
+  .ff-nav {
+    flex: 1;
+    min-width: 0;
+    margin-left: 0;
+  }
+  .ff-pbar {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .ff-pbar__page {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #fff;
+    font-family: Montserrat, ui-sans-serif, system-ui, sans-serif;
+    font-size: 1.1875rem;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ff-pbar__name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Yellow is what says "this opens": the name alone reads as a title. */
+  .ff-pbar__page .ff-pmenu__caret {
+    flex: none;
+    color: var(--ff-accent);
+  }
+  .ff-pbar__person,
+  .ff-pbar__account {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    color: #fff;
+  }
+  .ff-pbar .ff-nav__avatar {
+    width: 32px;
+    height: 32px;
+    background: var(--ff-blue);
+    color: #fff;
+  }
+  .ff-pbar .ff-nav__avatar svg {
+    width: 19px;
+    height: 19px;
+  }
+  /* The account dropdown floats off the avatar here, as it does on a laptop
+     (the tablet overlay's rule above stacks it inline instead). */
+  .ff-pbar .ff-usermenu__menu {
+    position: absolute;
+    top: calc(100% + 16px);
+    right: -6px;
+    width: 220px;
+    min-width: 0;
+    margin: 0;
+    padding: 10px;
+    border: 1px solid var(--ff-phone-line);
+    border-radius: 20px;
+    background: var(--ff-phone-raised);
+    box-shadow: var(--ff-shadow-card);
+  }
+  .ff-pbar .ff-usermenu__item {
+    display: flex;
+    align-items: center;
+    height: 48px;
+    padding: 0 14px;
+    border-radius: 12px;
+    font-size: 1rem;
+    font-weight: 700;
+  }
+  .ff-pbar .ff-usermenu__item--danger {
+    color: var(--ff-danger-text);
+  }
+  /* Dims the page behind the open account menu. Clicks pass through it, so
+     the dropdown's own click-outside still closes it. -2 puts it under the
+     bar's glass (the header's ::before, at -1): the bar stays lit. */
+  .ff-pbar .ff-usermenu.is-open::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    background: rgba(0, 14, 32, 0.72);
+    pointer-events: none;
+  }
+
+  /* ---- The menu: one bubble under the bar ---- */
+  .ff-pmenu__scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    background: rgba(0, 14, 32, 0.72);
+  }
+  .ff-pmenu {
+    display: block;
+    position: fixed;
+    top: calc(var(--ff-header-offset) + var(--ff-header-h) + 12px);
+    right: var(--ff-gutter);
+    left: var(--ff-gutter);
+    box-sizing: border-box;
+    max-height: calc(100vh - var(--ff-header-offset) - var(--ff-header-h) - 28px);
+    max-height: calc(100dvh - var(--ff-header-offset) - var(--ff-header-h) - 28px);
+    padding: 12px 12px 18px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--ff-phone-line);
+    border-radius: 20px;
+    background: var(--ff-phone-raised);
+    box-shadow: var(--ff-shadow-card);
+  }
+  .ff-pmenu__row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    height: 52px;
+    box-sizing: border-box;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: #fff;
+    font: inherit;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .ff-pmenu__row--child {
+    height: 44px;
+    padding-left: 50px; /* under the label of the row above, past its icon */
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .ff-pmenu__icon {
+    flex: none;
+  }
+  .ff-pmenu__grow {
+    flex: 1;
+  }
+  .ff-pmenu__row .ff-pmenu__caret {
+    flex: none;
+    color: var(--ff-text-dim);
+  }
+  .ff-pmenu__row[aria-current="page"] {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--ff-accent);
+  }
+  .ff-pmenu__section {
+    margin: 0 8px;
+    padding: 14px 6px 6px;
+    border-top: 1px solid var(--ff-phone-line);
+  }
+  /* Only the first section needs air above its rule: it follows the rows. */
+  .ff-pmenu__row + .ff-pmenu__section {
+    margin-top: 12px;
+  }
+  .ff-pmenu__label {
+    margin: 0;
+    padding-bottom: 4px;
+    color: var(--ff-text-dim);
+    font-family: inherit;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    line-height: 1.35;
+    letter-spacing: 0;
+  }
+  .ff-pmenu__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
+  }
+  /* "College Esports News" needs the wider column to stay on one line. */
+  .ff-pmenu__grid--site {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  }
+  .ff-pmenu__link {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    color: #fff;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .ff-pmenu__link[aria-current="page"] {
+    color: var(--ff-accent);
+  }
+  .ff-pmenu__actions {
+    display: flex;
+    gap: 10px;
+    padding: 8px 4px 0;
+  }
+  .ff-pmenu__pill {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    height: 46px;
+    box-sizing: border-box;
+    padding: 0 20px;
+    border: 2px solid rgba(255, 255, 255, 0.5);
+    border-radius: var(--ff-radius-pill);
+    background: transparent;
+    color: #fff;
+    font: inherit;
+    font-size: 0.9375rem;
+    font-weight: 700;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .ff-pmenu__pill--fill {
+    border-color: var(--ff-blue);
+    background: var(--ff-blue);
+  }
+
+  /* ---- The Tournaments page's list (.ff-tlist--page) ----
+     No bubble around it here: the tiles are the bubbles, straight on the
+     page. The pinned Home tile keeps its bubble and its own head bar. */
+  .ff-bubble:has(.ff-tlist--page) {
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .ff-tlist--page {
+    display: block;
+    position: relative;
+  }
+  /* The head bar comes apart: the status pills fold into a dropdown beside
+     the day heading, and the search field and Filter button become the bar
+     fixed to the bottom of the screen. Nothing of it is left in the flow. */
+  .ff-tlist--page .ff-list-head,
+  .ff-tlist--page .ff-list-head__controls {
+    display: contents;
+  }
+  .ff-tlist--page .ff-list-head__divider,
+  .ff-tlist--page .ff-viewtoggle {
+    display: none;
+  }
+
+  /* Day heading, with the count under it and the status dropdown beside. */
+  .ff-tlist--page .ff-list-heading {
+    display: block;
+    min-height: 44px;
+    margin: 0 0 12px;
+    padding: 0 136px 0 4px; /* room for the dropdown's button */
+  }
+  .ff-tlist--page .ff-list-heading h2 {
+    font-size: 1.0625rem;
+    line-height: 1.25;
+    letter-spacing: 0;
+  }
+  /* Regular weight throughout: "388 of" is not the emphasis, the day is. */
+  .ff-tlist--page .ff-list-count {
+    display: block;
+    margin-top: 1px;
+    font-size: 0.8125rem;
+    font-weight: 400;
+  }
+  .ff-tlist--page .ff-list-retry {
+    margin: 0 4px 12px;
+  }
+
+  .ff-tlist--page .ff-ticket-views--menu {
+    display: block;
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 25;
+    margin: 0;
+  }
+  .ff-tlist--page .ff-ticket-views__toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 44px;
+    box-sizing: border-box;
+    padding: 0 12px 0 16px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: var(--ff-radius-pill);
+    background: transparent;
+    color: #fff;
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .ff-tlist--page .ff-ticket-views__list {
+    display: none;
+  }
+  .ff-tlist--page .ff-ticket-views--menu[data-open] .ff-ticket-views__list {
+    display: block;
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 230px;
+    box-sizing: border-box;
+    padding: 10px;
+    border: 1px solid var(--ff-phone-line);
+    border-radius: 20px;
+    background: var(--ff-phone-raised);
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
+  }
+  .ff-tlist--page .ff-ticket-views--menu .ff-ticket-view {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    height: 48px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: #fff;
+    font-size: 1rem;
+  }
+  .ff-tlist--page .ff-ticket-views--menu .ff-ticket-view[aria-current="page"] {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--ff-accent);
+  }
+  .ff-tlist--page .ff-ticket-views--menu .ff-fcount {
+    margin-left: 0;
+    opacity: 1;
+    font-size: 0.9375rem;
+  }
+
+  /* Two tiles across: the banner, the name, then "time · game". */
+  .ff-tlist--page .ff-list-results {
+    display: block;
+  }
+  .ff-tlist--page .ff-tcard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .ff-tlist--page .ff-tcard {
+    border-color: var(--ff-phone-line);
+    border-radius: 16px;
+    background: var(--ff-phone-raised);
+    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.28);
+  }
+  .ff-tlist--page .ff-tcard__banner {
+    box-sizing: border-box;
+    min-height: 88px;
+    padding: 8px;
+  }
+  .ff-tlist--page .ff-tcard-wrap .ff-tcard__body {
+    padding: 10px 12px 12px;
+  }
+  .ff-tlist--page .ff-tcard__title {
+    display: -webkit-box;
+    min-height: 2.5em; /* two lines, so a row of tiles lines up */
+    overflow: hidden;
+    font-size: 0.9375rem;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .ff-tlist--page .ff-tcard__when {
+    overflow: hidden;
+    color: var(--ff-text-dim);
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The tile says three things. The date is the heading above it; entrants,
+     the platform and game marks and the "?" are on the tournament's page.
+     "Cancelled" stays: it is the one status a tile cannot leave out. */
+  .ff-tlist--page .ff-tcard__date,
+  .ff-tlist--page .ff-tcard__meta,
+  .ff-tlist--page .ff-tcard__corner,
+  .ff-tlist--page .ff-tcard__status:not(.ff-tcard__status--cancelled),
+  .ff-tlist--page .ff-tcard-wrap--hero {
+    display: none;
+  }
+  /* A later day's heading, spanning both columns. */
+  .ff-tcard-day {
+    grid-column: 1 / -1;
+    margin: 6px 4px 0;
+    font-size: 1.0625rem;
+    font-weight: 800;
+    line-height: 1.25;
+  }
+  .ff-tlist--page .ff-tpast {
+    margin-top: 20px;
+  }
+  .ff-tlist--page .ff-tpast__toggle {
+    min-height: 44px;
+    padding: 0 4px;
+    color: #fff;
+    font-size: 0.9375rem;
+    font-weight: 800;
+  }
+
+  /* The search bar: one raised pill fixed to the bottom of the screen, the
+     Filter button inside its right end. The field IS the pill (its icon is a
+     background), and the button is laid over it, so the two existing controls
+     need no wrapper of their own. */
+  .ff-tlist--page .ff-list-search {
+    position: fixed;
+    right: var(--ff-gutter);
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    left: var(--ff-gutter);
+    z-index: 30;
+    box-sizing: border-box;
+    width: auto;
+    height: 56px;
+    padding: 0 138px 0 48px; /* the icon; the Filter button and its count */
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: var(--ff-radius-pill);
+    /* The site's dark navy, as the search field is at every other width. A
+       lighter blue was tried on 2026-12-21 and dropped: it is not a brand
+       colour. */
+    background: var(--ff-navy-900)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='M16 16l4.5 4.5'/%3E%3C/svg%3E")
+      18px center / 20px no-repeat;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    color: #fff;
+    font-size: 1rem; /* 16px also keeps iOS from zooming in on focus */
+  }
+  .ff-tlist--page .ff-list-search::placeholder {
+    color: var(--ff-text-dim);
+    opacity: 1;
+  }
+  .ff-tlist--page .ff-filter__toggle {
+    position: fixed;
+    right: calc(var(--ff-gutter) + 6px);
+    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+    z-index: 31;
+    gap: 8px;
+    height: 44px;
+    padding: 0 16px;
+    border: 0;
+    background: var(--ff-phone-raised);
+    color: #fff;
+    font-size: 0.9375rem;
+  }
+  .ff-tlist--page .ff-filter__icon {
+    display: block;
+  }
+  .ff-tlist--page .ff-filter__chevron {
+    display: none;
+  }
+  .ff-tlist--page .ff-filter__count {
+    min-width: 20px;
+    height: 20px;
+    background: var(--ff-accent);
+    color: var(--ff-navy-900);
+    font-size: 0.75rem;
+  }
+  /* The existing Filter popover, as a panel filling the screen under the
+     header. The spread shadow is its scrim: it dims the list and the search
+     bar and needs no element of its own. */
+  .ff-tlist--page .ff-filter__panel {
+    position: fixed;
+    top: calc(var(--ff-header-offset) + var(--ff-header-h) + 12px);
+    right: var(--ff-gutter);
+    bottom: 16px;
+    left: var(--ff-gutter);
+    z-index: 40;
+    width: auto;
+    max-height: none;
+    border-color: var(--ff-phone-line);
+    border-radius: 26px;
+    background: var(--ff-phone-raised);
+    box-shadow:
+      var(--ff-shadow-card),
+      0 0 0 100vmax rgba(0, 14, 32, 0.72);
+  }
+  /* Room for the bar, so the pager and the footer's last line clear it. */
+  .ff-dash__content:has(.ff-tlist--page) {
+    padding-bottom: 76px;
+  }
+  .wp-site-blocks:has(.ff-tlist--page) .ff-footer {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* The floating Donate pill would sit on the search bar. Donate is in the
+     menu instead; see the note on openDonate (components/DonateButton.tsx). */
+  givebutter-widget {
+    visibility: hidden;
+  }
 }

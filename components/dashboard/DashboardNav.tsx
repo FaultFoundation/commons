@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
+import type { NavChild, NavItem } from "@/lib/nav-shared";
 import { sanitizeNextPath } from "@/lib/next-path";
+import { publishPhoneMenuAdmin } from "@/lib/phone-menu";
 
 const AdminUnlockDialog = dynamic(
   () =>
@@ -32,17 +34,7 @@ const AdminUnlockDialog = dynamic(
 // admin URL. `adminLocked` is UX only — the real boundary is AdminGate and the
 // requireAdminUnlock check inside every privileged server action.
 
-export type NavChild = { key: string; label: string; href: string };
-export type NavItem = {
-  key: string;
-  label: string;
-  /** Absent = no page yet (rendered dimmed) unless `children` is set. */
-  href?: string;
-  children?: NavChild[];
-  /** "brand" outlines the tab in the accent yellow, like the header's Commons
-      pill. An identity mark for one destination, not a state. */
-  tone?: "brand";
-};
+export type { NavChild, NavItem };
 
 /** Points right when collapsed; the CSS rotates it down when expanded. */
 function Chevron() {
@@ -138,6 +130,24 @@ export function DashboardNav({
       scroll: false,
     });
   }, [searchParams, router]);
+
+  // On a phone the rail is not shown and the site header's menu stands in for
+  // it. That menu cannot know about the Admin group (it is resolved for this
+  // viewer on the server), so it is handed over here, with a way to open the
+  // two-factor dialog this component owns. See lib/phone-menu.ts.
+  useEffect(() => {
+    const item = items.find((entry) => entry.key === "admin");
+    if (!item) return;
+    publishPhoneMenuAdmin({
+      item,
+      locked: Boolean(adminLocked),
+      unlock: () => {
+        pendingGroup.current = "admin";
+        setUnlockOpen(true);
+      },
+    });
+    return () => publishPhoneMenuAdmin(null);
+  }, [items, adminLocked]);
 
   function expandGroup(key: string) {
     setOpenKeys((keys) => (keys.includes(key) ? keys : [...keys, key]));

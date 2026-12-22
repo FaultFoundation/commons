@@ -30,7 +30,7 @@ below that boundary. See the dashboard guide for navigation conventions.
 **Sign-up asks for nothing beyond an account.** A new member lands on `/home/`
 with the whole portal open. School verification, Discord + Blizzard linking and
 a team are **Overfault** (collegiate league) registration. They live under the
-yellow-outlined Overfault rail tab (`app/(dashboard)/overfault/`, formerly the
+Overfault rail tab, under the Experimental group with Home and Teams since 2026-12-21 and no longer outlined (`app/(dashboard)/overfault/`, formerly the
 `/account/setup/*` sign-up wizard, which middleware still 308s). There is no
 site-wide "action required" banner or Getting Started popup to bring back.
 The server-side verification gates on creating/joining a team are unchanged.
@@ -474,7 +474,7 @@ scrubs the query, and on success resumes `next` (re-sanitized with
 `sanitizeNextPath`). The rail opens the same dialog when the Admin group is
 clicked, *before* the sub-tabs drop open — `DashboardShell` passes `adminLocked`,
 which is a cookie read with no D1 cost. The rail now holds a second group
-(**Experimental**: Series, Statistics, Scouting), so that prompt is keyed on
+(**Experimental**: Home, Teams, Overfault, Series, Statistics, Scouting, Sign-Up Forms), so that prompt is keyed on
 `item.key === "admin"`, never on "this item has children" — a group is a UI
 shape, not a permission boundary. That flag is UX only; the boundary is still
 AdminGate plus `requireAdminUnlock` inside every privileged action.

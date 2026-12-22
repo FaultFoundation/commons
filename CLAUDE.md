@@ -236,7 +236,7 @@ row, not by column. Layer comments in the file mark the tiers.
 `lib/teams-shared.ts`, `staff-shared.ts`, `tickets-shared.ts`,
 `registration-shared.ts`, `lfg-shared.ts`, `integrations-shared.ts`,
 `signup-forms-shared.ts`, `analytics-shared.ts`, `seo-shared.ts`,
-`weekly-shared.ts`, `tournament-list-shared.ts`, `regions-shared.ts` are importable from **client**
+`weekly-shared.ts`, `tournament-list-shared.ts`, `regions-shared.ts`, `nav-shared.ts` are importable from **client**
 components: they must stay free of server-only imports (db, cloudflare context).
 `next-path.ts`, `public-paths.ts`, `short-links.ts` and `crawlers.ts` follow the
 same rule without the suffix (`crawlers.ts` is also imported by
@@ -2072,6 +2072,46 @@ the ownership is **the reverse of everything else here**.
   `stats_json`. Detail is fetched lazily on first expand (client-controlled open,
   not native `<details>`), so a long list carries no per-player payload up front; an
   undetailed match (common on Quick) prompts a Deep scan.
+
+### The phone layout (767.98px and below)
+
+One UI: phone styles on the components every other width uses, not a second
+set of screens. Laptop and tablet are untouched. Built 2026-12-21 from Oscar's
+approved drawings, first for the header, the menu and the Tournaments list; the
+Schedule, the Weekly Roundup, the tournament tabs and the tablet come later.
+The full description is in
+[docs/dashboard-guide.md](docs/dashboard-guide.md#on-a-phone-76798px-and-below);
+what will bite:
+
+- **The site header owns navigation on a phone.** The bar is the logo, the
+  page's name as the menu button and a person icon; the menu is one bubble
+  under it (`PhoneMenu` in [components/MainNav.tsx](components/MainNav.tsx)).
+  The portal's tab list is `PORTAL_NAV` in
+  [lib/nav-shared.ts](lib/nav-shared.ts), read by both the rail
+  (`DashboardShell`) and that menu, so a tab is added once. The rail's own
+  drawer and "Menu" button are gone.
+- **The rail is hidden, not unmounted.** `DashboardNav` owns the admin
+  two-factor dialog, so on a phone the rail is zero-size and
+  `visibility: hidden` and the dialog resets its visibility. Never
+  `display: none` it.
+- **Admin crosses from the shell to the header through
+  [lib/phone-menu.ts](lib/phone-menu.ts)**, browser-only module state the rail
+  publishes and the menu reads. The header is rendered by the root layout for
+  every page and must never read the session or D1 itself (`headers()` there
+  would make every route dynamic). It is UX only, like `adminLocked`.
+- **CSS for layout, `usePhone()` for content**
+  ([lib/use-phone.ts](lib/use-phone.ts)). The hook is false on the server and
+  during hydration, so the HTML is always the wide layout: anything that must
+  be right before a script runs (a control's shape, what is hidden) goes in
+  the stylesheet's "Phone layout" section, which is the last in the file.
+- **The phone list has no hero, and that is a derivation, not a style.**
+  `deriveListView({ hero: false })` keeps that tournament in the list. Hiding
+  the featured card with CSS alone would drop the top result of every search.
+  The list's phone layout applies only on the page that owns its URL
+  (`syncUrl`, `.ff-tlist--page`), not to the pinned Home tile.
+- **`MainNav.tsx` is no longer a straight mirror of the website repo's.** The
+  phone bar and menu are Commons-only (the website has no portal tabs), so the
+  website's copy keeps its hamburger until its own phone header is designed.
 
 ### Styling
 

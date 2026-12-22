@@ -465,6 +465,43 @@ test("the active view: a hero, upcoming soonest first, ongoing kept apart", () =
   assert.equal(compact.matching, 5);
 });
 
+test("the phone list has no hero: that tournament keeps its place, and the count is of the catalog", () => {
+  const tournaments = [
+    entry("late", { startsIn: 9 }),
+    entry("soon", { startsIn: 1 }),
+    entry("running", { status: "active", startsIn: -3 }),
+    entry("older", { status: "active", startsIn: -10 }),
+    entry("done", { status: "completed", startsIn: -20 }),
+  ];
+  const phone = (state = {}) =>
+    list.deriveListView({
+      tournaments,
+      query: { ...list.DEFAULT_LIST_STATE, ...state },
+      layout: "modern",
+      follows: [],
+      now: NOW,
+      today: TODAY,
+      hero: false,
+    });
+  const view = phone();
+  assert.equal(view.featured, null);
+  // "older" is the hero everywhere else; here it is one of the ongoing tiles.
+  assert.deepEqual(ids(view.pageItems), ["soon", "late"]);
+  assert.deepEqual(ids(view.ongoing), ["running", "older"]);
+  assert.equal(view.matching, derive(tournaments).matching, "the same tournaments, hero or not");
+  // "4 of 5 tournaments": the second number ignores the view and the filters.
+  assert.equal(view.catalog, 5);
+  assert.equal(phone({ view: "concluded" }).catalog, 5);
+  // A search's one result is the hero on a wide screen. Hidden with the
+  // featured card, it would have left a phone showing nothing.
+  const found = phone({ filters: { ...list.DEFAULT_LIST_STATE.filters, query: "Tournament late" } });
+  assert.deepEqual(ids(found.pageItems), ["late"]);
+  assert.equal(found.matching, 1);
+  assert.equal(found.catalog, 5);
+  // The timeline keeps it too.
+  assert.equal(phone({ view: "all" }).total, 5);
+});
+
 test("concluded is the archive, newest first, with no hero; all is one timeline", () => {
   const tournaments = [
     entry("soon", { startsIn: 1 }),

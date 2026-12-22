@@ -2,10 +2,23 @@
 
 import Link from "next/link";
 import { TournamentBannerImage as BannerImage } from "./TournamentBannerImage";
-import { Count, DiscoveryFilters, useDiscoveryFacets } from "./DiscoveryFilters";
+import {
+  Count,
+  DiscoveryFilters,
+  formatCount,
+  useDiscoveryFacets,
+} from "./DiscoveryFilters";
 import { activeFilterCount } from "@/lib/discovery-shared";
 import { CorrectionDialog } from "./DiscoveryActions";
-import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 
 import {
   gameSlug,
@@ -34,6 +47,7 @@ import {
   type ListView,
   type ViewKey,
 } from "@/lib/tournament-list-shared";
+import { usePhone } from "@/lib/use-phone";
 import { readViewState, usePersistentState } from "@/lib/view-state";
 
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -121,30 +135,92 @@ function pageWindow(current: number, total: number): (number | "…")[] {
  * The All / Active / Concluded pills, each with its count under the current
  * filters. Shared by the Tournaments list and the Series & Leagues row, which
  * carry the same universal view state.
+ *
+ * `menu` lets the same control fold into a dropdown on a phone: a button
+ * naming the current view, and the three options with their counts as a small
+ * bubble under it. Both forms are always in the markup and the stylesheet's
+ * phone block picks one, so the right one is there before any script runs. At
+ * every other width the button is not drawn and the options lay out as pills.
  */
 export function ViewPills({
   view,
   counts,
   onView,
+  menu = false,
 }: {
   view: ViewKey;
   counts: Record<ViewKey, number>;
   onView: (view: ViewKey) => void;
+  menu?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const current = VIEWS.find((option) => option.key === view) ?? VIEWS[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
   return (
-    <div className="ff-ticket-views">
-      {VIEWS.map((option) => (
+    <div
+      ref={rootRef}
+      className={menu ? "ff-ticket-views ff-ticket-views--menu" : "ff-ticket-views"}
+      data-open={open || undefined}
+    >
+      {menu ? (
         <button
-          key={option.key}
-          className="ff-ticket-view"
+          className="ff-ticket-views__toggle"
           type="button"
-          aria-current={view === option.key ? "page" : undefined}
-          onClick={() => onView(option.key)}
+          aria-expanded={open}
+          aria-label={`Showing ${current.label.toLowerCase()} tournaments, change`}
+          onClick={() => setOpen((v) => !v)}
         >
-          {option.label}
-          <Count n={counts[option.key]} />
+          {current.label}
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path d={open ? "M5 15l7-7 7 7" : "M5 9l7 7 7-7"} />
+          </svg>
         </button>
-      ))}
+      ) : null}
+      <div className="ff-ticket-views__list">
+        {VIEWS.map((option) => (
+          <button
+            key={option.key}
+            className="ff-ticket-view"
+            type="button"
+            aria-current={view === option.key ? "page" : undefined}
+            onClick={() => {
+              setOpen(false);
+              onView(option.key);
+            }}
+          >
+            {option.label}
+            <Count n={counts[option.key]} />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -288,6 +364,17 @@ export function TournamentList({
     [signedIn, state.filters],
   );
   const [layout, setLayout] = useState<TournamentLayout>(initialLayout);
+  // The phone layout (styles/theme.css, "Phone layout"). Most of it is the
+  // stylesheet's; `phone` covers what a phone shows differently rather than
+  // lays out differently: tiles under day headings with "time · game", no
+  // featured card, cards whatever layout the member saved on a wider screen.
+  //
+  // Only on the page that owns its URL (`syncUrl`, the /tournaments/ page):
+  // the pinned Home tile is one bubble among many, and a search bar fixed to
+  // the bottom of the Home board would belong to no tile in particular.
+  const atPhoneWidth = usePhone();
+  const phone = atPhoneWidth && syncUrl;
+  const shownLayout: TournamentLayout = phone ? "modern" : layout;
   // One shared correction dialog for the whole list — the "?" on any card/hero
   // opens it with that tournament.
   const [correcting, setCorrecting] = useState<TournamentListEntry | null>(null);
@@ -407,12 +494,14 @@ export function TournamentList({
     return deriveListView({
       tournaments: all,
       query: { view, filters, games: state.games, pageSize, page },
-      layout,
+      layout: shownLayout,
       follows,
       now,
       today: startOfTodayMs(),
+      // No hero on a phone, so its tournament keeps its place in the list.
+      hero: !phone,
     });
-  }, [all, initial, view, filters, state.games, pageSize, page, layout, follows]);
+  }, [all, initial, view, filters, state.games, pageSize, page, shownLayout, follows, phone]);
   const waiting =
     !all &&
     !(
@@ -420,7 +509,20 @@ export function TournamentList({
       sameListQuery({ view, filters, games: state.games, pageSize, page }, fallback)
     );
 
-  const { featured, pageItems, ongoing } = list;
+  const { ongoing } = list;
+  const featured = phone ? null : list.featured;
+  // Until the whole list is here a phone is still showing the server's view,
+  // which set its hero aside. It goes back among the tiles, in start order.
+  const pageItems = useMemo(
+    () =>
+      phone && list.featured
+        ? [list.featured, ...list.pageItems].sort(
+            (a, b) => (a.startsAt ?? Infinity) - (b.startsAt ?? Infinity),
+          )
+        : list.pageItems,
+    [phone, list.featured, list.pageItems],
+  );
+  const today = startOfTodayMs();
   const isEmpty = list.matching === 0;
   const emptyMessage =
     view === "all"
@@ -430,13 +532,16 @@ export function TournamentList({
         : "Nothing here right now.";
 
   const body = (
-    <>
+    // No box at any width but a phone's (display: contents), where it is what
+    // the phone block lays the list out in: see "Phone layout" in theme.css.
+    <div className={syncUrl ? "ff-tlist ff-tlist--page" : "ff-tlist"}>
       <div className="ff-list-head">
         <div className="ff-list-head__controls">
           <ViewPills
             view={view}
             counts={list.viewCounts}
             onView={(next) => refine({ view: next })}
+            menu={syncUrl}
           />
           <span className="ff-list-head__divider" aria-hidden="true" />
           <DiscoveryFilters
@@ -465,7 +570,9 @@ export function TournamentList({
           onChange={(e) =>
             refine({ filters: { ...state.filters, query: e.target.value } })
           }
-          placeholder="Search tournaments, organizers or games"
+          placeholder={
+            phone ? "Search tournaments" : "Search tournaments, organizers or games"
+          }
           aria-label="Search tournaments"
         />
 
@@ -499,13 +606,17 @@ export function TournamentList({
           title so the card carries one heading, not two saying the same
           thing. */}
       <div className="ff-list-heading">
-        <h2>Tournaments</h2>
+        {/* On a phone the header bar already says "Tournaments"; this row
+            names the day the first tiles start on, with the count under it. */}
+        <h2>{phone && pageItems.length > 0 ? dayLabel(pageItems[0].startsAt, today) : "Tournaments"}</h2>
         <span className="ff-list-count" aria-live="polite">
           {waiting
             ? loadFailed
               ? "Couldn't load the full list"
               : "Loading tournaments…"
-            : `${list.matching} matching tournaments`}
+            : phone
+              ? `${formatCount(list.matching)} of ${formatCount(list.catalog)} tournaments`
+              : `${list.matching} matching tournaments`}
         </span>
       </div>
       {waiting && loadFailed ? (
@@ -549,8 +660,12 @@ export function TournamentList({
             ) : null}
 
             {pageItems.length > 0 ? (
-              layout === "modern" ? (
-                <CardGrid tournaments={pageItems} onCorrect={onCorrect} />
+              shownLayout === "modern" ? (
+                <CardGrid
+                  tournaments={pageItems}
+                  onCorrect={onCorrect}
+                  phone={phone ? { days: true, today } : undefined}
+                />
               ) : (
                 <CompactTable tournaments={pageItems} onCorrect={onCorrect} />
               )
@@ -570,7 +685,11 @@ export function TournamentList({
                   Ongoing tournaments ({list.ongoingTotal})
                 </button>
                 {showPast ? (
-                  <CardGrid tournaments={ongoing} onCorrect={onCorrect} />
+                  <CardGrid
+                    tournaments={ongoing}
+                    onCorrect={onCorrect}
+                    phone={phone ? { days: false, today } : undefined}
+                  />
                 ) : null}
               </div>
             ) : null}
@@ -592,7 +711,7 @@ export function TournamentList({
           onClose={() => setCorrecting(null)}
         />
       ) : null}
-    </>
+    </div>
   );
   return (
     <>
@@ -808,7 +927,15 @@ function FeaturedHero({ tournament: t }: { tournament: TournamentListEntry }) {
   );
 }
 
-function TournamentCard({ tournament: t }: { tournament: TournamentListEntry }) {
+function TournamentCard({
+  tournament: t,
+  when,
+}: {
+  tournament: TournamentListEntry;
+  /** The phone tile's one line under the name ("3:00 PM · Overwatch"). Given,
+      it stands in for the date and meta lines, which the phone block hides. */
+  when?: string;
+}) {
   return (
     <TournamentLink tournament={t} className="ff-tcard">
       <div className="ff-tcard__banner">
@@ -819,9 +946,43 @@ function TournamentCard({ tournament: t }: { tournament: TournamentListEntry }) 
         <span className="ff-tcard__date">{formatDate(t.startsAt)}</span>
         <h3 className="ff-tcard__title">{t.name}</h3>
         <span className="ff-tcard__meta">{metaFor(t) || "—"}</span>
+        {when !== undefined ? <span className="ff-tcard__when">{when}</span> : null}
       </div>
     </TournamentLink>
   );
+}
+
+/** The calendar day a tournament starts on, in the visitor's own time zone. */
+function dayKey(ms: number | null): string {
+  if (!ms) return "tbd";
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+/** A day heading for the phone list: "Today, December 21", "Wednesday,
+    December 23", with the year only when it isn't this one. */
+function dayLabel(ms: number | null, today: number): string {
+  if (!ms) return "Date TBD";
+  const d = new Date(ms);
+  const date = d.toLocaleDateString(undefined, {
+    month: "long",
+    day: "numeric",
+    ...(d.getFullYear() === new Date(today).getFullYear() ? {} : { year: "numeric" }),
+  });
+  if (dayKey(ms) === dayKey(today)) return `Today, ${date}`;
+  return `${d.toLocaleDateString(undefined, { weekday: "long" })}, ${date}`;
+}
+
+/** A phone tile's line under the name. Under a day heading it is the time,
+    when the data has one, then the game; without headings (the ongoing
+    section, which started on many days) it is the game alone. */
+function phoneWhen(t: TournamentListEntry, withTime: boolean): string {
+  const d = withTime && t.startsAt ? new Date(t.startsAt) : null;
+  const time =
+    d && hasTime(d)
+      ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+      : null;
+  return [time, t.game].filter(Boolean).join(" · ");
 }
 
 /** The small "?" affordance in a card's corner (or inline in a compact row) that
@@ -852,22 +1013,40 @@ function CorrectButton({
 function CardGrid({
   tournaments,
   onCorrect,
+  phone,
 }: {
   tournaments: TournamentListEntry[];
   /** Omitted signed out: no "?" button. */
   onCorrect?: (t: TournamentListEntry) => void;
+  /** The phone layout (the list only). `days` groups the tiles under a heading
+      for each day after the first, whose heading is the list's own. */
+  phone?: { days: boolean; today: number };
 }) {
   return (
     <div className="ff-tcard-grid">
-      {tournaments.map((t) => (
-        <div className="ff-tcard-wrap" key={t.id}>
-          <TournamentCard tournament={t} />
-          <div className="ff-tcard__corner">
-            <BrandMarks t={t} />
-            {onCorrect ? <CorrectButton onClick={() => onCorrect(t)} /> : null}
-          </div>
-        </div>
-      ))}
+      {tournaments.map((t, index) => {
+        const newDay =
+          phone?.days &&
+          index > 0 &&
+          dayKey(t.startsAt) !== dayKey(tournaments[index - 1].startsAt);
+        return (
+          <Fragment key={t.id}>
+            {newDay ? (
+              <h3 className="ff-tcard-day">{dayLabel(t.startsAt, phone.today)}</h3>
+            ) : null}
+            <div className="ff-tcard-wrap">
+              <TournamentCard
+                tournament={t}
+                when={phone ? phoneWhen(t, phone.days) : undefined}
+              />
+              <div className="ff-tcard__corner">
+                <BrandMarks t={t} />
+                {onCorrect ? <CorrectButton onClick={() => onCorrect(t)} /> : null}
+              </div>
+            </div>
+          </Fragment>
+        );
+      })}
     </div>
   );
 }

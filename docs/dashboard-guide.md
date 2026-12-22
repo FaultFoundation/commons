@@ -136,7 +136,12 @@ indexed or measured:
   give the same list to `breadcrumbJsonLd` so the structured data matches what
   is shown. The last step is the page itself and is not a link. A new public
   page gets one; a member tab does not (the rail already says where it is).
-  Styles are `.ff-crumbs*`, sized by the dashboard tokens.
+  Styles are `.ff-crumbs*`, sized by the dashboard tokens. The bar is a thin
+  strip (about 27px, small text), not a bubble-sized row. Its steps are spaced
+  by one gap measured from what is drawn: a plain step is bare text with no
+  padding, and only the current step has an outline, so the arrow sits the same
+  distance from the text before it as from the outline after it. Giving every
+  step the outlined step's padding is what made the arrows look off-centre.
 - **Measured means allowlisted.** `isTrackedPath` (`lib/analytics-shared.ts`)
   lists the measured pages; `lib/analytics-client.ts` sends a page view for
   those only, as the bare path, and sends nothing anywhere else. The `/join/`,
@@ -705,8 +710,11 @@ Overfault tab (under Experimental, no longer yellow-outlined) is the standing po
    ```
 
 2. In `components/dashboard/DashboardShell.tsx`, add the key to
-   `DashboardNavKey` and give the nav item an `href` in `NAV_ITEMS`
-   (items without an `href` render dimmed as "Coming soon").
+   `DashboardNavKey`, and give the nav item an `href` in `PORTAL_NAV`
+   (`lib/nav-shared.ts`; items without an `href` render dimmed as "Coming
+   soon"). That one list is the rail and the phone menu, so the tab appears in
+   both. A top-level tab also wants an icon in `MENU_ICONS`
+   (`components/MainNav.tsx`) for its row in the phone menu.
 
 That's it — the strip, sidebar, and responsive behavior come from the
 shared layout, including the content-only loading skeleton. Do not wrap the
@@ -714,7 +722,7 @@ page in another `DashboardShell`.
 
 ### Rail groups (a tab with sub-tabs)
 
-A `NAV_ITEMS` entry with `children` and **no** `href` is a group: clicking it
+A `PORTAL_NAV` entry with `children` and **no** `href` is a group: clicking it
 expands a dropdown of its sub-tabs beneath its own row, in place, with every
 sibling tab still on screen. The sub-tabs are ordinary rail links — same
 surface, size, weight and colour as every other tab — set apart only by an
@@ -723,7 +731,7 @@ around it is. There are two:
 
 | Group          | Sub-tabs                | Why it's a group |
 | -------------- | ----------------------- | ---------------- |
-| `experimental` | Series, Statistics, Scouting, Sign-Up Forms | Surfaces still being shaped, kept out of the finished tabs |
+| `experimental` | Home, Teams, Overfault, Series, Statistics, Scouting, Sign-Up Forms | Surfaces still being shaped, kept out of the finished tabs |
 | `admin`        | Support, Verification, Teams, Tournaments, Staff | Staff-only; the group is absent entirely for a member with no capability |
 
 A page inside a group passes **both** halves of the active state —
@@ -745,7 +753,7 @@ lands, and every existing link and `callbackURL` keeps working.
 
 ### The outlined tab (`tone: "brand"`)
 
-A plain `NAV_ITEMS` link can carry `tone: "brand"`, which renders
+A plain `PORTAL_NAV` link can carry `tone: "brand"`, which renders
 `.ff-dash__link--brand`: accent-yellow text inside a 1.5px accent outline, the
 header's **Commons** pill (`.ff-btn--brand`) carried into the rail. Only
 **Overfault** uses it. Sign-up no longer walks anyone through league
@@ -756,6 +764,71 @@ kept narrow. The outline is an identity mark for one destination. Hover and
 current still use the ordinary rail surfaces, and the text simply stays yellow
 through both. Don't give it to a second tab: two outlined items stop pointing at
 anything.
+
+### On a phone (767.98px and below)
+
+One UI: a phone gets phone styles on the same components, never a second set
+of screens. Laptop and tablet are untouched by all of it. The styles are one
+section at the end of `styles/theme.css` ("Phone layout"), last in the file so
+they win without raising specificity. Slightly raised bubbles stay the root of
+the design: the header bar, the menu, each tournament tile and the search bar
+are each one.
+
+- **The header bar is the navigation.** Logo, the page's name with a yellow
+  chevron, and a person icon. The name is the menu button (`pageNameFor`,
+  `lib/nav-shared.ts`); yellow is what says it opens. The person icon is a
+  sign-in link that comes back to the page, or the account dropdown
+  (Dashboard, Settings, Sign out) once signed in. There is no hamburger on a
+  phone: until December 2026 there were two, the header's and the rail's
+  "Menu", one above the other.
+- **The menu is one bubble under the bar**, in `components/MainNav.tsx`
+  (`PhoneMenu`), mounted only while open: the top-level tabs, Admin for staff,
+  each group as a labelled grid (Experimental), the marketing site's links,
+  then Join Discord and Donate. It is in the site header, so every page has
+  it, portal or not.
+- **The rail is not shown**, and is still mounted. `DashboardNav` inside it
+  owns the admin two-factor dialog, so the rail is taken out of sight
+  (zero-size, `visibility: hidden`) instead of out of the tree, and the dialog
+  resets its own visibility. A native `<dialog>` opens in the top layer, where
+  an ancestor's size and clipping don't reach it. `display: none` would hide it.
+- **Admin reaches the menu through `lib/phone-menu.ts`.** The header knows
+  nothing about the viewer; the shell resolves the Admin group and its lock
+  on the server and hands them to the rail, which publishes them (with a way
+  to open its dialog) for the menu to read. A locked Admin row closes the menu
+  and opens the two-factor prompt, as the rail does. Like `adminLocked`, this
+  decides what is offered, never what is allowed.
+- **The floating Donate pill is hidden** (it would sit on the search bar) and
+  the menu's Donate opens the same GiveButter overlay (`openDonate`,
+  `components/DonateButton.tsx`, which clicks the widget's real inner button).
+- **CSS for layout, `usePhone()` for content.** Anything that is only laid out
+  differently belongs in the phone block, which applies before any script
+  runs. `usePhone()` (`lib/use-phone.ts`) is for what a phone shows
+  *differently*: other words, another order. It is false on the server and for
+  the hydrating render, so the server's HTML is always the wide layout and
+  never mismatches; a control with two forms (the status pills and their
+  dropdown) keeps both in the markup and lets the stylesheet pick.
+
+**The Tournaments page's list** (`.ff-tlist--page`, only the page that owns its
+URL; the pinned Home tile keeps its bubble and head bar):
+
+- No bubble around the list: the tiles are the bubbles, straight on the page.
+- The head row is the day the first tiles start on ("Today, December 21"),
+  with "388 of 7,571 tournaments" under it in regular weight: the tournaments
+  matching the view and filters, of everything in the catalog
+  (`ListView.catalog`). All / Active / Concluded fold into one dropdown beside
+  it, with their counts (`ViewPills menu`).
+- Tiles are two across: banner, name (two lines), then "time · game". Later
+  days get their own heading across both columns. The date, entrants, marks
+  and "?" are left to the tournament's page; "Cancelled" stays on the tile.
+  A member's compact-table choice is not applied on a phone.
+- **No featured card, and the hero is not merely hidden.** `deriveListView`
+  takes `hero: false`, which leaves that tournament in the list at its own
+  place. Hiding the card would have removed it: the top result of every search
+  is the hero, so a search with one match would have shown nothing.
+- **The search bar is fixed to the bottom of the screen**, in the site's dark
+  navy like the search field at every other width: the search field is
+  the pill, the Filter button is laid over its right end, and Filter opens the
+  existing popover as a panel under the header. No new markup for the bar.
 
 ## Recipe: add a new bubble to a tab
 

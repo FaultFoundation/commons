@@ -242,6 +242,9 @@ export type ListView = {
   viewCounts: Record<ViewKey, number>;
   /** "N matching tournaments" for this view (the hero included). */
   matching: number;
+  /** How many tournaments the list holds in all, whatever the filters: the
+      "of 7,571" in the phone layout's "388 of 7,571 tournaments". */
+  catalog: number;
   /** How many tournaments paginate (the main list's length). */
   total: number;
   totalPages: number;
@@ -256,6 +259,11 @@ export type ListView = {
  * `ongoing`; **Concluded** is the archive, most recent first; **All** is one
  * timeline. `now` feeds the filters ("starts within 7 days"); `today` is the
  * caller's midnight, the line between upcoming and ongoing.
+ *
+ * `hero: false` picks no hero, so that tournament stays in the list at its own
+ * place. The phone layout asks for this: it shows no featured card, and a hero
+ * that was only hidden would take its tournament out of the list with it (the
+ * top result of every search is the hero).
  */
 export function deriveListView({
   tournaments,
@@ -264,6 +272,7 @@ export function deriveListView({
   follows,
   now,
   today,
+  hero: withHero = true,
 }: {
   tournaments: readonly TournamentListEntry[];
   query: ListQuery;
@@ -271,6 +280,7 @@ export function deriveListView({
   follows: string[];
   now: number;
   today: number;
+  hero?: boolean;
 }): ListView {
   const games = new Set(query.games);
   const visible = tournaments.filter((t) =>
@@ -285,10 +295,11 @@ export function deriveListView({
 
   // The hero: the best discovery score (an admin-featured tournament outranks
   // everything), ties to the soonest start. Null only when nothing is active.
-  const hero =
-    [...active].sort(
-      (a, b) => discoveryScore(b, today) - discoveryScore(a, today) || byStartAsc(a, b),
-    )[0] ?? null;
+  const hero = withHero
+    ? ([...active].sort(
+        (a, b) => discoveryScore(b, today) - discoveryScore(a, today) || byStartAsc(a, b),
+      )[0] ?? null)
+    : null;
 
   let featured: TournamentListEntry | null = hero;
   let primary: TournamentListEntry[];
@@ -331,6 +342,7 @@ export function deriveListView({
     ongoingTotal: ongoing.length,
     viewCounts,
     matching,
+    catalog: tournaments.length,
     total: primary.length,
     totalPages,
     page,

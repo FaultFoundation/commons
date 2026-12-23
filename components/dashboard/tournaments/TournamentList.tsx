@@ -8,7 +8,7 @@ import {
   formatCount,
   useDiscoveryFacets,
 } from "./DiscoveryFilters";
-import { activeFilterCount } from "@/lib/discovery-shared";
+import { activeFilterCount, profilePath } from "@/lib/discovery-shared";
 import { CorrectionDialog } from "./DiscoveryActions";
 import {
   Fragment,
@@ -77,6 +77,12 @@ export type TournamentListEntry = {
   registrationClosesAt?: number | null;
   prizePool?: string | null;
   discovery?: import("@/lib/discovery-shared").DiscoveryMetadata;
+  /** Set only on a LEAGUE TILE: one tile on the main list standing for every
+      listed tournament of a stored league (`collapseLeagues`,
+      lib/tournament-list-shared.ts). The entry is otherwise the league's
+      current tournament (its banner, date and status), named for the league,
+      and it opens the league's page. */
+  league?: { id: string; tournaments: number; regions: number; games: number };
   id: string;
   name: string;
   format: string;
@@ -816,6 +822,8 @@ function PaginationBar({
     <id>/` form (`tournamentPagePath`), the same URL the page names as its
     canonical, so a crawler following a card needs no redirect. */
 function hrefFor(t: TournamentListEntry): string {
+  // A league tile opens the league's page, where its tournaments are listed.
+  if (t.league) return profilePath(t.league.id);
   return tournamentPagePath(t.id, t.name, t.game);
 }
 
@@ -841,6 +849,7 @@ function TournamentLink({
 }
 
 function metaFor(t: TournamentListEntry): string {
+  if (t.league) return `${t.league.tournaments} tournaments`;
   if (t.source) {
     return t.entrantCount ? `${t.entrantCount} entrants` : "";
   }
@@ -907,7 +916,17 @@ function BrandMarks({ t }: { t: TournamentListEntry }) {
     <span className="ff-tcard__marks">
       <SourceLogo source={sourceKey(t.source)} />
       <span className="ff-tcard__brandsep" aria-hidden="true" />
-      <GameLogo name={t.game} logoUrl={t.gameLogoUrl} />
+      {t.league ? (
+        // A league runs in several places and games: counts, not one logo.
+        <span className="ff-tcard__leaguecount">
+          {t.league.regions > 0
+            ? `${t.league.regions} ${t.league.regions === 1 ? "region" : "regions"} · `
+            : ""}
+          {t.league.games} {t.league.games === 1 ? "game" : "games"}
+        </span>
+      ) : (
+        <GameLogo name={t.game} logoUrl={t.gameLogoUrl} />
+      )}
     </span>
   );
 }

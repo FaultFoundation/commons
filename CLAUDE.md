@@ -2527,6 +2527,17 @@ the entries after `enrichDiscovery`:
 - Only **shown** leagues and links at **Confirmed or Corroborated** are read.
   A league held for review, a hidden one, one merged into another and a
   Probable link do not exist as far as a page is concerned.
+- **The main list shows one tile per stored league** (owner, 2026-12-22: "if
+  something is in a league, we should be showing those as one tile with the
+  game logo replaced with a region count and game count"). `collapseLeagues`
+  ([lib/tournament-list-shared.ts](lib/tournament-list-shared.ts)) runs inside
+  `deriveListView`, after the filters: the listed tournaments of one stored
+  league fold into a tile that is the league's current tournament (its
+  banner, date and status), named for the league, with "N regions · N games"
+  where a tournament shows its game logo, and it opens the league page. Only
+  stored leagues fold, never a group inferred from titles; a league with one
+  listed tournament stays that tournament's tile; and a search lists
+  tournaments one by one. The list's counts are then of tiles.
 - **League counts are in tournaments, not list rows**
   (`tournamentCount`, [lib/series-status.ts](lib/series-status.ts)). A
   tournament that runs three games is three cards and one tournament: it

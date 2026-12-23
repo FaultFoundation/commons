@@ -265,6 +265,72 @@ export type ListView = {
  * that was only hidden would take its tournament out of the list with it (the
  * top result of every search is the hero).
  */
+/** The stored league a list entry is shown under, or null. Only a league the
+    scraper stored (`leagueTag`): a group the Commons inferred from titles is
+    never folded, since those are the ones that were wrong. */
+function leagueOf(t: TournamentListEntry): { id: string; name: string } | null {
+  const facts = t.discovery;
+  if (!facts?.leagueTag) return null;
+  if (t.source === "leagueos") {
+    return facts.providerParentId && facts.providerParentName
+      ? { id: facts.providerParentId, name: facts.providerParentName }
+      : null;
+  }
+  return facts.seriesId && facts.seriesName ? { id: facts.seriesId, name: facts.seriesName } : null;
+}
+
+/**
+ * Fold the listed tournaments of each stored league into ONE tile (owner,
+ * 2026-12-22: "if something is in a league, we should be showing those as one
+ * tile with the game logo replaced with a region count and game count").
+ *
+ * The tile is the league's current tournament (one still running, the
+ * soonest first; else its newest), so its banner, date and status are real,
+ * under the league's name, and it opens the league's page. Its counts are of
+ * the tournaments that passed the filters, in tournaments, not per-game rows.
+ * A league with one listed tournament left stays that tournament's own tile.
+ * The tile keeps the place its first member had in the list.
+ */
+export function collapseLeagues(entries: TournamentListEntry[]): TournamentListEntry[] {
+  const groups = new Map<string, { name: string; members: TournamentListEntry[] }>();
+  for (const t of entries) {
+    const league = leagueOf(t);
+    if (!league) continue;
+    const group = groups.get(league.id) ?? { name: league.name, members: [] };
+    group.members.push(t);
+    groups.set(league.id, group);
+  }
+  const tiles = new Map<string, TournamentListEntry>();
+  for (const [id, { name, members }] of groups) {
+    const keys = new Set(members.map((t) => `${t.source}:${t.sourceTournamentId ?? t.id}`));
+    if (keys.size < 2) continue;
+    const open = members.filter((t) => !isConcluded(t.status)).sort(byStartAsc);
+    const lead = open[0] ?? [...members].sort(byStartDesc)[0];
+    tiles.set(id, {
+      ...lead,
+      name,
+      bannerUrl: lead.bannerUrl ?? members.find((t) => t.bannerUrl)?.bannerUrl ?? null,
+      entrantCount: 0,
+      league: {
+        id,
+        tournaments: keys.size,
+        regions: new Set(members.map((t) => t.country?.trim()).filter(Boolean)).size,
+        games: new Set(members.map((t) => t.game?.trim()).filter(Boolean)).size,
+      },
+    });
+  }
+  if (tiles.size === 0) return entries;
+  const placed = new Set<string>();
+  return entries.flatMap((t) => {
+    const league = leagueOf(t);
+    const tile = league ? tiles.get(league.id) : undefined;
+    if (!league || !tile) return [t];
+    if (placed.has(league.id)) return [];
+    placed.add(league.id);
+    return [tile];
+  });
+}
+
 export function deriveListView({
   tournaments,
   query,
@@ -283,9 +349,12 @@ export function deriveListView({
   hero?: boolean;
 }): ListView {
   const games = new Set(query.games);
-  const visible = tournaments.filter((t) =>
+  const matched = tournaments.filter((t) =>
     matchesDiscovery(t, query.filters, follows, now, games),
   );
+  // One tile per league. A search is looking for a tournament by name, so it
+  // lists them one by one.
+  const visible = query.filters.query.trim() ? matched : collapseLeagues(matched);
   const active = visible.filter((t) => !isConcluded(t.status));
   const viewCounts = {
     all: visible.length,

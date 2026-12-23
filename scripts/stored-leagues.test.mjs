@@ -298,3 +298,38 @@ test("a league's counts are in tournaments: one that runs several games counts o
   eq(seriesStatus(rows, 10), { done: 2, total: 3, concluded: false, status: "Live", statusLive: true });
   assert.equal(tournamentCount([row("startgg:1:g1", "1", "completed"), row("startgg:1:g2", "1", "completed")]), 1, "one tournament is not a league");
 });
+
+test("the main list shows one tile per stored league, with its counts, and a search lists tournaments one by one", () => {
+  const list = loader()("@/lib/tournament-list-shared");
+  const row = (id, source, sid, name, over = {}) => ({
+    id, name, source, sourceTournamentId: sid, format: "", status: "registration", entrantCount: 8, maxParticipants: null,
+    startsAt: 5000, bannerUrl: null, featured: false, game: "Rocket League", country: "US", discovery: facts(), ...over,
+  });
+  const entries = shared.applyStoredLeagues(
+    [
+      row("startgg:1:g1", "startgg", "1", "Club League Open Europe", { country: "GB", startsAt: 9000 }),
+      row("startgg:1:g2", "startgg", "1", "Club League Open Europe", { country: "GB", startsAt: 9000, game: "Overwatch" }),
+      row("startgg:2", "startgg", "2", "Club League Open Oceania", { country: "AU", startsAt: 7000, bannerUrl: "https://img.test/b.png" }),
+      row("startgg:3", "startgg", "3", "Club League Open 2025", { status: "completed", startsAt: 100 }),
+      row("startgg:5", "startgg", "5", "A One-Off"),
+      row("faceit:9", "faceit", "9", "Owner Pro League Week 1"),
+    ],
+    { ...stored(), tournaments: new Map([["startgg:1", "lg_bsb"], ["startgg:2", "lg_bsb"], ["startgg:3", "lg_bsb"], ["faceit:9", "lg_pro"]]), stops: new Map() },
+  );
+  const tiles = list.collapseLeagues(entries);
+  eq(tiles.map((t) => [t.id, t.name, t.league ?? null]), [
+    // The league's current tournament (the soonest still running) carries the tile.
+    ["startgg:2", "Bay State Beatdown", { id: "league:lg_bsb", tournaments: 3, regions: 3, games: 2 }],
+    ["startgg:5", "A One-Off", null],
+    // One listed tournament of a league stays that tournament's own tile.
+    ["faceit:9", "Owner Pro League Week 1", null],
+  ]);
+  eq([tiles[0].bannerUrl, tiles[0].status, tiles[0].startsAt], ["https://img.test/b.png", "registration", 7000]);
+  assert.equal(list.collapseLeagues(entries.slice(4)).length, 2, "nothing to fold: the list as it was");
+  const view = (query) => list.deriveListView({
+    tournaments: entries, layout: "cards", follows: [], now: 1, today: 0, hero: false,
+    query: { ...list.fallbackListState(null), view: "all", filters: { ...list.fallbackListState(null).filters, query } },
+  });
+  assert.equal(view("").pageItems.length, 3);
+  eq(view("club league").pageItems.map((t) => t.id).sort(), ["startgg:1:g1", "startgg:1:g2", "startgg:2", "startgg:3"]);
+});

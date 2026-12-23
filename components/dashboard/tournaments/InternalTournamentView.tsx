@@ -126,49 +126,37 @@ function buildRecentResults(snapshot: BracketSnapshot | null): ResultRow[] {
  * Standings / Rules, through the same `TournamentChrome` shell the external
  * (start.gg / FACEIT) view uses.
  *
- * Extracted from `app/(dashboard)/tournaments/[id]/page.tsx` when the series
- * profile gained an in-page tournament strip: the standalone page and the
- * series' `[tid]` child both render this, so the two can't drift. `embedded`
- * is the difference between them — see the header block below.
+ * A component of its own, apart from `app/(dashboard)/tournaments/[id]/page.tsx`,
+ * so that page stays a router over this view and the external one.
  */
 export async function InternalTournamentView({
   tournament,
   userId,
   host,
   crumbs,
-  embedded = false,
-  tabStorageKey,
 }: {
   tournament: NonNullable<Awaited<ReturnType<typeof getTournament>>>;
-  /** The page's breadcrumb, shown above the hero (lib/seo.ts builds it). Not
-      shown embedded: a series has its own trail in the shell's hero. */
+  /** The page's breadcrumb, shown above the hero (lib/seo.ts builds it). */
   crumbs?: Crumb[];
   /** Null for a signed-out visitor: the page is public (lib/public-paths.ts).
       Signed out there are no registerable teams and no team "Avg SR". */
   userId: string | null;
   /** Request host, for the absolute share URL (server components can't read it). */
   host: string;
-  /** Rendered inside the series shell: drop the banner and the `.ff-tview`
-      wrapper, both of which the shell owns. */
-  embedded?: boolean;
-  /** Which tab the member last had open is filed under this key. A series
-      passes its own, so moving along the strip keeps the same section open. */
-  tabStorageKey?: string;
 }) {
   const generated = Boolean(tournament.bracketGeneratedAt);
   const [participants, registerableTeams, snapshot, game] = await Promise.all([
     listParticipantsWithTeams(tournament.id),
-    // Only the standalone header shows the register control, and only a member
-    // has teams to register — so neither an embedded view nor a signed-out
-    // visitor pays for this read.
-    userId && !embedded
+    // Only a member has teams to register, so a signed-out visitor doesn't
+    // pay for this read.
+    userId
       ? listRegisterableTeams(userId, tournament)
       : Promise.resolve<Awaited<ReturnType<typeof listRegisterableTeams>>>([]),
     generated ? getOrRefreshSnapshot(tournament) : Promise.resolve(null),
-    // Names the tournament in the clicks the standalone page reports. The
-    // page's metadata has already read it (React `cache`), so this costs no
-    // query of its own; embedded, the series shell reports instead.
-    !embedded && tournament.gameId ? gameName(tournament.gameId) : Promise.resolve(null),
+    // Names the tournament in the clicks the page reports. The page's
+    // metadata has already read it (React `cache`), so this costs no query of
+    // its own.
+    tournament.gameId ? gameName(tournament.gameId) : Promise.resolve(null),
   ]);
 
   const registrationOpen = isRegistrationOpen(
@@ -180,9 +168,6 @@ export async function InternalTournamentView({
     tournament.status === "registration" || tournament.status === "active";
 
   // The public share link (short, no slug), absolute so share intents work.
-  // Always the standalone tournament URL, even when this renders inside a
-  // series shell: that is the canonical page for the tournament, and it opens
-  // correctly for someone with no context for the series.
   const shareUrl = `https://${host}${tournamentPath(tournament.id)}`;
   const shareMessage = tournamentShareText(tournament.name);
 
@@ -214,11 +199,7 @@ export async function InternalTournamentView({
       })
     : null;
 
-  // Embedded in a series, the shell renders the WHOLE hero — banner, title,
-  // status and the stat/action bar attached beneath it — from the list
-  // projection, once, and keeps it mounted across tournaments. So this view
-  // contributes no header at all and starts at its tab strip.
-  const header = embedded ? null : (
+  const header = (
     <section className="ff-thero">
       <div
         className="ff-thero__banner"
@@ -234,8 +215,7 @@ export async function InternalTournamentView({
           >
             {TOURNAMENT_STATUS_LABELS[tournament.status] ?? tournament.status}
           </span>
-          {/* The page's one h1 (embedded in a series, the shell owns the
-              hero and this header isn't rendered). */}
+          {/* The page's one h1. */}
           <h1 className="ff-thero__title">{tournament.name}</h1>
         </div>
       </div>
@@ -429,14 +409,11 @@ export async function InternalTournamentView({
     <TournamentChrome
       header={header}
       tabs={tabs}
-      storageKey={tabStorageKey ?? tournament.id}
+      storageKey={tournament.id}
     />
   );
 
-  // Inside a series the shell already provides `.ff-tview` and the heading.
-  return embedded ? (
-    chrome
-  ) : (
+  return (
     <div className="ff-tview">
       <TournamentLinkTracker id={tournament.id} name={tournament.name} game={game} />
       {crumbs ? <Breadcrumbs items={crumbs} /> : null}

@@ -214,6 +214,12 @@ export async function discoveryCatalog(
         kind: "organization",
       });
     }
+    // A circuit the scraper stored: a profile of its own, whose page lists
+    // the leagues and stops under it.
+    for (const circuit of t.discovery?.circuits ?? []) {
+      if (profiles.has(circuit.id)) continue;
+      profiles.set(circuit.id, { id: circuit.id, kind: "series", name: circuit.name, description: "", website: null, ownerId: null });
+    }
     for (const kind of ["organization", "series"] as const) {
       const id =
         kind === "organization"

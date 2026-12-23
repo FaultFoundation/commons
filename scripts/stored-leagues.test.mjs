@@ -1,0 +1,300 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
+import { drizzle } from "drizzle-orm/d1";
+
+// The scraper's stored leagues (its migration 0021), as the Commons reads
+// them:
+//   - what they do to the tournament list: a start.gg or FACEIT tournament
+//     takes its series from the league stored for it, and none when it is in
+//     no shown league; LeagueOS, reviewed and non-scraper rows keep theirs;
+//   - the read itself, against a cen-sql with no league tables (the Commons
+//     ships first), with empty ones, and with leagues in every standing;
+//   - a league page's profile: an address from before stored leagues opens
+//     the league its tournaments are in now, and a circuit lists its leagues.
+const require = createRequire(import.meta.url);
+const root = resolve(import.meta.dirname, "..");
+
+function loader(mocks = {}) {
+  const modules = new Map();
+  function load(id) {
+    if (id in mocks) return mocks[id];
+    if (!id.startsWith("@/")) return require(id);
+    if (modules.has(id)) return modules.get(id);
+    const path = resolve(root, id.slice(2) + ".ts");
+    const code = ts.transpileModule(readFileSync(path, "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const exports = {};
+    modules.set(id, exports);
+    runInNewContext(code, { exports, require: load, Date, URL, console: { ...console, error() {} } }, { filename: path });
+    return exports;
+  }
+  return load;
+}
+// Modules run in their own realm, so compare what they return as plain data.
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const eq = (actual, expected, ...message) => assert.deepEqual(plain(actual), plain(expected), ...message);
+
+// ---------------------------------------------------------------------------
+// The list (pure)
+// ---------------------------------------------------------------------------
+
+const shared = loader()("@/lib/stored-leagues-shared");
+const facts = (over = {}) => ({
+  audience: "open", venue: "online", competition: "tournament", organizationId: "organization:x", seriesId: null,
+  featured: false, reasons: ["inferred"], reviewed: false, ...over,
+});
+const entry = (id, source, sourceTournamentId, discovery = facts()) => ({ id, name: id, source, sourceTournamentId, discovery });
+const stored = () => ({
+  leagues: new Map([
+    ["lg_bsb", { tag: "series", name: "Bay State Beatdown" }],
+    ["lg_pro", { tag: "league", name: "Owner Pro League" }],
+    ["lg_ien", { tag: "league", name: "Indiana Esports Network" }],
+    ["lg_tour", { tag: "circuit", name: "World Tour 2026" }],
+  ]),
+  tournaments: new Map([
+    ["startgg:1", "lg_bsb"], ["startgg:2", "lg_bsb"], ["faceit:9", "lg_pro"], ["leagueos:ien:1", "lg_ien"],
+  ]),
+  stops: new Map([["startgg:2", ["lg_tour"]], ["startgg:7", ["lg_tour", "lg_gone"]]]),
+});
+
+test("with nothing stored the list is exactly what it was", () => {
+  const entries = [entry("a", "startgg", "1", facts({ seriesId: "series:old" }))];
+  assert.equal(shared.applyStoredLeagues(entries, null), entries);
+  assert.equal(shared.applyStoredLeagues(entries, { leagues: new Map(), tournaments: new Map(), stops: new Map() }), entries);
+});
+
+test("a start.gg or FACEIT tournament takes the league stored for it, and none otherwise", () => {
+  const before = [
+    // Both games' rows of one tournament, split by the old title inference.
+    entry("startgg:1:g1", "startgg", "1", facts({ seriesId: "series:multigame:startgg:1", seriesName: "Bay State Beatdown 21" })),
+    entry("startgg:1:g2", "startgg", "1", facts({ seriesId: "series:multigame:startgg:1", seriesName: "Bay State Beatdown 21" })),
+    entry("startgg:2", "startgg", "2", facts({ seriesId: "series:old-b", seriesName: "Bay State Beatdown #22: Holiday Bash" })),
+    entry("faceit:9", "faceit", "9"),
+    // In no shown league: one tournament is not a league.
+    entry("startgg:5", "startgg", "5", facts({ seriesId: "series:tournament:startgg:5", seriesName: "Summer League Finals" })),
+  ];
+  const after = shared.applyStoredLeagues(before, stored());
+  eq(after.map((t) => [t.id, t.discovery.seriesId, t.discovery.seriesName ?? null, t.discovery.leagueTag ?? null, t.discovery.legacySeriesId ?? null]), [
+    ["startgg:1:g1", "league:lg_bsb", "Bay State Beatdown", "series", "series:multigame:startgg:1"],
+    ["startgg:1:g2", "league:lg_bsb", "Bay State Beatdown", "series", "series:multigame:startgg:1"],
+    ["startgg:2", "league:lg_bsb", "Bay State Beatdown", "series", "series:old-b"],
+    ["faceit:9", "league:lg_pro", "Owner Pro League", "league", null],
+    ["startgg:5", null, null, null, "series:tournament:startgg:5"],
+  ]);
+  // The input is not changed in place: the cached list is shared.
+  assert.equal(before[0].discovery.seriesId, "series:multigame:startgg:1");
+  assert.equal(shared.storedLeagueId("league:lg_bsb"), "lg_bsb");
+  assert.equal(shared.storedLeagueId("series:leagueos:ien"), null);
+  assert.equal(shared.storedLeagueId("league:"), null);
+});
+
+test("LeagueOS, reviewed and non-scraper rows keep their grouping", () => {
+  const leagueos = entry("leagueos:ien:1", "leagueos", "ien:1", facts({ seriesId: "series:competition:x", providerParentId: "series:leagueos:ien" }));
+  const reviewed = entry("startgg:1", "startgg", "1", facts({ seriesId: "series:staff", reviewed: true }));
+  const discord = entry("discord:3", "discord", "3", facts({ seriesId: "series:discord" }));
+  const internal = { id: "123456", name: "Ours", discovery: facts({ seriesId: "series:ours" }) };
+  const [a, b, c, d] = shared.applyStoredLeagues([leagueos, reviewed, discord, internal], stored());
+  // Its group is the league's site, already in links and follows: only the tag is added.
+  eq([a.discovery.seriesId, a.discovery.providerParentId, a.discovery.leagueTag], ["series:competition:x", "series:leagueos:ien", "league"]);
+  eq([b.discovery.seriesId, b.discovery.leagueTag ?? null, b.discovery.legacySeriesId ?? null], ["series:staff", null, null]);
+  assert.equal(c, discord);
+  assert.equal(d, internal);
+});
+
+test("a circuit marks its stops and takes none of them out of their league", () => {
+  const [stop, lone] = shared.applyStoredLeagues([entry("startgg:2", "startgg", "2"), entry("startgg:7", "startgg", "7")], stored());
+  eq([stop.discovery.seriesId, stop.discovery.circuits], ["league:lg_bsb", [{ id: "league:lg_tour", name: "World Tour 2026" }]]);
+  // A stop in no league is still a stop; a circuit that is not shown is not listed.
+  eq([lone.discovery.seriesId, lone.discovery.circuits], [null, [{ id: "league:lg_tour", name: "World Tour 2026" }]]);
+});
+
+test("a follow made before stored leagues still counts for the league a tournament is in now", () => {
+  const { matchesDiscovery, EMPTY_FILTERS } = loader()("@/lib/discovery-shared");
+  const [t] = shared.applyStoredLeagues([entry("startgg:2", "startgg", "2", facts({ seriesId: "series:old-b" }))], stored());
+  const following = { ...EMPTY_FILTERS, following: true };
+  const row = { ...t, status: "active", startsAt: 1, featured: false, game: "Overwatch" };
+  const now = 10, games = new Set();
+  assert.equal(matchesDiscovery(row, following, ["series:old-b"], now, games), true, "the old id");
+  assert.equal(matchesDiscovery(row, following, ["league:lg_bsb"], now, games), true, "the league's own id");
+  assert.equal(matchesDiscovery(row, following, ["league:lg_tour"], now, games), true, "a circuit it is a stop of");
+  assert.equal(matchesDiscovery(row, following, ["series:other"], now, games), false);
+});
+
+// ---------------------------------------------------------------------------
+// The read
+// ---------------------------------------------------------------------------
+
+/** drizzle-cen/ applied in order; `through` stops after that file's prefix. */
+function cenSqlite(through) {
+  const sqlite = new DatabaseSync(":memory:");
+  const dir = resolve(root, "drizzle-cen");
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+    for (const statement of readFileSync(resolve(dir, file), "utf8").split("--> statement-breakpoint")) {
+      if (statement.trim()) sqlite.exec(statement);
+    }
+    if (through && file.startsWith(through)) break;
+  }
+  return sqlite;
+}
+
+function cenDb(sqlite) {
+  const client = {
+    prepare(sql) {
+      return {
+        bind(...params) {
+          return {
+            async raw() { const stmt = sqlite.prepare(sql); stmt.setReturnArrays(true); return stmt.all(...params); },
+            async all() { return { results: sqlite.prepare(sql).all(...params), meta: {} }; },
+            async run() { return sqlite.prepare(sql).run(...params); },
+          };
+        },
+      };
+    },
+    async batch(statements) { return Promise.all(statements.map((s) => s.all())); },
+  };
+  return drizzle(client);
+}
+
+const reader = (db) => loader({ "@/lib/cen-db": { getCenDb: () => db } })("@/lib/stored-leagues");
+
+test("no binding, no tables yet, or tables nothing has filled: nothing stored", async () => {
+  assert.equal(await reader(null).readStoredLeagues(), null);
+  const before = cenSqlite("0019");
+  const empty = cenSqlite();
+  try {
+    assert.ok(!before.prepare("SELECT name FROM sqlite_master WHERE name = 'leagues'").get(), "the mirror as it stood before the league tables");
+    assert.equal(await reader(cenDb(before)).readStoredLeagues(), null);
+    assert.equal(await reader(cenDb(before)).resolveLeagueAlias("lg_x"), null);
+    assert.equal(await reader(cenDb(empty)).readStoredLeagues(), null);
+    // Leagues, but none shown: still nothing to replace the old grouping with.
+    empty.exec("INSERT INTO leagues (id, tag, name, status) VALUES ('lg_r', 'series', 'Held', 'review'), ('lg_s', 'series', 'One', 'single')");
+    assert.equal(await reader(cenDb(empty)).readStoredLeagues(), null);
+  } finally {
+    before.close();
+    empty.close();
+  }
+});
+
+test("only shown leagues and shown links are read", async () => {
+  const sqlite = cenSqlite();
+  try {
+    sqlite.exec(`
+      INSERT INTO leagues (id, tag, name, status, merged_into) VALUES
+        ('lg_bsb', 'series', ' Bay State Beatdown ', 'shown', NULL),
+        ('lg_tour', 'circuit', 'World Tour 2026', 'shown', NULL),
+        ('lg_held', 'series', 'Held For Review', 'review', NULL),
+        ('lg_hidden', 'league', 'Taken Down', 'hidden', NULL),
+        ('lg_old', 'series', 'Merged Away', 'shown', 'lg_bsb'),
+        ('lg_noname', 'series', NULL, 'shown', NULL),
+        ('lg_junk', 'tag', 'Not A Tag', 'shown', NULL);
+      INSERT INTO league_tournaments (source, source_tournament_id, league_id, flag) VALUES
+        ('startgg', '1', 'lg_bsb', 'confirmed'),
+        ('startgg', '2', 'lg_bsb', 'corroborated'),
+        ('startgg', '3', 'lg_bsb', 'probable'),
+        ('startgg', '4', 'lg_held', 'confirmed'),
+        ('startgg', '5', NULL, 'confirmed'),
+        ('startgg', '6', 'lg_old', 'confirmed');
+      INSERT INTO circuit_stops (circuit_id, source, source_tournament_id) VALUES
+        ('lg_tour', 'startgg', '2'), ('lg_tour', 'startgg', '9'), ('lg_held', 'startgg', '2');
+      INSERT INTO league_aliases (alias, league_id) VALUES ('lg_old', 'lg_bsb');
+    `);
+    const { readStoredLeagues, resolveLeagueAlias } = reader(cenDb(sqlite));
+    const read = await readStoredLeagues();
+    eq([...read.leagues], [["lg_bsb", { tag: "series", name: "Bay State Beatdown" }], ["lg_tour", { tag: "circuit", name: "World Tour 2026" }]]);
+    eq([...read.tournaments], [["startgg:1", "lg_bsb"], ["startgg:2", "lg_bsb"]]);
+    eq([...read.stops], [["startgg:2", ["lg_tour"]], ["startgg:9", ["lg_tour"]]]);
+    assert.equal(await resolveLeagueAlias("lg_old"), "lg_bsb");
+    assert.equal(await resolveLeagueAlias("lg_bsb"), null);
+  } finally {
+    sqlite.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// The league page's profile
+// ---------------------------------------------------------------------------
+
+function profiles(entries, aliases = {}) {
+  const load = loader({
+    react: { cache: (f) => f },
+    "@/lib/db": { getDb: () => ({ select: () => ({ from: () => ({}) }), batch: async () => [[], [], []] }) },
+    "@/db/schema": {},
+    "@/lib/tournament-entries": { loadTournamentEntries: async () => entries },
+    "@/lib/stored-leagues": { resolveLeagueAlias: async (id) => aliases[id] ?? null },
+  });
+  return load("@/lib/series-profile").getSeriesProfile;
+}
+
+const listed = (id, source, sourceTournamentId, name, over = {}) => ({
+  ...entry(id, source, sourceTournamentId, facts(over.discovery)),
+  name, status: "completed", startsAt: over.startsAt ?? 1000, endsAt: 2000, featured: false, game: "Overwatch", organizer: "abc",
+});
+
+test("an address from before stored leagues opens the league its tournaments are in now", async () => {
+  const entries = shared.applyStoredLeagues(
+    [
+      listed("startgg:1", "startgg", "1", "Bay State Beatdown 21", { discovery: { seriesId: "series:old-a", seriesName: "Bay State Beatdown" } }),
+      listed("startgg:2", "startgg", "2", "Bay State Beatdown #22: Holiday Bash", { discovery: { seriesId: "series:old-b" } }),
+      listed("startgg:5", "startgg", "5", "Summer League Finals", { discovery: { seriesId: "series:old-c" } }),
+    ],
+    stored(),
+  );
+  const getSeriesProfile = profiles(entries, { lg_merged: "lg_bsb" });
+  const league = await getSeriesProfile("league:lg_bsb");
+  eq([league.profile.id, league.profile.name, league.kindLabel, league.isLeague, league.tournaments.map((t) => t.id).sort()], [
+    "league:lg_bsb", "Bay State Beatdown", "Series", false, ["startgg:1", "startgg:2"],
+  ]);
+  // Both of the groups the title inference had split it into.
+  for (const old of ["series:old-a", "series:old-b", encodeURIComponent("series:old-b")]) {
+    assert.equal((await getSeriesProfile(old)).profile.id, "league:lg_bsb", old);
+  }
+  // A league merged into another, by its stored id.
+  assert.equal((await getSeriesProfile("league:lg_merged")).profile.id, "league:lg_bsb");
+  // A group whose tournament is in no league now names nothing.
+  assert.equal(await getSeriesProfile("series:old-c"), null);
+  assert.equal(await getSeriesProfile("league:lg_nope"), null);
+});
+
+test("a circuit's page is its stops, with the leagues it holds; a league links back", async () => {
+  const entries = shared.applyStoredLeagues(
+    [
+      listed("startgg:1", "startgg", "1", "Bay State Beatdown 21"),
+      listed("startgg:2", "startgg", "2", "Bay State Beatdown 22"),
+      listed("startgg:7", "startgg", "7", "Lone Major"),
+      listed("faceit:9", "faceit", "9", "Owner Pro League Week 1"),
+    ],
+    { ...stored(), stops: new Map([["startgg:1", ["lg_tour"]], ["startgg:2", ["lg_tour"]], ["startgg:7", ["lg_tour"]]]) },
+  );
+  const getSeriesProfile = profiles(entries);
+  const circuit = await getSeriesProfile("league:lg_tour");
+  eq([circuit.profile.name, circuit.kindLabel, circuit.isLeague, circuit.tournaments.map((t) => t.id).sort()], [
+    "World Tour 2026", "Circuit", false, ["startgg:1", "startgg:2", "startgg:7"],
+  ]);
+  eq(circuit.circuitLeagues, [{ id: "league:lg_bsb", name: "Bay State Beatdown", stops: 2 }]);
+  eq(circuit.circuits, []);
+  const league = await getSeriesProfile("league:lg_bsb");
+  eq([league.kindLabel, league.circuits, league.circuitLeagues], ["Series", [{ id: "league:lg_tour", name: "World Tour 2026" }], []]);
+  const pro = await getSeriesProfile("league:lg_pro");
+  eq([pro.kindLabel, pro.isLeague, pro.circuits], ["League", true, []]);
+});
+
+test("a league's counts are in tournaments: one that runs several games counts once", () => {
+  const { seriesStatus, tournamentCount } = loader()("@/lib/series-status");
+  const row = (id, sid, status) => ({ id, source: "startgg", sourceTournamentId: sid, status, endsAt: null });
+  const rows = [
+    row("startgg:1:g1", "1", "completed"), row("startgg:1:g2", "1", "active"),
+    row("startgg:2:g1", "2", "completed"), row("startgg:2:g2", "2", "completed"),
+    { id: "123456", status: "completed" },
+  ];
+  assert.equal(tournamentCount(rows), 3);
+  // Tournament 1 is over only when both of its games are.
+  eq(seriesStatus(rows, 10), { done: 2, total: 3, concluded: false, status: "Live", statusLive: true });
+  assert.equal(tournamentCount([row("startgg:1:g1", "1", "completed"), row("startgg:1:g2", "1", "completed")]), 1, "one tournament is not a league");
+});

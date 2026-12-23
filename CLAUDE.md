@@ -91,12 +91,12 @@ install scripts may run — bump it with them, or npm 11 skips the native instal
 **There is no working linter.** Focused regression tests live in `scripts/` and
 run with `node --test scripts/*.test.mjs` (Node 22.13+ for `node:sqlite`); they
 execute the real Drizzle queries against real SQLite with mocked provider I/O —
-`server-efficiency`, `discovery`, `statistics-formats`, `faceit-scouting`,
+`server-efficiency`, `discovery` (and with it the league page's seasons and card order), `statistics-formats`, `faceit-scouting`,
 `signup-forms`, `swiss` (the Swiss view's records, byes, forfeits in both the
 forms the projection stores them, draws and layout), `external-tournaments`
 (what a forfeit prints as, loser feeds kept off the bracket connectors, the
 tournament detail read on a cen-sql with and without the scraper's newest
-columns, a start.gg tournament still opening at the id it had before the
+columns, a LeagueOS tournament's link back to its league, a start.gg tournament still opening at the id it had before the
 scraper moved it, and the session-less refresh route: same-origin only, no crawlers,
 `busy` as "not refreshed"), `seo` (readable tournament URLs, list filter presets and their
 indexing rules, the breadcrumb a page shows and the BreadcrumbList made from
@@ -113,8 +113,14 @@ each, including the description that was live; and which clicks the
 leaving-the-site warning holds), and the
 legacy import's own
 `migrate-legacy-bot-data`. The
-`leagueos` "screenshot leagues group…" case already fails on the Oct 7 2026
-`main`; it is not a regression signal for unrelated work. `scripts/ga-check.mjs`
+`leagueos` suite also renders the Series tab (which leagues it lists under a
+filter in each view, that the view counts add up, that one tournament is
+never listed as a league, and the League, Series and Circuit cards made from
+the scraper's stored leagues). `stored-leagues` covers what those stored
+leagues do to the list, the read against a cen-sql with and without the league
+tables, an old league address opening the league its tournaments are in now,
+a circuit's page, and league counts being in tournaments. Its "screenshot leagues group…" case already fails
+on the Oct 7 2026 `main`; it is not a regression signal for unrelated work. `scripts/ga-check.mjs`
 is not part of that run: it drives headless Chrome against `npm run dev` and
 the real Google tag (see "Public tournament pages, indexing and analytics"). `npm run lint` runs the
 deprecated `next lint`, and ESLint isn't installed — it drops into an
@@ -240,7 +246,7 @@ row, not by column. Layer comments in the file mark the tiers.
 `lib/teams-shared.ts`, `staff-shared.ts`, `tickets-shared.ts`,
 `registration-shared.ts`, `lfg-shared.ts`, `integrations-shared.ts`,
 `signup-forms-shared.ts`, `analytics-shared.ts`, `seo-shared.ts`,
-`weekly-shared.ts`, `tournament-list-shared.ts`, `regions-shared.ts`, `nav-shared.ts` are importable from **client**
+`weekly-shared.ts`, `tournament-list-shared.ts`, `regions-shared.ts`, `nav-shared.ts`, `stored-leagues-shared.ts` are importable from **client**
 components: they must stay free of server-only imports (db, cloudflare context).
 `next-path.ts`, `public-paths.ts`, `short-links.ts`, `crawlers.ts` and
 `outbound-links.ts` follow the same rule without the suffix (`crawlers.ts` is
@@ -559,7 +565,7 @@ link and the **canonical (indexed) URL** for an internal tournament;
 ### Public tournament pages, indexing and analytics
 
 The tournament pages, the Weekly Roundup and the Schedule are the portal's only
-signed-out surface: `/tournaments/`, every `/tournaments/<id>/`, the series
+signed-out surface: `/tournaments/`, every `/tournaments/<id>/`, the league
 pages under `/tournaments/discovery/`, `/weekly/` and `/schedule/`. Signed out,
 `/schedule/` is the All Matches calendar alone (the cached, global scraped
 list): a member's own matches and results, their connected accounts and the
@@ -601,13 +607,13 @@ has no dotted URL, so the main matcher covers it.
   (only while registration is open), Follow becomes "Sign in to follow", and the
   rail shows "Sign in". All three are one client
   [SignInLink](components/auth/SignInLink.tsx), which returns to `usePathname()`
-  through `withNext` — client-side because the shell and the series chrome don't
-  re-render on navigation, so a server-built `next` would go stale. Claim, Edit,
+  through `withNext` — client-side because the shell doesn't re-render on
+  navigation, so a server-built `next` would go stale. Claim, Edit,
   the "?" correction buttons and the "Only followed" filter are hidden rather
   than offered as dead ends. Following, registering, corrections and refreshes
   re-check the session on the server, exactly as before.
 - **A public page publishes nothing about members.** Team "Avg SR" (averaged
-  from members' skill ratings) renders only for members. The series chrome gets
+  from members' skill ratings) renders only for members. The league page's view gets
   the profile without `ownerId` — a claimant's user id — plus `claimable` /
   `canEdit` booleans; `canEdit` is `userId !== null && ownerId === userId`,
   because an unclaimed profile's `ownerId` is null too and `null === null` would
@@ -779,10 +785,13 @@ has no dotted URL, so the main matcher covers it.
       server's, from the URL as requested, and is left out for a slug that
       names nothing. Only the page that owns its URL shows one, so the pinned
       Home tile does not.
-    - A series page keeps its own trail in the shell's hero; a tournament
-      embedded in a series renders none.
-  - Each tournament page's visible title is its one `<h1>` (the hero); embedded
-    in a series, the series shell owns the hero instead.
+    - A league page has its own short trail, `Esports Commons › Tournaments ›
+      {League}` (`leagueCrumbs`), in the same bar. It sits under the list it
+      gathers from, not under a region or a game: one league runs several
+      games, often in several places. Shown only, not structured data: the
+      page is noindex.
+  - Each tournament page's visible title is its one `<h1>` (the hero), and so
+    is a league page's.
   - Missing or draft → `{ title, robots: noindex }` and no canonical (the
     `/t/[id]` pattern), and a 404 for crawlers (above). Discord-sourced and test-named tournaments are noindex,
     but cancelled tournaments and ones that ended with no entrants are NOT, by
@@ -900,7 +909,7 @@ has no dotted URL, so the main matcher covers it.
     links live in server components and in organizer-written About text; a
     link says what it is with `data-ga-link`, a share control with
     `data-share`. It counts clicks inside `.ff-tview` or `[data-ga-scope]`,
-    and is mounted by both tournament views, the series shell and `/t/<id>/`
+    and is mounted by both tournament views and `/t/<id>/`
     (the canonical URL of an internal tournament, so the one a shared link
     lands on; its `<main>` carries `data-ga-scope` because `.ff-tview` is
     styled). Nothing pins an event's parameters the way the page fields
@@ -1424,21 +1433,35 @@ local dev). The mirror declares only what the Commons reads: the scraper's
 foreign keys, unique indexes and its run log (`cen_runs`, `cen_run_errors`) are
 not in it.
 
-**Scraper migration `0020` ("page data", December 2026) is mirrored for two
-columns only** (`entry_requirement` and `forfeits`, below). It makes the
+**Scraper migration `0020` ("page data", December 2026) is mirrored only as
+far as it is read**: two `ext_tournaments` columns (`entry_requirement` and
+`forfeits`, below), and the part of `ext_organizers` the league page reads
+(lib/league.ts; without its `person_id`, on purpose). It makes the
 scraper keep everything a provider's page shows: more
 columns on the four projection tables (venue, online flag, entry fee, team
 size, registration and check-in times, stream and prize lists, a match's
 start, finish and games, seeds), one profile per organizer account
-(`ext_organizers`, the planned organizer page's table, keyed by
-`ext_tournaments.organizer_id`), and start.gg leagues (`ext_leagues`,
-`ext_league_events`). The list is in [db/README.md](db/README.md). Declare a
+(`ext_organizers`, id `<source>:<the provider's organizer id>`; a tournament's
+`organizer_id` holds the provider's id alone), and start.gg leagues
+(`ext_leagues`, `ext_league_events`). The list is in [db/README.md](db/README.md). Declare a
 column in `db/cen-schema.ts` in the change that first reads it, coerced like
 any other new column. **`ext_people` and `ext_participants` are personal data
 (names, birthdays, places, connected accounts) the owner chose to collect for
 completeness and never show (2026-12-22): never declare them in the mirror,
 read them, or return them from a route.** What a page may show about an
 organizer is on `ext_organizers`; the person behind a start.gg account is not.
+
+**Scraper migration `0021` ("leagues", December 2026) is the scraper's stored
+leagues**, and four of its nine tables are mirrored: `leagues`,
+`league_tournaments`, `circuit_stops` and `league_aliases`. The scraper's
+hourly league pass decides which tournaments belong to which league, series
+or circuit from scored evidence and keeps each under a permanent id (`lg_…`);
+the Commons reads the result instead of inferring a series from every title
+(see "Series grouping" under "Tournament discovery overlays"). The other five
+(`league_sources`, `league_organizers`, `match_evidence`, `league_games`,
+`circuit_leagues`) are not read and so not declared. **The Commons can ship
+before the migration**: with no tables the read throws and is caught, with
+empty ones it returns nothing, and either way the list groups as it did.
 
 **"Site only" is not "none".** Only FACEIT's keyed API is read; nothing is
 collected from FACEIT's website (owner, 2026-12-22). That API has no forfeit
@@ -1724,8 +1747,7 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
 - **On-demand top-up refresh.** The branded view renders from the cached
   projection first (never blank), then [ExternalTournamentRefresh](components/dashboard/tournaments/ExternalTournamentRefresh.tsx)
   (client) POSTs `app/api/tournaments/external/[id]/refresh` on open, **for
-  every visitor, signed in or not** (the tournament page and the series shell
-  both mount it);
+  every visitor, signed in or not** (the tournament view mounts it);
   [lib/external-refresh.ts](lib/external-refresh.ts) asks the **cen-scraper**
   Worker (`CEN_SCRAPER_URL` + shared `CEN_REFRESH_SECRET`) to re-pull just that
   tournament, and only a real change triggers a `router.refresh()`. The Commons
@@ -2466,8 +2488,53 @@ identity grouping is not ownership proof. Future identity rules are time-bounded
 and explicit tournament corrections take precedence over inference. Do not infer
 an official season length, qualification path, or prize sum from partial imports.
 
-**Series grouping (`enrichDiscovery`).** A tournament is grouped into a series two
-ways, in precedence order. **(1) One tournament, several games.** A start.gg
+**Series grouping: the scraper's stored leagues first, the Commons' own
+inference where there are none.** Which tournaments belong together is
+decided by the scraper's league pass and stored (cen-sql `leagues`,
+`league_tournaments`, `circuit_stops`; its migration 0021 and its README have
+the evidence and the scores). The list build reads them once
+([lib/stored-leagues.ts](lib/stored-leagues.ts), inside the cached build, so
+never per request) and `applyStoredLeagues`
+([lib/stored-leagues-shared.ts](lib/stored-leagues-shared.ts)) puts them on
+the entries after `enrichDiscovery`:
+
+- **A start.gg or FACEIT tournament takes its series from the league stored
+  for it** (`discovery.seriesId = "league:<lg id>"`, the league's name, and
+  `leagueTag` league or series), **and none when it is in no shown league.**
+  One tournament is not a league, and the title inference below is what split
+  leagues apart (Bay State Beatdown was 18 groups). The id it had before
+  stays on the entry as `legacySeriesId`, so an old link opens the league its
+  tournaments are in now (`successorId` in lib/series-profile.ts) and a
+  follow made then still counts (`isFollowed`).
+- **A LeagueOS tournament keeps its group**: the stored league and the
+  Commons' group are the same thing (the league's site), under an id that is
+  already in links and follows (`series:leagueos:<site>`). It only gains the
+  tag.
+- **A circuit takes nothing out of a league.** start.gg's own League records
+  are mostly circuits, lists of other organizers' events (SWT Ultimate 2022
+  lists 968 tournaments), and treating one as "the tournament's league" pulls
+  a FragFest out of FragFest (built once, 2026-12-22, and removed the same
+  night). The scraper tells a circuit from a league; here a circuit only
+  marks its stops (`discovery.circuits`), which stay in their own series. The
+  Commons still does not read `ext_leagues` itself.
+- **A classification a person reviewed is left as reviewed**, and our own
+  tournaments and Discord-sourced ones are untouched: the scraper matches
+  start.gg, FACEIT and LeagueOS only.
+- **With nothing stored the list is exactly what it was.** No binding, no
+  tables yet, tables the first pass has not filled, or no shown league all
+  mean `null`, and the two rules below are the grouping again. That is what
+  lets the Commons ship before the scraper's migration.
+- Only **shown** leagues and links at **Confirmed or Corroborated** are read.
+  A league held for review, a hidden one, one merged into another and a
+  Probable link do not exist as far as a page is concerned.
+- **League counts are in tournaments, not list rows**
+  (`tournamentCount`, [lib/series-status.ts](lib/series-status.ts)). A
+  tournament that runs three games is three cards and one tournament: it
+  counts once on a card, on the league page, and toward the two-tournament
+  rule.
+
+Where nothing is stored, `enrichDiscovery` groups a tournament two ways, in
+precedence order. **(1) One tournament, several games.** A start.gg
 tournament runs several games as sibling events and the scraper projects one
 external row PER GAME (`startgg:<id>:g<videogameId>`), all sharing one
 `source_tournament_id`. Rows sharing `${source}:${sourceTournamentId}` are that
@@ -2487,16 +2554,48 @@ rather than as a rail above the list; the individual tournaments stay as
 ordinary cards in the `/tournaments/` grid, which grouping never collapses. Each
 series renders as a **tournament-style card** (the `.ff-tcard` shell: the first
 member tournament's banner, the platform/game marks in the usual corner, a stage
-line + progress bar at the foot) in a **single horizontal scroller**
+line + progress bar at the foot, and a **League / Series / Circuit** tag: the
+stored league's own tag where the group comes from one, else read from its
+tournaments as before) in a **single horizontal scroller**
 (`.ff-scardrow`, arrow buttons) that folds behind its heading (`series:open`).
 Its filters are **the Tournaments tab's own universal set** — `SeriesList` reads
 and writes the same `tournaments:list` state and renders the same view pills +
 `DiscoveryFilters` popover, whose counts there are of series (`groupKey`), not
-tournaments. Series are grouped and classified once per list, independent of the
-filters; filters select series through matching members; status and progress use
-the complete membership so hiding a live game cannot
-conclude a season. LeagueOS is included. All/Active/Concluded display counts,
-and past external end dates conclude stale snapshot entries. A filter changed
+tournaments. Two rules decide which groups it lists (owner, 2026-12-22), and
+neither touches how tournaments are grouped:
+
+- **A league is judged by what matches the filter.** Filters select a series
+  through its matching members, and the series takes the standing of THOSE
+  members: under "Overwatch", a league whose Overwatch tournaments are over is
+  not an active Overwatch league, even while its Valorant season still runs.
+  It leaves the Active view and shows under Concluded, with the status and
+  progress of its Overwatch tournaments. With nothing filtered the matching
+  members are all of them, so a league reads whole. This REPLACED the opposite
+  rule (standing always from the complete membership, so that hiding a live
+  game could not conclude a season), which is what kept a finished game's
+  league on screen. `seriesStatus` and `eventConcluded`
+  ([lib/series-status.ts](lib/series-status.ts)) are the one reading of "over".
+- **The counts keep that rule exactly.** Active is "has a matching tournament
+  still running", a test of one row, so it is an ordinary `inView` scope.
+  Concluded is "no matching tournament still running", which no per-row test
+  can say, so it is counted as every matching league less those with a running
+  matching row (`exceptGroupsWith` in `discoveryFacetCounts`). All, Active and
+  Concluded therefore always partition, filtered or not.
+- **Circuits are cards of their own, in a second row under the leagues.** A
+  circuit's stops stay in their own series, so a circuit is not one of the
+  groups the pills and the Filter count: it has its own row, shown by the
+  same two rules (judged by the stops that match the filter, and never for
+  one stop), and its card says how many leagues it holds.
+- **One tournament is not a league.** A group needs two member tournaments to
+  be listed (`MIN_TOURNAMENTS`), whatever kind it is: a LeagueOS league and a
+  season-named series used to be listed with one. Two TOURNAMENTS, not two
+  rows: one tournament that runs two games is not a league either. The same rule keeps the
+  **League** row off a tournament that is alone in its league
+  (`tournamentLeague`). The tournament itself shows on the
+  Tournaments tab like any other, and the league's page still answers at its
+  address.
+
+LeagueOS is included. Past external end dates conclude stale snapshot entries. A filter changed
 here also applies on the Tournaments tab. That tab also carries a
 **Discord Tournaments** bubble (`source === "discord"` — the cen-scraper's
 Discord ingestion, `discord_entities`/`discord_messages` in
@@ -2508,62 +2607,71 @@ Glance. `listUpcomingExternalScheduleEntries` in
 [lib/external-tournaments.ts](lib/external-tournaments.ts) used to let `discord`
 past its `SCHEDULE_PROVIDERS` check explicitly on both layers (match rows and
 start-date entries); those escape hatches are gone, so the calendar excludes
-them too, and so does the sitemap. Only a **series profile page** still shows
-one — a Discord tournament in a series is part of that series. Series pages are
-public by URL (noindex) and linked from no public view; a Discord tournament's
-own detail page is likewise reachable by URL but noindex.
+them too, and so does the sitemap. Only a **league page** still shows one: a
+Discord tournament in a series is part of that series. League pages are public
+by URL (noindex), linked from the Series tab and from the Details panel of the
+tournaments in a league (next paragraph); a Discord tournament's own detail
+page is likewise reachable by URL but noindex.
 
-**A series profile IS a tournament page with a tournament strip.** Opening a
-series (`/tournaments/discovery/<id>/`) does not land on a list — it lands on the
-series' *current* tournament, rendered through the same chrome as any other
-tournament, with a horizontal strip of the series' tournaments under the hero.
-The route is three segments, and the split is load-bearing:
+**A league page lists its tournaments; it does not show one** (owner,
+2026-12-19: "one page per league"). `/tournaments/discovery/<id>/` is the page
+of a league, a series or an organizer profile, and it has three parts with
+nothing between them (no captions, no section subheadings, by decision):
 
-- **`layout.tsx` owns the WHOLE hero + the strip**
-  ([SeriesChrome](components/dashboard/series/SeriesChrome.tsx), client); **the
-  child owns only the tabs and panels.** A Next layout isn't remounted when a
-  sibling child segment changes, so a strip click replaces ONLY the panels — the
-  RSC payload for one carries no `ff-thero__title`, `ff-stat__label`,
-  `ff-sview__eyebrow` or `ff-tstrip__card` at all. `[tid]/loading.tsx` is a
-  panel-shaped skeleton for the same reason.
-- **The hero is the whole hero**: the stat/action bar is attached to the banner
-  in one `.ff-thero` card, exactly as a standalone tournament page renders it,
-  and the strip sits under that card. Splitting the two across layout and page
-  (banner here, stats in the panel) put the strip between them and left the
-  stats reading as a loose slab — which is why the stat pairs are built in the
-  layout from the LIST projection (`heroStats`) rather than read from the
-  tournament detail the layout can't see.
-- **The hero's content comes from the strip data.** A layout can't read a child
-  segment's params, but it can read which child is active
-  (`useSelectedLayoutSegment`) and it already holds every member tournament, so
-  the banner/title/status/stats swap client-side the instant a card is clicked,
-  ahead of the server render.
-- **The index renders the current tournament, it never redirects to it.** The
-  dashboard loading boundary flushes the shell first, so `redirect()` here
-  degrades to a client-side hop (blank shell, then a second navigation). The
-  layout passes `defaultSelectedId` so hero, strip and panel agree.
-  `preferredTournament` ([lib/series-profile.ts](lib/series-profile.ts)) picks
-  live → registration → next upcoming → most recent.
+- **The header** is the tournament hero (`.ff-thero`) for the league itself:
+  its banner, its name as the page's one `<h1>`, and the stat row (its type:
+  League, Series, Circuit or Organization; who runs it; how many tournaments
+  and games; its dates; its platform).
+- **A circuit is the same page with leagues underneath it.** Its cards are
+  its stops, and a row of links over them names the leagues it holds, each
+  with how many of the stops are its own. A league that is part of a circuit
+  links back the same way ("Circuit: SWT Ultimate 2022"). Both are derived
+  from the cached list's entries: the page makes no extra read for them.
+- **The tournaments** are the tournament list's own cards
+  (`TournamentCardRows` in `TournamentList.tsx`, so a change to the card lands
+  here too) in the `.ff-scardrow` scroller, two rows deep, with half a card
+  always showing at the edge. **A card opens that tournament's own page.**
+- **About** is what the league says about itself, once: its description, then
+  its links.
 
-The only per-tournament thing the list projection can't supply is the register
-control (it needs the tournament row plus the member's eligible teams), so the
-layout loads that for INTERNAL members only. Usually a series holds none, but a
-tournament hosted on a `<sub>.challonge.com` community joins that community's
-provider series. The teams are read only for a signed-in member; signed out the
-row still decides whether "Sign in to register" shows. Follow / claim / edit are
-series-level and sit in the same action row, unchanged as the member moves along
-the strip; signed out, Follow is "Sign in to follow" and claim/edit are hidden.
+The page it replaced was the other way round: a tournament page framed by its
+series, with a strip to switch tournaments (`SeriesChrome`, a route layout, a
+`[tid]` child and an `embedded` mode on both tournament views). That is the
+idea the owner turned down, and all of it is gone: **a tournament page has no
+league view of its own**. To pick another tournament a visitor goes back to the
+league page, which is why a tournament carries a **League** row in its
+Details panel linking there: a LeagueOS tournament by its own id, a start.gg
+or FACEIT one from the league the scraper stored for it (`tournamentLeague`
+in lib/external-tournaments.ts; never a circuit, a league held for review,
+or a Probable link). Old `…/discovery/<series>/<tid>/`
+addresses 308 to the tournament in middleware (`legacySeriesTournamentPath`).
 
-[lib/series-profile.ts](lib/series-profile.ts) resolves profile + membership once
-per request (React `cache`, shared by both segments) so the strip can never
-offer a tournament the child then 404s. Both tournament views take `embedded`,
-which drops their whole header and the `.ff-tview` wrapper the shell owns; the
-internal view was extracted to
-[InternalTournamentView](components/dashboard/tournaments/InternalTournamentView.tsx)
-so `/tournaments/[id]/` and the series' `SeriesTournamentPanel` are two routers
-over the same two components. The whole series shares ONE remembered tab
-(`series:<profileId>`), so moving along the strip keeps the member on the section
-they were reading.
+- **Where a league's own words come from**
+  ([lib/league.ts](lib/league.ts) `getLeagueRecord`): the platform's record of
+  the league, never a tournament's text. A LeagueOS league is its organizer
+  account, an `ext_organizers` row (on LeagueOS the organizer IS the league). A stored start.gg or FACEIT league, an inferred series or an
+  organizer page has no record: its header is built from its tournaments and
+  it has no About. (Its NAME is the scraper's, copied from a record or from
+  the words its titles share, never made up: the scraper's README.) A claimed profile's own description comes first. The banner
+  falls back to the newest tournament's, as the Series tab's card does.
+- **Seasons** ([lib/league-shared.ts](lib/league-shared.ts)). A profile that
+  gathers years of tournaments (a LeagueOS league, an organizer's catalogue)
+  is shown a season at a time, as a row of pills over the cards, opening on
+  the season that holds what is live or next. **A season is a school year by
+  START DATE** ("2026–27", August through July). Titles were tried first and
+  do not work: on the first league checked, one running season was titled
+  "2026-27 | …", "Fall 2026 | …" and "2026 | …" by turns and a whole earlier
+  season named no year, so the current season came apart into three pills and
+  twenty tournaments had none. A stored league or series from start.gg or FACEIT, and an inferred series,
+  is one season by construction and is never cut at August. The open season is
+  not remembered between visits (seasons roll over, like the roundup's weeks).
+- **Card order** within a season: live, then open for sign-ups soonest first,
+  then finished newest first, then called off.
+- **Public, noindex, and the same for every viewer.** A session adds the
+  follow state, the edit rights (`canEdit` is `userId !== null && ownerId ===
+  userId`; the profile crosses to the client without `ownerId`) and the cards'
+  "?" button. Whether to index the kind that is the platform's own object
+  (a LeagueOS league) is undecided, not a limit.
 
 Run `node --test scripts/discovery.test.mjs` for classification, API authorization,
 concurrent review and rollback tests. The data audit and manual checklist are in
@@ -2576,10 +2684,10 @@ because browsers reject `.fault.foundation` cookies on localhost. Auth forms use
 POST even before hydration so a premature native submission does not place
 credentials in a query string.
 
-A LeagueOS league profile is the series shell like any other — its tournaments
-are the flat strip under the hero. (The season/program → game accordions
-`LeagueCompetitions` / `leagueosSections` used to render went with the profile's
-overview panel; `leagueosGroup` still scopes a league by provider identity.)
-Formats and Club/JV/Varsity tiers are presentation subgroups, not new top-level
-cards; provider identity scopes each league. Existing season identities remain
+A LeagueOS league profile is a league page like any other: its tournaments are
+the cards, a season at a time. (The season/program → game accordions
+`LeagueCompetitions` / `leagueosSections` used to render went long ago;
+`leagueosGroup` still scopes a league by provider identity.) Formats and
+Club/JV/Varsity tiers are presentation subgroups, not new top-level cards;
+provider identity scopes each league. Existing season identities remain
 unchanged.

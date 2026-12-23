@@ -8,6 +8,8 @@ import { tournamentListCache } from "@/db/schema";
 import { getDb } from "@/lib/db";
 import { listExternalTournaments } from "@/lib/external-tournaments";
 import { enrichDiscovery } from "@/lib/discovery";
+import { readStoredLeagues } from "@/lib/stored-leagues";
+import { applyStoredLeagues } from "@/lib/stored-leagues-shared";
 import { listTournaments } from "@/lib/tournaments";
 
 /** The tournament snapshot key; the schedule uses a separate row. */
@@ -33,9 +35,13 @@ const LIST_CACHE_LEASE_MS = 60 * 1000;
  * `loadTournamentEntries()` instead.
  */
 async function buildTournamentEntries(): Promise<TournamentListEntry[]> {
-  const [internal, external] = await Promise.all([
+  const [internal, external, storedLeagues] = await Promise.all([
     listTournaments({ excludeDraft: true }),
     listExternalTournaments(),
+    // Which league each tournament belongs to, as the scraper stored it. Null
+    // until its tables exist and hold something: the list then groups the
+    // way it always did.
+    readStoredLeagues(),
   ]);
 
   const internalEntries: TournamentListEntry[] = internal.map((t) => ({
@@ -88,7 +94,10 @@ async function buildTournamentEntries(): Promise<TournamentListEntry[]> {
     addedAt: t.addedAt?.getTime() ?? null,
   }));
 
-  const entries = await enrichDiscovery([...internalEntries, ...externalEntries]);
+  const entries = applyStoredLeagues(
+    await enrichDiscovery([...internalEntries, ...externalEntries]),
+    storedLeagues,
+  );
   // Classification uses source prose on the server; cards do not need a copy
   // of every full description in their serialized client payload.
   return entries.map(({ description: _description, ...entry }) => entry);
@@ -100,8 +109,9 @@ function parseCached(payload: string): TournamentListEntry[] | null {
   try {
     const parsed: unknown = JSON.parse(payload);
     // Earlier snapshots predate broader audience matching, test-name exclusion,
-    // the external "cancelled" status and upload dates (`addedAt`); rebuild them.
-    if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === 7 && "data" in parsed) {
+    // the external "cancelled" status, upload dates (`addedAt`) and stored
+    // leagues; rebuild them.
+    if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === 8 && "data" in parsed) {
       return unpackTournamentEntries(parsed.data as PackedTournamentEntries);
     }
     return null;
@@ -210,7 +220,7 @@ export const loadTournamentList = cache(
     // Best-effort write-back: a cache we failed to store is a slow next request,
     // never a failed one.
     try {
-      const payload = JSON.stringify({ version: 7, data: packTournamentEntries(entries) });
+      const payload = JSON.stringify({ version: 8, data: packTournamentEntries(entries) });
       await getDb()
         .insert(tournamentListCache)
         .values({

@@ -38,6 +38,7 @@ import {
 } from "@/lib/bracket-graph-shared";
 import { resolveExternalFormat, externalFormatStages } from "@/lib/tournament-format";
 import { readRegion, storedRegionLabel } from "@/lib/regions-shared";
+import { profilePath } from "@/lib/discovery-shared";
 import { outboundLink } from "@/lib/outbound-links";
 import { tournamentListPath, type Crumb } from "@/lib/seo-shared";
 import { StageTabs, type StageTab } from "@/components/dashboard/tournaments/StageTabs";
@@ -526,26 +527,15 @@ export function ExternalTournamentView({
   shareUrl,
   shareMessage,
   crumbs,
-  embedded = false,
-  tabStorageKey,
 }: {
   tournament: ExternalTournamentDetail;
   /** The page's breadcrumb, shown above the hero. The page passes the list its
-      BreadcrumbList JSON-LD is made from (lib/seo.ts). Not shown embedded: a
-      series has its own trail in the shell's hero. */
+      BreadcrumbList JSON-LD is made from (lib/seo.ts). */
   crumbs?: Crumb[];
   /** Absolute Commons URL for this tournament, for the ShareBar (same share
-      affordance the internal tournament view uses). Always the standalone
-      tournament page, even when embedded — that is the canonical link, and it
-      opens for someone with no context for the series. */
+      affordance the internal tournament view uses). */
   shareUrl: string;
   shareMessage: string;
-  /** Rendered inside the series shell: the banner, title and status come from
-      the shell's persistent hero, and the `.ff-tview` wrapper is its too. */
-  embedded?: boolean;
-  /** Which tab the member last had open is filed under this key. A series
-      passes its own, so moving along the strip keeps the same section open. */
-  tabStorageKey?: string;
 }) {
   const live =
     tournament.status === "registration" || tournament.status === "active";
@@ -718,6 +708,18 @@ export function ExternalTournamentView({
   if (tournament.prizePool) {
     details.push({ label: "Prize pool", node: tournament.prizePool });
   }
+  // The way back to the league: a tournament page has no league view of its
+  // own, so picking another of the league's tournaments starts from its page.
+  if (tournament.league) {
+    details.push({
+      label: "League",
+      node: (
+        <Link href={profilePath(tournament.league.profileId)} prefetch={false}>
+          {tournament.league.name}
+        </Link>
+      ),
+    });
+  }
   if (tournament.organizer) {
     details.push({
       label: "Organized by",
@@ -753,11 +755,7 @@ export function ExternalTournamentView({
     });
   }
 
-  // Embedded in a series, the shell renders the WHOLE hero — banner, title,
-  // status and the stat/action bar attached beneath it — from the list
-  // projection, once, and keeps it mounted across tournaments. So this view
-  // contributes no header at all and starts at its tab strip.
-  const header = embedded ? null : (
+  const header = (
     <section className="ff-thero">
       <div className="ff-thero__banner">
         <TournamentBannerImage url={tournament.bannerUrl} className="ff-thero__banner-img" eager />
@@ -767,8 +765,7 @@ export function ExternalTournamentView({
           >
             {statusLabel(tournament.status)}
           </span>
-          {/* The page's one h1. Embedded in a series this header isn't
-              rendered at all — the series shell owns the hero. */}
+          {/* The page's one h1. */}
           <h1 className="ff-thero__title">{tournament.name}</h1>
         </div>
       </div>
@@ -1042,15 +1039,11 @@ export function ExternalTournamentView({
     <TournamentChrome
       header={header}
       tabs={tabs}
-      storageKey={tabStorageKey ?? tournament.id}
+      storageKey={tournament.id}
     />
   );
 
-  // Inside a series the shell already provides `.ff-tview` — and the click
-  // tracker, for whichever tournament its strip has selected.
-  return embedded ? (
-    chrome
-  ) : (
+  return (
     <div className="ff-tview">
       <TournamentLinkTracker
         id={tournament.id}

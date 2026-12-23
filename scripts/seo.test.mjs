@@ -96,6 +96,13 @@ test("only old encoded tournament URLs are redirected", () => {
   assert.equal(shared.legacyTournamentPath("/tournaments/faceit:034e9f2c-fed1-4571-b2e3-936606c7aed4/"), "/tournaments/faceit_034e9f2c-fed1-4571-b2e3-936606c7aed4/");
   assert.equal(shared.legacyTournamentPath("/tournaments/winter-clash-startgg_1_g2/"), null);
   assert.equal(shared.legacyTournamentPath("/tournaments/123456/"), null);
+  // A tournament once shown inside its series page is the tournament's own
+  // page now; the league page itself is left alone.
+  assert.equal(shared.legacySeriesTournamentPath("/tournaments/discovery/series%3Aleagueos%3Aabc/leagueos%3Aabc%3Adef/"), "/tournaments/leagueos_abc_def/");
+  assert.equal(shared.legacySeriesTournamentPath("/tournaments/discovery/series%3Aleagueos%3Aabc/123456"), "/tournaments/123456/");
+  assert.equal(shared.legacySeriesTournamentPath("/tournaments/discovery/series%3Aleagueos%3Aabc/"), null);
+  assert.equal(shared.legacySeriesTournamentPath("/tournaments/discovery/a/b/c/"), null);
+  assert.equal(shared.legacySeriesTournamentPath("/tournaments/discovery/a/%E0%A4%A/"), null);
   assert.equal(shared.legacyTournamentPath("/tournaments/"), null);
   assert.equal(shared.legacyTournamentPath("/tournaments/discovery/"), null);
   assert.equal(shared.legacyTournamentPath("/tournaments/discovery/series%3Aleagueos%3Aabc/startgg%3A1%3Ag2/"), null);

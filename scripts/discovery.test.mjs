@@ -574,6 +574,98 @@ test("filter counts equal the list each option would show, scoped to the view an
   assert.equal(grouped.games[s.gameFamilyKey("Call of Duty")], 1);
   assert.equal(grouped.total, 5);
 });
+test("a league is counted by what matches the filter: active while a matching tournament runs, concluded when none does", () => {
+  const f = fixture(),
+    s = f.load("@/lib/discovery-shared"),
+    { eventConcluded, seriesStatus } = f.load("@/lib/series-status"),
+    now = Date.now(),
+    day = 86400000;
+  const make = (id, league, game, status, extra = {}) => ({
+    ...f.entry(id, `${league} ${game} ${id}`, { game, status, startsAt: now - 30 * day, ...extra }),
+    league,
+    discovery: { ...facts, audience: "open", venue: "unknown", competition: "league", seriesId: league },
+  });
+  const items = [
+    // Overwatch is over, Valorant still runs: not an active Overwatch league.
+    make("a1", "alpha", "Overwatch", "completed"),
+    make("a2", "alpha", "VALORANT", "active"),
+    // Both games still running.
+    make("b1", "beta", "Overwatch", "active", { country: "US" }),
+    make("b2", "beta", "VALORANT", "registration"),
+    // One Overwatch tournament over and one running: still an active Overwatch league.
+    make("c1", "gamma", "Overwatch", "completed", { country: "US" }),
+    make("c2", "gamma", "Overwatch", "registration", { country: "CA" }),
+    // Everything over.
+    make("d1", "delta", "Overwatch", "completed", { country: "US" }),
+    make("d2", "delta", "Rocket League", "cancelled"),
+    // A scraped tournament past its end date is over whatever its status says.
+    make("e1", "epsilon", "Rocket League", "active", { source: "startgg", endsAt: now - day }),
+    make("e2", "epsilon", "Rocket League", "active", { source: "startgg", endsAt: now + day }),
+  ];
+  assert.equal(eventConcluded(items[8], now), true);
+  assert.equal(eventConcluded(items[9], now), false);
+  assert.equal(eventConcluded({ status: "active", endsAt: now - day }, now), false, "an internal tournament's dates decide nothing");
+
+  const groupKey = (t) => t.league;
+  const running = (t) => !eventConcluded(t, now);
+  // Brute force, the Series tab's own rule: the leagues a filter state shows
+  // in each view, judged by the tournaments that match it.
+  const shown = (filters, games) => {
+    const matching = new Map();
+    for (const t of items) {
+      if (!s.matchesDiscovery(t, filters, [], now, games)) continue;
+      matching.set(t.league, [...(matching.get(t.league) ?? []), t]);
+    }
+    const leagues = [...matching].map(([league, events]) => ({ league, ...seriesStatus(events, now) }));
+    return {
+      all: leagues.length,
+      active: leagues.filter((g) => !g.concluded).length,
+      concluded: leagues.filter((g) => g.concluded).length,
+      names: (view) => leagues.filter((g) => view === "all" || (view === "concluded") === g.concluded).map((g) => g.league).sort(),
+    };
+  };
+  const overwatch = shown(s.EMPTY_FILTERS, new Set(["Overwatch"]));
+  assert.deepEqual(overwatch.names("active"), ["beta", "gamma"]);
+  assert.deepEqual(overwatch.names("concluded"), ["alpha", "delta"], "alpha shows under finished Overwatch though its Valorant runs");
+  // With nothing filtered a league is judged whole, as before.
+  const none = shown(s.EMPTY_FILTERS, new Set());
+  assert.deepEqual(none.names("active"), ["alpha", "beta", "epsilon", "gamma"]);
+  assert.deepEqual(none.names("concluded"), ["delta"]);
+
+  const options = {
+    all: { groupKey },
+    active: { groupKey, inView: running },
+    concluded: { groupKey, exceptGroupsWith: running },
+  };
+  const states = [
+    [s.EMPTY_FILTERS, new Set()],
+    [s.EMPTY_FILTERS, new Set(["Overwatch"])],
+    [{ ...s.EMPTY_FILTERS, countries: ["US"] }, new Set()],
+    [{ ...s.EMPTY_FILTERS, countries: ["US"] }, new Set(["Overwatch", "VALORANT"])],
+    [{ ...s.EMPTY_FILTERS, source: "startgg" }, new Set()],
+  ];
+  for (const [filters, games] of states) {
+    for (const view of ["all", "active", "concluded"]) {
+      const counts = s.discoveryFacetCounts(items, filters, games, [], now, options[view]);
+      assert.equal(counts.total, shown(filters, games)[view], `total, ${view}`);
+      // Every game option's number is the leagues that view shows once it is picked...
+      for (const [game, n] of Object.entries(counts.games)) {
+        if (game === "") continue;
+        assert.equal(n, shown(filters, new Set([game]))[view], `${view}: ${game}`);
+        assert.ok(n > 0, "an option with no league in the view is not offered");
+      }
+      // ...and no game with leagues in the view is missing from the options.
+      for (const game of new Set(items.map((t) => t.game))) {
+        const expected = shown(filters, new Set([game]))[view];
+        assert.equal(counts.games[game] ?? 0, expected, `${view}: ${game} offered`);
+      }
+      for (const [country, n] of Object.entries(counts.countries)) {
+        if (country === "") continue;
+        assert.equal(n, shown({ ...filters, countries: [country] }, games)[view], `${view}: ${country}`);
+      }
+    }
+  }
+});
 test("games of one franchise fold into a family only from three titles", () => {
   const s = fixture().load("@/lib/discovery-shared");
   // Array.from: the module runs in its own vm realm, and deepStrictEqual
@@ -963,4 +1055,69 @@ test("test names are omitted before discovery grouping", async () => {
   for (const name of visible) assert.equal(isTestTournamentName(name), false, name);
   const result = await f.load("@/lib/discovery").enrichDiscovery([...hidden, ...visible].map((name,i)=>f.entry(String(i),name)));
   assert.equal(result.length, visible.length);
+});
+test("only a LeagueOS league has a record of its own, and a platform's league list never regroups tournaments", async () => {
+  const f = fixture();
+  const { leagueRecordId } = f.load("@/lib/discovery-shared");
+  // A LeagueOS league is stored as its organizer account.
+  assert.equal(leagueRecordId("series:leagueos:abc123"), "leagueos:abc123");
+  // An inferred series, an organizer page and a start.gg league have none.
+  for (const id of ["series:startgg:owner:someone", "organization:startgg:https://www.start.gg/user/x", "series:competition:[\"a\",\"b\"]", "series:league:startgg:77"]) {
+    assert.equal(leagueRecordId(id), null, id);
+  }
+  // start.gg's League records are mostly circuits that list other organizers'
+  // events. Nothing an entry says about one may move it out of its
+  // organizer's own series (it would pull a FragFest out of FragFest).
+  f.entries = [
+    f.entry("1", "FragFest Spring 2026", { leagueId: "startgg:77", leagueName: "Some Circuit 2026" }),
+    f.entry("2", "FragFest Fall 2026"),
+  ];
+  const e = await f.load("@/lib/discovery").enrichDiscovery(f.entries);
+  assert.equal(e[0].discovery.providerParentId, e[1].discovery.providerParentId);
+  assert.doesNotMatch(e[0].discovery.seriesId ?? "", /league:startgg/);
+});
+test("a league's seasons are school years by start date, newest first, and its cards open on what is running", () => {
+  const f = fixture();
+  const { leagueSeasons, orderLeagueCards, defaultSeasonKey } = f.load("@/lib/league-shared");
+  const day = 86_400_000, now = Date.UTC(2026, 11, 22);
+  const t = (id, name, status, startsAt) => ({ id, name, status, startsAt });
+  const rows = [
+    t("old-a", "2025-26 | Overwatch | Varsity", "completed", Date.UTC(2025, 8, 20)),
+    // A title that names no year belongs to the season it was played in.
+    t("old-b", "IHSEN Club Valorant", "completed", Date.UTC(2026, 1, 3)),
+    // July is still the season that began the August before.
+    t("old-c", "State Finals", "completed", Date.UTC(2026, 6, 31)),
+    // One running season, titled three ways by the organizer.
+    t("done", "2026-27 | Rocket League | Club", "completed", Date.UTC(2026, 7, 1)),
+    t("soon", "2026 | Smash | IUEN", "registration", now + 20 * day),
+    t("sooner", "Fall 2026 | Marvel Rivals | Varsity", "registration", now + 5 * day),
+    t("live", "2026-27 | Marvel Rivals | Club", "active", now - 2 * day),
+    t("off", "2026-27 | Smash | Club", "cancelled", now - 10 * day),
+    t("undated", "2026-27 | Apex | Club", "registration", null),
+  ];
+  // Array.from: the modules run in their own context, so their arrays are not this file's Array.
+  const ids = (list) => Array.from(list, (x) => x.id);
+  const seasons = leagueSeasons(rows, { split: true });
+  assert.deepEqual(Array.from(seasons, (s) => [s.key, s.label]), [["2026", "2026–27"], ["2025", "2025–26"]]);
+  // Live, then sign-ups soonest first (undated last, in the newest season),
+  // then finished, then called off.
+  assert.deepEqual(ids(seasons[0].tournaments), ["live", "sooner", "soon", "undated", "done", "off"]);
+  // Finished tournaments read newest first.
+  assert.deepEqual(ids(seasons[1].tournaments), ["old-c", "old-b", "old-a"]);
+  assert.deepEqual(ids(orderLeagueCards(rows)).slice(0, 2), ["live", "sooner"]);
+  // The page opens on the season holding what is running, else the newest.
+  assert.equal(defaultSeasonKey(seasons, "old-a"), "2025");
+  assert.equal(defaultSeasonKey(seasons, "nowhere"), "2026");
+  assert.equal(defaultSeasonKey([], null), null);
+  // A platform's own league or an inferred series is one season: never cut
+  // at August, and the page shows no switch.
+  const whole = leagueSeasons(rows, { split: false });
+  assert.equal(whole.length, 1);
+  assert.equal(whole[0].tournaments.length, rows.length);
+  // No dated tournament at all is still one group, and none is none.
+  assert.deepEqual(Array.from(leagueSeasons([t("x", "TBD Cup", "registration", null)], { split: true }), (s) => s.key), ["undated"]);
+  assert.equal(leagueSeasons([], { split: true }).length, 0);
+  assert.equal(leagueSeasons([], { split: false }).length, 0);
+  // The century turns over in the label, not into three digits.
+  assert.equal(leagueSeasons([t("y", "Y", "completed", Date.UTC(2099, 8, 1))], { split: true })[0].label, "2099–00");
 });

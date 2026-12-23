@@ -1,7 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { shortLinkTarget } from "@/lib/short-links";
-import { legacyTournamentPath } from "@/lib/tournaments-shared";
+import {
+  legacySeriesTournamentPath,
+  legacyTournamentPath,
+} from "@/lib/tournaments-shared";
 
 /**
  * Trailing-slash redirects, minus /api/*. Next's built-in enforcement
@@ -57,7 +60,10 @@ export function middleware(request: NextRequest) {
   // answer with a real redirect status: the page sits below the dashboard
   // loading boundary, where redirect() degrades to a client-side hop. The page
   // it lands on names the full slugged URL as its canonical.
-  const tournamentPath = legacyTournamentPath(pathname);
+  // A tournament once shown inside its series page is that tournament's own
+  // page now (the league page lists tournaments, it does not frame one).
+  const tournamentPath =
+    legacyTournamentPath(pathname) ?? legacySeriesTournamentPath(pathname);
   if (tournamentPath) {
     const url = new URL(request.url);
     url.pathname = tournamentPath;

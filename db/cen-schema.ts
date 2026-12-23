@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index, uniqueIndex, primaryKey } from "drizzle-orm/sqlite-core";
 
 // ===========================================================================
 // cen-sql — the external-tournaments projection (a SECOND D1 database).
@@ -318,6 +318,95 @@ export const extStandings = sqliteTable(
 // Discord ingestion is migrated by cen-news-notifications/migrations/0015; the
 // series/held columns by its 0017. These declarations mirror its reader-facing
 // state; Commons does not write it.
+// --- Organizer profiles (scraper migration 0020) -----------------------------
+// Scraper-owned, read-only here, and mirrored only as far as the league page
+// reads it (lib/league.ts). What a page may show about an organizer account
+// is on `ext_organizers`; the person behind a start.gg account is NOT: the
+// table's `person_id` points into `ext_people`, which the Commons never
+// declares or reads, so that column is left out of the mirror on purpose.
+// (`ext_leagues` and `ext_league_events`, start.gg's own League records, are
+// not mirrored: the Commons does not read them. See `tournamentLeague` in
+// lib/external-tournaments.ts for why.)
+
+/** One profile per organizer account. `id` is `<source>:<organizer id>`; for
+    LeagueOS the organizer account IS the league (`leagueos:<league id>`), so
+    this row is a LeagueOS league's own name, art, About text and links. */
+export const extOrganizers = sqliteTable("ext_organizers", {
+  id: text("id").primaryKey(),
+  source: text("source").notNull(),
+  sourceOrganizerId: text("source_organizer_id").notNull(),
+  name: text("name"),
+  // The account's page on the platform.
+  url: text("url"),
+  logoUrl: text("logo_url"),
+  bannerUrl: text("banner_url"),
+  description: text("description"),
+  // `[{ label, url, handle }]`: a link may have a handle and no address (a
+  // LeagueOS league's Discord server is a name, not an invite).
+  linksJson: text("links_json"),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+// --- Stored leagues (scraper migration 0021) ---------------------------------
+// Scraper-owned and read-only here: which tournaments belong to which league,
+// series or circuit, decided by the scraper's league pass from scored
+// evidence and kept under a permanent id (`lg_…`). The Commons used to rebuild
+// its groups from titles on every list build; where these tables hold shown
+// leagues it reads them instead (lib/stored-leagues.ts), and where they are
+// missing or empty it groups the way it did.
+//
+// Mirrored only as far as it is read. The scraper also keeps the records each
+// league is made of (`league_sources`), who runs it (`league_organizers`), the
+// evidence behind every score (`match_evidence`), per-game counts
+// (`league_games`) and a circuit's leagues (`circuit_leagues`): none is read
+// here, so none is declared.
+
+/** One league, series or circuit. `tag` says which; `status` is `shown`,
+    `review` (held for a person), `single` (one tournament: never shown) or
+    `hidden`. Only `shown` rows are read. */
+export const leagues = sqliteTable("leagues", {
+  id: text("id").primaryKey(),
+  tag: text("tag").notNull(),
+  name: text("name"),
+  status: text("status").notNull(),
+  mergedInto: text("merged_into"),
+});
+
+/** Which league a TOURNAMENT belongs to, keyed like the per-game projection
+    rows share it: (`source`, `source_tournament_id`). `flag` is the link's
+    standing; only `confirmed` and `corroborated` links are shown. */
+export const leagueTournaments = sqliteTable(
+  "league_tournaments",
+  {
+    source: text("source").notNull(),
+    sourceTournamentId: text("source_tournament_id").notNull(),
+    leagueId: text("league_id"),
+    season: text("season"),
+    seasonKey: text("season_key"),
+    flag: text("flag").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.source, t.sourceTournamentId] })],
+);
+
+/** Every stored tournament a circuit lists. A stop still belongs to its own
+    league (`league_tournaments`); this table never decides that. */
+export const circuitStops = sqliteTable(
+  "circuit_stops",
+  {
+    circuitId: text("circuit_id").notNull(),
+    source: text("source").notNull(),
+    sourceTournamentId: text("source_tournament_id").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.circuitId, t.source, t.sourceTournamentId] })],
+);
+
+/** Other ids a league answers to: a league merged into it, or the id the
+    Commons grouped it under before these tables. */
+export const leagueAliases = sqliteTable("league_aliases", {
+  alias: text("alias").primaryKey(),
+  leagueId: text("league_id").notNull(),
+});
+
 export const discordEntities = sqliteTable("discord_entities", {
   id: text("id").primaryKey(),
   identityKey: text("identity_key").notNull(),

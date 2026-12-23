@@ -162,8 +162,7 @@ export function isTournamentTabId(value: string): value is TournamentTabId {
 }
 
 /** Provider display names, shared by the tournament view's "Source" stat and
-    its "View on <provider>" out-link, and by the series shell's hero (which
-    renders the same stat row from the list projection). */
+    its "View on <provider>" out-link, and by the league page's header. */
 export const SOURCE_LABELS: Record<string, string> = {
   leagueos: "LeagueOS",
   discord: "Discord",

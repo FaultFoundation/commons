@@ -43,10 +43,42 @@ scraper's `0019` also adds foreign keys, unique indexes and its run log
 (`cen_runs`, `cen_run_errors`); none of those are mirrored here, and the Commons
 never reads the run tables.
 
-**Scraper migration `0020` ("page data", December 2026) is mirrored for two
-columns only**, `ext_tournaments.entry_requirement` and
-`ext_tournaments.forfeits` (drizzle-cen `0018`), because those are the two a
-page reads. Both hold `'site only'` where the provider shows the fact on its
+**Scraper migration `0020` ("page data", December 2026) is mirrored only as
+far as a page reads it.** Two columns, `ext_tournaments.entry_requirement` and
+`ext_tournaments.forfeits` (drizzle-cen `0018`), and, for the league page
+(drizzle-cen `0019`, `lib/league.ts`), the read side of one table:
+
+| Mirrored table | Columns declared | Read for |
+| --- | --- | --- |
+| `ext_organizers` | `id` (`<source>:<the provider's organizer id>`), `source`, `source_organizer_id`, `name`, `url`, `logo_url`, `banner_url`, `description`, `links_json`, `updated_at` | A LeagueOS league's own name, art, About text and links (on LeagueOS the organizer account IS the league: `leagueos:<league id>`). **`person_id` is left out on purpose**: it points into `ext_people` |
+
+A cen-sql without the table (it is read in its own `try`) costs only the
+league's own text, never the list or a tournament page. `ext_leagues` and
+`ext_league_events` are **not** mirrored: start.gg's League records are mostly
+circuits, and the Commons does not group by them (CLAUDE.md, "Series
+grouping").
+
+**Scraper migration `0021` ("leagues", December 2026): the stored leagues.**
+The scraper's hourly league pass decides which tournaments belong to which
+league, series or circuit, with a score on every link, and stores it in nine
+tables. The Commons reads four (drizzle-cen `0020`, `lib/stored-leagues.ts`,
+`tournamentLeague` in `lib/external-tournaments.ts`):
+
+| Mirrored table | Columns declared | Read for |
+| --- | --- | --- |
+| `leagues` | `id` (permanent, `lg_…`), `tag` (`league`, `series`, `circuit`), `name`, `status`, `merged_into` | The shown leagues: only `status = 'shown'` rows with a name, a known tag and no `merged_into` are used |
+| `league_tournaments` | `source`, `source_tournament_id` (the pair every game's row of a tournament shares), `league_id`, `season`, `season_key`, `flag` | Which league a tournament is in. Only `confirmed` and `corroborated` links; a `NULL` league is a person's "in no league" |
+| `circuit_stops` | `circuit_id`, `source`, `source_tournament_id` | The tournaments a circuit lists. A stop still belongs to its own league |
+| `league_aliases` | `alias`, `league_id` | A league merged into another: its old id opens the one it joined |
+
+Not mirrored, because nothing here reads them: `league_sources` (the platform
+records a league is made of), `league_organizers`, `match_evidence` (the
+pieces behind every score), `league_games` and `circuit_leagues`. The league
+tables are read inside the cached list build, never per request, and every
+read degrades: without the tables, or with none shown, the list groups the
+way it did before them.
+
+Both columns hold `'site only'` where the provider shows the fact on its
 website and its API does not return it (FACEIT: only its keyed API is read).
 The Details panel shows "Check on FACEIT ↗" for each; an unknown is never
 shown as "free" or as "no forfeits". On a cen-sql without the columns they
@@ -61,8 +93,8 @@ change, coerced on read):
 | `ext_events` | `start_at`, `is_online`, `entry_fee` (start.gg charges per event), `team_size_min`, `team_size_max`, `rules`, `prizes_json` (start.gg's per-place payouts), `details_json` |
 | `ext_matches` | `started_at`, `finished_at` (the match's own stamps; `scheduled_at` stays where the calendar puts it), `best_of`, `games_json` (`[{n,winner,s1,s2,map}]`: FACEIT and LeagueOS maps; start.gg games are not collected, see the scraper's startgg.ts) |
 | `ext_standings` | `seed` (start.gg) |
-| `ext_organizers` (new) | One row per organizer account: name, profile link, logo, banner, description, `links_json`, follower count, `stats_json`. The planned organizer page's table |
-| `ext_leagues`, `ext_league_events` (new) | start.gg leagues and which events each holds, read from the league's own list (a start.gg event never names its league). `ext_leagues.organizer_id` is the league's owner |
+| `ext_organizers` (new) | One row per organizer account: name, profile link, logo, banner, description, `links_json`, follower count, `stats_json`. Read by the league page for a LeagueOS league (above); the planned organizer page's table |
+| `ext_leagues`, `ext_league_events` (new) | start.gg leagues and which events each holds, read from the league's own list (a start.gg event never names its league). `ext_leagues.organizer_id` is the league's owner. Read by the scraper's own league pass (its `0021`), which turns each into a league or a circuit; not read by the Commons |
 | `ext_people`, `ext_participants`, `ext_people_sync` (new) | **Personal data, never read by the Commons.** Who entered each event and what their account returns (real name, birthday, pronouns, place, connected accounts). Collected for completeness by the owner's decision (2026-12-22), shown nowhere, and kept in tables of their own so all of it can be deleted in one statement. Do not declare them in `db/cen-schema.ts` |
 
 Three values in the projection are a provider fact read another way, each by

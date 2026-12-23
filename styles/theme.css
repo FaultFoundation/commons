@@ -9153,6 +9153,9 @@ label.ff-fopt__row:has(input:disabled) {
   font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;
 }
 .ff-scard__kind--league { background: rgba(70, 110, 190, 0.7); color: #eaf1ff; }
+/* A circuit holds leagues, not tournaments: its own colour so the three tags
+   read apart at a glance. */
+.ff-scard__kind--circuit { background: rgba(140, 92, 190, 0.72); color: #f3eaff; }
 .ff-scard__gamemore {
   display: inline-flex; align-items: center; height: 18px; padding: 0 6px;
   border-radius: var(--ff-radius-pill); background: rgba(255, 255, 255, 0.12); color: #fff;
@@ -9187,17 +9190,6 @@ label.ff-fopt__row:has(input:disabled) {
 .ff-scard__bar::-webkit-progress-value { background: var(--ff-accent); border-radius: var(--ff-radius-pill); }
 .ff-scard__bar::-moz-progress-bar { background: var(--ff-accent); border-radius: var(--ff-radius-pill); }
 
-/* The kind + status badges are still used by the series/organization shell's
-   hero eyebrow (ff-sview__eyebrow), so their classes are kept even though the
-   list is now cards. */
-.ff-serieslist__kind, .ff-serieslist__status {
-  font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;
-  padding: 2px 8px; border-radius: var(--ff-radius-pill);
-}
-.ff-serieslist__kind { background: rgba(255, 255, 255, 0.08); color: #dfe9f4; }
-.ff-serieslist__kind--league { background: rgba(120, 170, 255, 0.16); color: #bcd4ff; }
-.ff-serieslist__status { border: 1px solid var(--ff-border); color: var(--ff-text-dim); font-weight: 700; }
-.ff-serieslist__status--live { background: rgba(255, 90, 106, 0.16); border-color: rgba(255, 90, 106, 0.4); color: #ff9aa5; }
 
 
 
@@ -9227,190 +9219,96 @@ label.ff-fopt__row:has(input:disabled) {
   .ff-rr-matrix-wrap--large .ff-rr-matrix__rowname { max-width: 120px; }
 }
 
-/* LeagueOS: one league card, with seasons/programs and games inside. */
-.ff-league-season { border-bottom: 1px solid var(--ff-border); padding: 1rem 0; }
-.ff-league-season > summary { cursor: pointer; font-weight: 700; font-size: 1.1rem; }
-.ff-league-season__meta { display: block; font-size: .85rem; font-weight: 400; opacity: .75; margin-top: .3rem; }
-.ff-league-game { margin-top: 1.5rem; min-width: 0; }
-.ff-league-game > h3 { margin-bottom: .75rem; }
-
 /* ===========================================================================
-   Series profile — the tournament-style shell with a tournament strip
-   (components/dashboard/series/SeriesChrome.tsx). The hero is the ordinary
-   ff-thero, rendered by the route LAYOUT so it survives navigation between the
-   series' tournaments; only the panel under the strip is replaced. The strip
-   reuses the .ff-scardrow scroller from the Series & Leagues row.
+   League page (components/dashboard/series/LeagueView.tsx): the tournament
+   hero for the league itself, the league's tournaments as the list's own
+   cards in a swipeable track, and one About bubble. Nothing sits between the
+   three: no captions and no section subheadings, by decision.
    =========================================================================== */
 
-/* The series identity above the title: breadcrumb back to the tab, the series
-   name, and the League/Series badge. Sits inside the banner's scrim, so it uses
-   the same light-on-dark treatment as the title. */
-.ff-sview__eyebrow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  color: rgba(255, 255, 255, 0.62);
-  font-size: var(--ff-dash-text-xs);
-  font-weight: 700;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
-}
-.ff-sview__crumb {
-  color: rgba(255, 255, 255, 0.82);
-  text-decoration: none;
-}
-a.ff-sview__crumb:hover {
-  color: #fff;
-  text-decoration: underline;
-}
-.ff-sview__crumb--here {
-  color: #fff;
-}
-.ff-sview__eyebrow .ff-serieslist__kind {
-  text-shadow: none;
-}
-
-/* Follow / claim / edit are SERIES-level, so they share the tournament's action
-   row and simply don't change as the member moves along the strip. Its own
+/* Follow / claim / edit sit in the hero's action row. Their own
    `details { flex: 1 1 240px }` would stretch the collapsed summaries across
    that row, so inside the hero they size to their content and only the open
    form takes a line of its own. */
-.ff-sview .ff-thero__actions .ff-discovery-profile-actions {
+.ff-league .ff-thero__actions .ff-discovery-profile-actions {
   gap: 14px;
 }
-.ff-sview .ff-thero__actions .ff-discovery-profile-actions details {
+.ff-league .ff-thero__actions .ff-discovery-profile-actions details {
   flex: 0 1 auto;
 }
-.ff-sview .ff-thero__actions .ff-discovery-profile-actions details[open] {
+.ff-league .ff-thero__actions .ff-discovery-profile-actions details[open] {
   flex: 1 1 100%;
 }
-
-/* The banner is keyed on the selection, so it re-mounts on every strip click.
-   A short fade is the only motion in an otherwise fixed hero. */
-.ff-sview__banner-img {
-  animation: ff-sview-fade 0.28s ease-out both;
-}
-@keyframes ff-sview-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ff-sview__banner-img {
-    animation: none;
-  }
-}
-
-/* The strip itself: compact horizontal cards, one per tournament, in the
-   .ff-scardrow scroller. Deliberately smaller than a tournament tile — it is a
-   navigation control that has to stay above the fold with the hero AND the
-   tournament's own tabs, not a second card grid. */
-.ff-tstrip {
-  margin: 16px 0 4px;
-}
-.ff-tstrip .ff-scardrow__track {
-  gap: 10px;
-  padding-bottom: 8px;
-}
-.ff-tstrip__card {
-  display: flex;
-  flex: 0 0 clamp(200px, 60%, 244px);
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--ff-border);
-  border-radius: var(--ff-radius-md);
-  background: var(--ff-surface-2);
+/* A stat that is a link (the organizer) reads as the value it is, underlined
+   only on hover, like the Details panel's links. */
+.ff-league .ff-stat__value a {
   color: inherit;
   text-decoration: none;
-  scroll-snap-align: start;
-  transition: border-color 0.15s, background 0.15s;
 }
-.ff-tstrip__card:hover {
-  border-color: rgba(255, 255, 255, 0.24);
-  color: #fff;
+.ff-league .ff-stat__value a:hover {
+  text-decoration: underline;
 }
-/* Selected reads the way an active section tab does (.ff-ttab--active): a
-   lifted surface and a brighter hairline, not a colour change. */
-.ff-tstrip__card--active {
-  border-color: rgba(255, 255, 255, 0.34);
-  background: var(--ff-surface-1);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+/* The season switch, when a league has more than one. */
+.ff-league__seasons {
+  margin: 16px 0 0;
 }
-.ff-tstrip__card--active .ff-tstrip__name {
-  color: #fff;
+.ff-league .ff-cardrows {
+  margin: 16px 0;
 }
-.ff-tstrip__thumb {
-  position: relative;
+.ff-league__links {
   display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 46px;
-  height: 34px;
-  border-radius: var(--ff-radius-md);
-  background: var(--ff-grad-brand);
-  overflow: hidden;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-.ff-tstrip__thumb-img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.ff-about-md + .ff-league__links {
+  margin-top: 16px;
 }
-/* The game mark rides the thumbnail corner, as it does on a tournament tile. */
-.ff-tstrip__thumb .ff-tcard__game {
-  position: absolute;
-  right: 2px;
-  bottom: 2px;
-  width: 15px;
-  height: 15px;
-  font-size: 8px;
+
+/* The tournament list's cards in the .ff-scardrow scroller
+   (TournamentCardRows). The track is a grid that fills by COLUMN, so a swipe
+   brings whole columns in; `--two` makes it two rows deep.
+
+   Half a card always shows at the edge: that half is what says there is more
+   to swipe to. So a column is the track's width shared between a whole number
+   of cards and a half (`--cols`), less the gaps between them, and the number
+   steps with the TRACK's own width, not the window's: the rail and the phone
+   layout change how wide the page's content is at one window size, which is
+   what a container query measures and a media query cannot. */
+.ff-cardrows {
+  container-type: inline-size;
 }
-.ff-tstrip__text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.ff-cardrows .ff-scardrow__track {
+  --cols: 1.5;
+  --gaps: 1;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - var(--gaps) * 16px) / var(--cols));
+  grid-template-rows: auto;
+}
+@container (min-width: 520px) {
+  .ff-cardrows .ff-scardrow__track {
+    --cols: 2.5;
+    --gaps: 2;
+  }
+}
+@container (min-width: 860px) {
+  .ff-cardrows .ff-scardrow__track {
+    --cols: 3.5;
+    --gaps: 3;
+  }
+}
+@container (min-width: 1180px) {
+  .ff-cardrows .ff-scardrow__track {
+    --cols: 4.5;
+    --gaps: 4;
+  }
+}
+.ff-cardrows--two .ff-scardrow__track {
+  grid-template-rows: repeat(2, auto);
+}
+.ff-cardrows .ff-tcard-wrap {
   min-width: 0;
-}
-.ff-tstrip__name {
-  overflow: hidden;
-  font-size: var(--ff-dash-text-sm);
-  font-weight: 700;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ff-tstrip__meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ff-text-dim);
-  font-size: var(--ff-dash-text-xs);
-  white-space: nowrap;
-}
-.ff-tstrip__live {
-  padding: 1px 6px;
-  border-radius: var(--ff-radius-pill);
-  background: var(--ff-ok);
-  color: var(--ff-navy-900);
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.ff-tstrip__source {
-  display: flex;
-  flex: none;
-  margin-left: auto;
-}
-.ff-tstrip__source .ff-tcard__source {
-  position: static;
-  width: 18px;
-  height: 18px;
+  scroll-snap-align: start;
 }
 
 /* Team map distributions: fixed percentage axis with accessible player previews. */

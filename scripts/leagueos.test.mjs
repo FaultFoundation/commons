@@ -72,20 +72,26 @@ test('screenshot leagues group across roster sizes, tiers and seasons without me
  assert.match(detail,/<summary>/);assert.match(detail,/IHSEN/);
  assert.match(detail,/Varsity/);assert.match(detail,/Club/);
 });
-test('active leagues sort ahead of concluded groups and inferred singletons stay hidden',()=>{
- const t=(id,name,status)=>({id,name,status,startsAt:null,endsAt:null,discovery:{seriesId:id,seriesName:name}});
+test('active leagues sort ahead of concluded groups, and one tournament is never listed as a league',()=>{
+ // Two tournaments each: a league or series is at least two (SeriesList, MIN_TOURNAMENTS).
+ const t=(id,name,status)=>[1,2].map(n=>({id:`${id}:${n}`,name,status,startsAt:null,endsAt:null,discovery:{seriesId:id,seriesName:name}}));
+ const alone=(id,name,status,extra={})=>({id:`${id}:only`,name,status,startsAt:null,endsAt:null,discovery:{seriesId:id,seriesName:name},...extra});
  const html=renderSeries([
-  t('series:competition:old','A concluded league 2025','cancelled'),
-  t('series:competition:new','Z active league 2026','active'),
-  t('series:competition:startgg','start.gg archive 2025','completed'),
-  t('series:competition:faceit','FACEIT archive 2025','completed'),
-  t('series:competition:challonge','Challonge archive 2025','completed'),
-  t('series:tournament:solo','Inferred singleton','completed'),
+  ...t('series:competition:old','A concluded league 2025','cancelled'),
+  ...t('series:competition:new','Z active league 2026','active'),
+  ...t('series:competition:startgg','start.gg archive 2025','completed'),
+  ...t('series:competition:faceit','FACEIT archive 2025','completed'),
+  ...t('series:competition:challonge','Challonge archive 2025','completed'),
+  alone('series:tournament:solo','Inferred singleton','completed'),
+  // Neither a season in its name nor being a LeagueOS league makes one
+  // tournament a league.
+  alone('series:competition:named','Lone Season 2026','active'),
+  alone('series:leagueos:solo','ignored','active',{source:'leagueos',sourceTournamentId:'solo:e1',organizer:'Lone LeagueOS League'}),
  ]);
  assert.ok(html.indexOf('Z active league')<html.indexOf('A concluded league'));
  assert.match(html,/>Concluded</);
  assert.equal((html.match(/class="ff-tcard ff-scard"/g)??[]).length,5);
- assert.doesNotMatch(html,/Inferred singleton/);
+ assert.doesNotMatch(html,/Inferred singleton|Lone Season 2026|Lone LeagueOS League/);
 });
 test('start.gg series cards use competition names when the owner name is missing',async()=>{
  const rows=JSON.parse(readFileSync(resolve(root,'scripts/fixtures/provider-parents-3610.json'),'utf8')).filter(t=>t.organizerUrl?.endsWith('/8763a415'));
@@ -106,31 +112,47 @@ function renderSeries(tournaments, view = 'all', games = []) {
   return renderToStaticMarkup(React.createElement(SeriesList,{tournaments}));
  } finally {mocks.delete('@/lib/view-state');cache.delete(modulePath);}
 }
-test('All, Active and Concluded partition series across providers and preserve full membership',()=>{
+test('All, Active and Concluded partition series across providers, judged by what matches the filter',()=>{
  const now=Date.now();
  const event=(id,series,status,source,game='Overwatch',endsAt=null)=>({id,name:series,status,source,game,endsAt,
   discovery:{seriesId:'series:competition:'+series,seriesName:series}});
  const rows=[
-  event('a','Archive 2025','completed','startgg'),
-  event('b','Cancelled 2025','cancelled','faceit'),
-  event('c','Ended 2025','registration','leagueos','Overwatch',now-86400000),
+  event('a','Archive 2025','completed','startgg'),event('a2','Archive 2025','completed','startgg'),
+  event('b','Cancelled 2025','cancelled','faceit'),event('b2','Cancelled 2025','cancelled','faceit'),
+  // A scraped tournament past its end date is over whatever its status says.
+  event('c','Ended 2025','registration','leagueos','Overwatch',now-86400000),event('c2','Ended 2025','registration','leagueos','Overwatch',now-86400000),
+  // Overwatch is over, Valorant still runs.
   event('d','Mixed 2026','completed','leagueos'),
   event('e','Mixed 2026','active','leagueos','VALORANT'),
-  event('f','Upcoming 2027','registration','startgg','Overwatch',now+86400000),
+  event('f','Upcoming 2027','registration','startgg','Overwatch',now+86400000),event('f2','Upcoming 2027','registration','startgg','Overwatch',now+86400000),
  ];
  const count=html=>(html.match(/class="ff-tcard ff-scard"/g)??[]).length;
+ // Nothing filtered: a league is judged whole.
  assert.equal(count(renderSeries(rows,'all')),5);
  const active=renderSeries(rows,'active');
  assert.equal(count(active),2);
  assert.match(active,/Mixed 2026/);assert.match(active,/Upcoming 2027/);
+ assert.match(active,/1 of 2 concluded/);
  assert.doesNotMatch(active,/Archive 2025|Cancelled 2025|Ended 2025/);
  const concluded=renderSeries(rows,'concluded');
  assert.equal(count(concluded),3);
  assert.doesNotMatch(concluded,/Mixed 2026|Upcoming 2027/);
  assert.match(concluded,/All<span class="ff-fcount">5</);assert.match(concluded,/Active<span class="ff-fcount">2</);assert.match(concluded,/Concluded<span class="ff-fcount">3</);
- const filtered=renderSeries(rows,'concluded',['Overwatch']);
- assert.doesNotMatch(filtered,/Mixed 2026/);
- assert.match(renderSeries(rows,'active',['Overwatch']),/1 of 2 concluded/);
+ // Overwatch: Mixed 2026's Overwatch tournament is over, so it is not an
+ // active Overwatch league though its Valorant season still runs. A view
+ // that asks for finished tournaments shows it.
+ const owActive=renderSeries(rows,'active',['Overwatch']);
+ assert.equal(count(owActive),1);
+ assert.match(owActive,/Upcoming 2027/);assert.doesNotMatch(owActive,/Mixed 2026/);
+ assert.match(owActive,/All<span class="ff-fcount">5</);assert.match(owActive,/Active<span class="ff-fcount">1</);assert.match(owActive,/Concluded<span class="ff-fcount">4</);
+ const owConcluded=renderSeries(rows,'concluded',['Overwatch']);
+ assert.equal(count(owConcluded),4);
+ assert.match(owConcluded,/Mixed 2026/);
+ // Valorant: only Mixed 2026 runs it, and it is running.
+ const valorant=renderSeries(rows,'active',['VALORANT']);
+ assert.equal(count(valorant),1);
+ assert.match(valorant,/Mixed 2026/);
+ assert.equal(count(renderSeries(rows,'concluded',['VALORANT'])),0);
 });
 function load(name, parent=root) {
  if(mocks.has(name)) return mocks.get(name);
@@ -152,6 +174,40 @@ test('LeagueOS provider uses supplied logo and appears on general surfaces',()=>
  assert.match(html,/\/brand\/sources\/leagueos.svg/);assert.match(html,/aria-label="LeagueOS"/);
  const {withoutDiscordSourced}=load('@/lib/tournaments-shared');
  assert.equal(withoutDiscordSourced([{source:'leagueos'},{source:'discord'},{source:'faceit'}]).map(t=>t.source).join(','),'leagueos,faceit');
+});
+test('stored leagues: the cards say League, Series or Circuit, and a circuit takes nothing out of its league',()=>{
+ const {applyStoredLeagues}=load('@/lib/stored-leagues-shared');
+ const facts=(over={})=>({audience:'open',venue:'online',competition:'tournament',organizationId:null,seriesId:null,featured:false,reasons:[],reviewed:false,...over});
+ const row=(id,source,sid,name,over={})=>({id,name,status:'completed',source,sourceTournamentId:sid,game:'Overwatch',endsAt:null,discovery:facts(over)});
+ const stored={
+  leagues:new Map([['lg_bsb',{tag:'series',name:'Bay State Beatdown'}],['lg_pro',{tag:'league',name:'Owner Pro League'}],['lg_tour',{tag:'circuit',name:'World Tour 2026'}],['lg_one',{tag:'circuit',name:'One Stop Tour'}]]),
+  tournaments:new Map([['startgg:1','lg_bsb'],['startgg:2','lg_bsb'],['faceit:8','lg_pro'],['faceit:9','lg_pro']]),
+  stops:new Map([['startgg:1',['lg_tour']],['startgg:2',['lg_tour','lg_one']],['startgg:7',['lg_tour']]]),
+ };
+ const rows=applyStoredLeagues([
+  // The title inference had these as two groups and a lone "league".
+  row('startgg:1','startgg','1','Bay State Beatdown 21',{seriesId:'series:old-a',seriesName:'Bay State Beatdown 21'}),
+  row('startgg:2','startgg','2','Bay State Beatdown #22: Holiday Bash',{seriesId:'series:old-b',seriesName:'Bay State Beatdown #22: Holiday Bash'}),
+  row('faceit:8','faceit','8','Owner Pro League Week 1'),
+  row('faceit:9','faceit','9','Owner Pro League Week 2'),
+  row('startgg:7','startgg','7','Lone Major'),
+  row('startgg:5','startgg','5','Summer League Finals',{seriesId:'series:tournament:startgg:5',seriesName:'Summer League Finals'}),
+ ],stored);
+ const html=renderSeries(rows);
+ const cards=[...html.matchAll(/class="ff-scard__kind[^"]*">([^<]+)<[\s\S]*?class="ff-tcard__title">([^<]+)<[\s\S]*?class="ff-tcard__meta">([^<]+)</g)].map(m=>[m[1],m[2],m[3].replace(/&middot;|·/g,'·')]);
+ assert.deepEqual(cards,[
+  ['Series','Bay State Beatdown','2 tournaments'],
+  ['League','Owner Pro League','2 tournaments'],
+  // Three stops, one league: the lone stop is a stop and in no league.
+  ['Circuit','World Tour 2026','1 league · 3 tournaments'],
+ ]);
+ // One stop is not a circuit, and one tournament is not a league.
+ assert.doesNotMatch(html,/One Stop Tour|Summer League Finals|Lone Major/);
+ assert.match(html,/ff-scard__kind--league/);assert.match(html,/ff-scard__kind--circuit/);
+ assert.ok(html.includes('/tournaments/discovery/'+encodeURIComponent('league:lg_bsb')));
+ assert.ok(html.includes('/tournaments/discovery/'+encodeURIComponent('league:lg_tour')));
+ // The pills count leagues and series; the circuit is not one of them.
+ assert.match(html,/2 leagues &amp; series/);
 });
 test('LeagueOS overview keeps stage positions out of the overall podium',()=>{
  const {ExternalTournamentView}=load('@/components/dashboard/tournaments/ExternalTournamentView');

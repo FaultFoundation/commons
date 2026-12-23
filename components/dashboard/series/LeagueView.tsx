@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { Bubble } from "@/components/dashboard/bubbles/Bubble";
-import { ProfileActions } from "@/components/dashboard/tournaments/DiscoveryActions";
+import { DetailsPanel } from "@/components/dashboard/tournaments/DetailsPanel";
 import { Count } from "@/components/dashboard/tournaments/DiscoveryFilters";
 import { Markdown } from "@/components/dashboard/tournaments/Markdown";
 import { ShareBar } from "@/components/dashboard/tournaments/ShareBar";
@@ -14,7 +14,6 @@ import {
   TournamentCardRows,
   type TournamentListEntry,
 } from "@/components/dashboard/tournaments/TournamentList";
-import type { DiscoveryProfile } from "@/lib/discovery-shared";
 import type { LeagueSeason } from "@/lib/league-shared";
 import { outboundRel } from "@/lib/outbound-links";
 import type { Crumb } from "@/lib/seo-shared";
@@ -24,9 +23,6 @@ export type LeagueStat = {
   value: string;
   /** An address already through `outboundLink` (the page builds these). */
   href?: string | null;
-  /** The full value where `value` is a count (the regions' names). */
-  title?: string;
-  hi?: boolean;
 };
 
 /**
@@ -35,8 +31,12 @@ export type LeagueStat = {
  * Three parts and nothing between them, by decision: no captions and no
  * section subheadings.
  *
- * - **The header** is the tournament hero (`.ff-thero`): the league's banner,
- *   its name as the page's one `<h1>`, and the stat row with who runs it.
+ * - **The header** is the tournament hero (`.ff-thero`): the league's banner
+ *   and its name as the page's one `<h1>`, with a thin white outline that
+ *   marks it as a league and not one tournament. Its facts (type, organizer,
+ *   tournaments, games, regions, dates, entry fee, prizes, source) are in
+ *   the right-hand Details panel, the same one a tournament page has. There
+ *   is no Follow or Claim: those are later features (owner, 2026-12-22).
  * - **The tournaments** are the tournament list's own cards in a swipeable
  *   track, two rows deep (`TournamentCardRows`). A card opens that
  *   tournament's own page. The league page does not show a tournament inside
@@ -61,11 +61,7 @@ export type LeagueStat = {
  * in the server's HTML for the season it opens on.
  */
 export function LeagueView({
-  profile,
-  claimable,
   signedIn,
-  following,
-  canEdit,
   title,
   statusLabel,
   statusLive,
@@ -81,19 +77,15 @@ export function LeagueView({
   shareUrl,
   crumbs,
 }: {
-  /** The profile minus `ownerId`: a member's user id stays server-side. */
-  profile: Omit<DiscoveryProfile, "ownerId">;
-  /** An unclaimed organization: offers "Claim this organization". */
-  claimable: boolean;
-  /** False for a signed-out visitor (the page is public): Follow becomes a
-      sign-in link, and claim, edit and the cards' "?" go away. */
+  /** False for a signed-out visitor (the page is public): the cards carry no
+      "?" correction button. */
   signedIn: boolean;
-  following: boolean;
-  canEdit: boolean;
   title: string;
   statusLabel: string;
   statusLive: boolean;
   bannerUrl: string | null;
+  /** The league's facts, shown in the right-hand Details panel: the same
+      panel a tournament page has (DetailsPanel). */
   stats: LeagueStat[];
   /** The league's own page on its platform ("View on LeagueOS"). */
   platform: { label: string; url: string } | null;
@@ -134,30 +126,6 @@ export function LeagueView({
             </div>
           </div>
           <div className="ff-thero__body">
-            <div className="ff-thero__meta">
-              <div className="ff-thero__stats">
-                {stats.map((stat) => (
-                  <div className="ff-stat" key={stat.label} title={stat.title}>
-                    <span className="ff-stat__label">{stat.label}</span>
-                    <span
-                      className={`ff-stat__value${stat.hi ? " ff-stat__value--hi" : ""}`}
-                    >
-                      {stat.href ? (
-                        <a
-                          href={stat.href}
-                          target="_blank"
-                          rel={outboundRel(stat.href)}
-                        >
-                          {stat.value}
-                        </a>
-                      ) : (
-                        stat.value
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
             <div className="ff-thero__actions">
               {platform ? (
                 <a
@@ -169,18 +137,13 @@ export function LeagueView({
                   View on {platform.label}
                 </a>
               ) : null}
-              <ShareBar url={shareUrl} title={title} message={title} />
-              <ProfileActions
-                profile={profile}
-                claimable={claimable}
-                signedIn={signedIn}
-                following={following}
-                canEdit={canEdit}
-              />
+              <ShareBar url={shareUrl} title={title} message={title} socials={links} />
             </div>
           </div>
         </section>
 
+        <div className="ff-league__body">
+        <div className="ff-league__main">
         {related.length > 0 ? (
           <div className="ff-league__links ff-league__related">
             {related.map((item) => (
@@ -254,6 +217,21 @@ export function LeagueView({
             ) : null}
           </Bubble>
         ) : null}
+        </div>
+        <DetailsPanel
+          className="ff-league__details"
+          details={stats.map((stat) => ({
+            label: stat.label,
+            node: stat.href ? (
+              <a href={stat.href} target="_blank" rel={outboundRel(stat.href)}>
+                {stat.value}
+              </a>
+            ) : (
+              stat.value
+            ),
+          }))}
+        />
+        </div>
       </div>
     </>
   );

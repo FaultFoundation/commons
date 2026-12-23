@@ -237,15 +237,18 @@ export function DiscoveryFilters({
           registration: value.registration === "closing" ? "" : "closing",
         }),
     },
-    ...(signedIn
+    // "Only followed" is not offered: following is a later feature (owner,
+    // 2026-12-22). A filter state that still has it on shows the toggle so it
+    // can be switched off.
+    ...(value.following
       ? [
           {
             key: "following",
             label: "Only followed",
-            on: value.following,
+            on: true,
             count: counts.following.true ?? 0,
-            has: (available.following.true ?? 0) > 0,
-            flip: () => onChange({ ...value, following: !value.following }),
+            has: true,
+            flip: () => onChange({ ...value, following: false }),
           },
         ]
       : []),

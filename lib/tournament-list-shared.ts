@@ -292,7 +292,23 @@ function leagueOf(t: TournamentListEntry): { id: string; name: string } | null {
  * A league with one listed tournament left stays that tournament's own tile.
  * The tile keeps the place its first member had in the list.
  */
-export function collapseLeagues(entries: TournamentListEntry[]): TournamentListEntry[] {
+export function collapseLeagues(
+  entries: TournamentListEntry[],
+  /** The whole list, for the tile's counts. Defaults to `entries`. */
+  all: readonly TournamentListEntry[] = entries,
+): TournamentListEntry[] {
+  // What a tile counts: the league's CURRENT tournaments (those not over),
+  // out of the whole league and not only the rows a filter left, so the tile
+  // says the same thing under every filter and matches the open cards on the
+  // league's page. A league with nothing open counts everything it has run.
+  const whole = new Map<string, TournamentListEntry[]>();
+  for (const t of all) {
+    const league = leagueOf(t);
+    if (!league) continue;
+    const list = whole.get(league.id);
+    if (list) list.push(t);
+    else whole.set(league.id, [t]);
+  }
   const groups = new Map<string, { name: string; members: TournamentListEntry[] }>();
   for (const t of entries) {
     const league = leagueOf(t);
@@ -307,6 +323,9 @@ export function collapseLeagues(entries: TournamentListEntry[]): TournamentListE
     if (keys.size < 2) continue;
     const open = members.filter((t) => !isConcluded(t.status)).sort(byStartAsc);
     const lead = open[0] ?? [...members].sort(byStartDesc)[0];
+    const league = whole.get(id) ?? members;
+    const current = league.filter((t) => !isConcluded(t.status));
+    const counted = current.length > 0 ? current : league;
     tiles.set(id, {
       ...lead,
       name,
@@ -314,11 +333,11 @@ export function collapseLeagues(entries: TournamentListEntry[]): TournamentListE
       entrantCount: 0,
       league: {
         id,
-        tournaments: keys.size,
+        tournaments: new Set(counted.map((t) => `${t.source}:${t.sourceTournamentId ?? t.id}`)).size,
         // The stored place, else the region the title names (an online
         // league's regional editions store none).
-        regions: regionsOf(members).names.length,
-        games: new Set(members.map((t) => t.game?.trim()).filter(Boolean)).size,
+        regions: regionsOf(counted).names.length,
+        games: new Set(counted.map((t) => t.game?.trim()).filter(Boolean)).size,
       },
     });
   }
@@ -357,7 +376,7 @@ export function deriveListView({
   );
   // One tile per league. A search is looking for a tournament by name, so it
   // lists them one by one.
-  const visible = query.filters.query.trim() ? matched : collapseLeagues(matched);
+  const visible = query.filters.query.trim() ? matched : collapseLeagues(matched, tournaments);
   const active = visible.filter((t) => !isConcluded(t.status));
   const viewCounts = {
     all: visible.length,

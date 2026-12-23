@@ -1,5 +1,7 @@
 import { TournamentBannerImage } from "./TournamentBannerImage";
 import Link from "next/link";
+import { LocalDateTime } from "@/components/LocalDateTime";
+import { DetailsPanel } from "./DetailsPanel";
 import { TOURNAMENT_FORMAT_LABELS } from "@/lib/tournaments-shared";
 import { Fragment, type ReactNode } from "react";
 
@@ -70,16 +72,10 @@ function statusLabel(status: string): string {
   );
 }
 
-function formatDateTime(date: Date | null): string | null {
-  return date
-    ? date.toLocaleString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      })
-    : null;
+/** A date and time for the Details panel, in the visitor's own zone
+    (components/LocalDateTime.tsx), or null for no date. */
+function formatDateTime(date: Date | null): ReactNode {
+  return date && Number.isFinite(date.getTime()) ? <LocalDateTime ms={date.getTime()} /> : null;
 }
 
 /** The Recent Results corner stamp — "Sep 4, 2026, @ 5:00 pm EST".
@@ -878,6 +874,12 @@ export function ExternalTournamentView({
             url={shareUrl}
             title={tournament.name}
             message={shareMessage}
+            // The tournament's own accounts: its stored links, and its
+            // contact when that is an address (a Discord invite).
+            socials={[
+              ...tournament.links,
+              ...(tournament.contact && /^https:\/\//i.test(tournament.contact) ? [{ url: tournament.contact }] : []),
+            ]}
           />
         </div>
       </div>
@@ -897,16 +899,7 @@ export function ExternalTournamentView({
   ) : null;
 
   const detailsBubble = details.length ? (
-    <Bubble title="Details" className="ff-toverview__facts">
-      <dl className="ff-tfacts">
-        {details.map((detail) => (
-          <div className="ff-tfacts__item" key={detail.label}>
-            <dt className="ff-tfacts__label">{detail.label}</dt>
-            <dd className="ff-tfacts__value">{detail.node}</dd>
-          </div>
-        ))}
-      </dl>
-    </Bubble>
+    <DetailsPanel details={details} className="ff-toverview__facts" />
   ) : null;
 
   // Overview: About on the left, Details + Recent Results stacked on the right.

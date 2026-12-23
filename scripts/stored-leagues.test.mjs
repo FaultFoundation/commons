@@ -319,7 +319,9 @@ test("the main list shows one tile per stored league, with its counts, and a sea
   const tiles = list.collapseLeagues(entries);
   eq(tiles.map((t) => [t.id, t.name, t.league ?? null]), [
     // The league's current tournament (the soonest still running) carries the tile.
-    ["startgg:2", "Bay State Beatdown", { id: "league:lg_bsb", tournaments: 3, regions: 3, games: 2 }],
+    // It counts the league's CURRENT tournaments: two still open (in two
+    // regions and two games), not the one that is over.
+    ["startgg:2", "Bay State Beatdown", { id: "league:lg_bsb", tournaments: 2, regions: 2, games: 2 }],
     ["startgg:5", "A One-Off", null],
     // One listed tournament of a league stays that tournament's own tile.
     ["faceit:9", "Owner Pro League Week 1", null],

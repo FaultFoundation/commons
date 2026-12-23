@@ -8,7 +8,6 @@ import {
   SOURCE_LABELS,
   formatDateRange,
 } from "@/components/dashboard/tournaments/tournament-view-shared";
-import { discoveryFollowIds } from "@/lib/discovery";
 import { profilePath } from "@/lib/discovery-shared";
 import { getLeagueMoney, getLeagueRecord } from "@/lib/league";
 import { regionsOf } from "@/lib/regions-shared";
@@ -79,10 +78,9 @@ export default async function LeaguePage({
   if (!series) notFound();
   const { profile, tournaments, lifecycle, isLeague, kindLabel, circuitLeagues, circuits } = series;
 
-  const [record, money, follows, requestHeaders] = await Promise.all([
+  const [record, money, requestHeaders] = await Promise.all([
     getLeagueRecord(profile.id),
     getLeagueMoney(tournaments.filter((t) => t.source).map((t) => t.id)),
-    userId ? discoveryFollowIds(userId) : Promise.resolve<string[]>([]),
     headers(),
   ]);
   const host = requestHeaders.get("host") ?? "commons.fault.foundation";
@@ -126,15 +124,14 @@ export default async function LeaguePage({
     const amount = (n: number) => (n === 0 ? "Free" : currency ? `${n} ${currency}` : String(n));
     const range = min === max ? amount(max) : `${amount(min)} to ${amount(max)}`;
     const part = stated < money.tournaments ? ` (${stated} of ${money.tournaments} tournaments)` : "";
-    moneyStats.push({ label: "Entry fee", value: `${range}${part}`, title: currency || max === 0 ? undefined : "The platform states the fee without a currency" });
+    moneyStats.push({ label: "Entry fee", value: `${range}${part}` });
   }
   if (money?.prize) {
-    const { stated, total, unit, units } = money.prize;
+    const { stated, total, unit } = money.prize;
     const part = stated < money.tournaments ? ` (${stated} of ${money.tournaments} tournaments)` : "";
     moneyStats.push({
       label: stated === 1 ? "Prize pool" : "Prize pools",
       value: total != null && unit ? `${total.toLocaleString("en-US")} ${unit}${part}` : `${stated} of ${money.tournaments} tournaments`,
-      title: total == null ? units.slice(0, 6).join(", ") : undefined,
     });
   }
   const stats: LeagueStat[] = [
@@ -147,7 +144,7 @@ export default async function LeaguePage({
       : []),
     // Tournaments, not cards: a tournament that runs several games has a card
     // for each and counts once.
-    { label: "Tournaments", value: String(tournamentCount(tournaments)), hi: true },
+    { label: "Tournaments", value: String(tournamentCount(tournaments)) },
     ...(games.length
       ? [{ label: games.length === 1 ? "Game" : "Games", value: games.length === 1 ? games[0] : String(games.length) }]
       : []),
@@ -156,8 +153,7 @@ export default async function LeaguePage({
     ...(regions.names.length > 0
       ? [{
           label: regions.names.length === 1 ? "Region" : "Regions",
-          value: regions.names.length <= 2 ? regions.names.join(", ") : String(regions.names.length),
-          title: regions.names.join(", "),
+          value: regions.names.join(", "),
         }]
       : []),
     ...(dates ? [{ label: "Dates", value: dates }] : []),
@@ -185,22 +181,7 @@ export default async function LeaguePage({
 
   return (
     <LeagueView
-      // Only what the view renders crosses to the client. A claimed profile's
-      // `ownerId` is a member's user id; on a public page it stays here,
-      // reduced to the two booleans the actions need.
-      profile={{
-        id: profile.id,
-        kind: profile.kind,
-        name: profile.name,
-        description: profile.description,
-        website: profile.website,
-      }}
-      claimable={profile.kind === "organization" && !profile.ownerId}
       signedIn={userId !== null}
-      following={follows.includes(profile.id)}
-      // `userId !== null` first: an unclaimed profile's ownerId is null too,
-      // and null === null would hand every signed-out visitor the edit form.
-      canEdit={userId !== null && profile.ownerId === userId}
       title={profile.name}
       statusLabel={lifecycle.status}
       statusLive={lifecycle.statusLive}

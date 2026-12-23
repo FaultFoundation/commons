@@ -1463,6 +1463,25 @@ the Commons reads the result instead of inferring a series from every title
 before the migration**: with no tables the read throws and is caught, with
 empty ones it returns nothing, and either way the list groups as it did.
 
+**The Details panel's page facts** (`ExternalTournamentDetail.facts`,
+`tournamentFacts` in lib/external-tournaments.ts) are more of `0020`, mirrored
+in drizzle-cen `0021`: played online or in person, venue, team size, entrant
+cap, entry fee, and when registration and check-in open. Each line shows only
+when the provider gave a value. **An entry fee is "Free" only when the
+provider stored 0**; no fee stored is no line. start.gg states a fee per event
+and without a currency, so a tournament shows the range across its events and
+the bare number with "currency on start.gg", never a guessed "$".
+
+The same panel lists **prizes by place** as each event states them
+(`ext_events.prizes_json`, drizzle-cen `0022`): an amount in the provider's
+own unit, or only the share where that is all it gives; nothing is converted
+or summed. **A league page's Entry fee and Prize pools stats**
+(`getLeagueMoney`, lib/league.ts, one read per page for the league's own
+tournaments) follow two rules: a figure that does not cover every tournament
+says how many it covers ("Free to 10 (12 of 30 tournaments)"), and prize
+pools are added only when all are plain amounts in ONE unit; otherwise the
+stat is just how many tournaments state one.
+
 **"Site only" is not "none".** Only FACEIT's keyed API is read; nothing is
 collected from FACEIT's website (owner, 2026-12-22). That API has no forfeit
 flag and does not say when a championship needs a paid pass, so the scraper
@@ -2538,6 +2557,15 @@ the entries after `enrichDiscovery`:
   stored leagues fold, never a group inferred from titles; a league with one
   listed tournament stays that tournament's tile; and a search lists
   tournaments one by one. The list's counts are then of tiles.
+- **A league's regions are the stored place, else the region its titles
+  name** (`regionsOf` / `titleRegion`, [lib/regions-shared.ts](lib/regions-shared.ts)).
+  An online league's regional editions store no place ("Club Championship -
+  Asia-Pacific Club League Open"), so the tile's region count and the league
+  page's Regions stat read the title for those rows only. The Region
+  filter and its `?region=` pages use it too, through `regionKeys` (owner,
+  2026-12-22): a tournament with no stored place is listed under the region
+  its title names, and a stored place always wins. A tournament's own
+  breadcrumb and Location line still show only a stored place.
 - **League counts are in tournaments, not list rows**
   (`tournamentCount`, [lib/series-status.ts](lib/series-status.ts)). A
   tournament that runs three games is three cards and one tournament: it

@@ -333,3 +333,54 @@ test("the main list shows one tile per stored league, with its counts, and a sea
   assert.equal(view("").pageItems.length, 3);
   eq(view("club league").pageItems.map((t) => t.id).sort(), ["startgg:1:g1", "startgg:1:g2", "startgg:2", "startgg:3"]);
 });
+
+test("a league's regions: the stored place, else the region its title names", () => {
+  const { titleRegion, regionsOf } = loader()("@/lib/regions-shared");
+  eq(["Club Championship - Middle East & North Africa Club League Open", "Club Championship - Sub-Saharan Africa Club League Open",
+      "Club Championship - Asia-Pacific Club League Open", "Community Cup EU", "Weekly #4", "A Banana Cup", "Open na qualifier"].map(titleRegion),
+    ["Middle East & North Africa", "Sub-Saharan Africa", "Asia-Pacific", "Europe", null, null, null]);
+  const read = regionsOf([
+    { name: "Cup - Europe", country: null, source: "startgg" },
+    { name: "Cup - Oceania", country: null, source: "startgg" },
+    // A stored place wins over the title.
+    { name: "Cup - Europe", country: "US", source: "startgg" },
+    { name: "Cup", country: null, source: "startgg" },
+  ]);
+  eq(read, { names: ["Europe", "North America", "Oceania"], fromTitles: true });
+  eq(regionsOf([{ name: "Cup - Europe", country: "FR", source: "startgg" }]), { names: ["Europe"], fromTitles: false });
+  // The Region filter: a stored place wins, else the title's region.
+  const { regionKeys } = loader()("@/lib/regions-shared");
+  eq(regionKeys({ name: "Cup - Asia-Pacific", country: null, source: "startgg" }), ["APAC"]);
+  eq(regionKeys({ name: "Cup - Sub-Saharan Africa", country: null, source: "startgg" }), ["middle-east-and-africa"]);
+  eq(regionKeys({ name: "Cup - Europe", country: "US", source: "startgg" }), ["north-america", "US"]);
+  eq(regionKeys({ name: "Weekly #4", country: null, source: "startgg" }), []);
+});
+
+test("a league's cost and prizes say how much of the league they cover, and never add different units", async () => {
+  const sqlite = cenSqlite();
+  try {
+    const insert = (id, sid, over = {}) => sqlite
+      .prepare("INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, start_at, updated_at, entry_fee, currency, prize_pool) VALUES (?, 'faceit', ?, 'T', ?, 1, 1, ?, ?, ?)")
+      .run(id, sid, over.game ?? "Overwatch", over.fee ?? null, over.currency ?? null, over.prize ?? null);
+    insert("a:g1", "a", { prize: "68,000 FACEIT Points" });
+    insert("a:g2", "a", { game: "VALORANT", prize: "68,000 FACEIT Points" });
+    insert("b", "b", { prize: "20,000 FACEIT Points", fee: 0 });
+    insert("c", "c");
+    sqlite.exec("INSERT INTO ext_events (id, tournament_id, source_event_id, entry_fee) VALUES ('c:1', 'c', '1', 5), ('c:2', 'c', '2', 10)");
+    const load = loader({ react: { cache: (f) => f }, "@/lib/cen-db": { getCenDb: () => cenDb(sqlite) } });
+    const { getLeagueMoney } = load("@/lib/league");
+    // Tournament a is two rows and counts once; its prize is not doubled.
+    eq(await getLeagueMoney(["a:g1", "a:g2", "b", "c"]), {
+      tournaments: 3,
+      fee: { min: 0, max: 10, stated: 2, currency: null },
+      prize: { stated: 2, total: 88000, unit: "FACEIT Points", units: ["FACEIT Points"] },
+    });
+    insert("d", "d", { prize: "100 USD" });
+    const mixed = await getLeagueMoney(["a:g1", "b", "d"]);
+    eq(mixed.prize, { stated: 3, total: null, unit: null, units: ["FACEIT Points", "USD"] });
+    eq(await getLeagueMoney(["nope"]), { tournaments: 0, fee: null, prize: null });
+    assert.equal(await getLeagueMoney([]), null);
+  } finally {
+    sqlite.close();
+  }
+});

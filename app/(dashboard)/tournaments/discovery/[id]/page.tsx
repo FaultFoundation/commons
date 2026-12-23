@@ -10,7 +10,8 @@ import {
 } from "@/components/dashboard/tournaments/tournament-view-shared";
 import { discoveryFollowIds } from "@/lib/discovery";
 import { profilePath } from "@/lib/discovery-shared";
-import { getLeagueRecord } from "@/lib/league";
+import { getLeagueMoney, getLeagueRecord } from "@/lib/league";
+import { regionsOf } from "@/lib/regions-shared";
 import { defaultSeasonKey, leagueSeasons } from "@/lib/league-shared";
 import { outboundLink } from "@/lib/outbound-links";
 import { SITE_NAME, leagueCrumbs } from "@/lib/seo-shared";
@@ -78,8 +79,9 @@ export default async function LeaguePage({
   if (!series) notFound();
   const { profile, tournaments, lifecycle, isLeague, kindLabel, circuitLeagues, circuits } = series;
 
-  const [record, follows, requestHeaders] = await Promise.all([
+  const [record, money, follows, requestHeaders] = await Promise.all([
     getLeagueRecord(profile.id),
+    getLeagueMoney(tournaments.filter((t) => t.source).map((t) => t.id)),
     userId ? discoveryFollowIds(userId) : Promise.resolve<string[]>([]),
     headers(),
   ]);
@@ -114,6 +116,27 @@ export default async function LeaguePage({
   // A circuit lists several organizers' tournaments, so it has no one
   // organizer to name: it shows how many leagues it holds instead.
   const isCircuit = kindLabel === "Circuit";
+  const regions = regionsOf(tournaments);
+  // Cost and prizes, as far as the platform states them. A figure that does
+  // not cover every tournament says how many it covers; amounts in different
+  // units are never added up, and no stated fee is never "Free".
+  const moneyStats: LeagueStat[] = [];
+  if (money?.fee) {
+    const { min, max, stated, currency } = money.fee;
+    const amount = (n: number) => (n === 0 ? "Free" : currency ? `${n} ${currency}` : String(n));
+    const range = min === max ? amount(max) : `${amount(min)} to ${amount(max)}`;
+    const part = stated < money.tournaments ? ` (${stated} of ${money.tournaments} tournaments)` : "";
+    moneyStats.push({ label: "Entry fee", value: `${range}${part}`, title: currency || max === 0 ? undefined : "The platform states the fee without a currency" });
+  }
+  if (money?.prize) {
+    const { stated, total, unit, units } = money.prize;
+    const part = stated < money.tournaments ? ` (${stated} of ${money.tournaments} tournaments)` : "";
+    moneyStats.push({
+      label: stated === 1 ? "Prize pool" : "Prize pools",
+      value: total != null && unit ? `${total.toLocaleString("en-US")} ${unit}${part}` : `${stated} of ${money.tournaments} tournaments`,
+      title: total == null ? units.slice(0, 6).join(", ") : undefined,
+    });
+  }
   const stats: LeagueStat[] = [
     { label: "Type", value: kindLabel },
     ...(showOrganizer && !isCircuit
@@ -128,7 +151,17 @@ export default async function LeaguePage({
     ...(games.length
       ? [{ label: games.length === 1 ? "Game" : "Games", value: games.length === 1 ? games[0] : String(games.length) }]
       : []),
+    // Where it runs: the stored place of each tournament, else the region
+    // its title names (an online league's regional editions store none).
+    ...(regions.names.length > 0
+      ? [{
+          label: regions.names.length === 1 ? "Region" : "Regions",
+          value: regions.names.length <= 2 ? regions.names.join(", ") : String(regions.names.length),
+          title: regions.names.join(", "),
+        }]
+      : []),
     ...(dates ? [{ label: "Dates", value: dates }] : []),
+    ...moneyStats,
     ...(sources.length === 1
       ? [{ label: "Source", value: SOURCE_LABELS[sources[0]] ?? sources[0] }]
       : []),

@@ -7,22 +7,18 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
  * left/right buttons that appear only when the row overflows and disable at
  * each end.
  *
- * One mechanism, two callers — the Series & Leagues row on `/series/` and the
- * tournament strip under a series profile's hero. It was written for the
- * former; extracting it was the alternative to a second copy of the same
- * overflow/scroll bookkeeping drifting out of step with it.
+ * One mechanism, two callers: the Series & Leagues row on `/series/` and the
+ * tournament cards on a league page (`TournamentCardRows`, where the track is
+ * two rows deep). It was written for the former; sharing it was the
+ * alternative to a second copy of the same overflow/scroll bookkeeping
+ * drifting out of step with it.
  */
 export function CardRow({
   children,
   label,
-  /** When set, the card carrying `data-active="true"` is centred in the track
-      on mount and whenever this changes — how the strip reveals the tournament
-      the page opened on. It scrolls the TRACK only, never the page. */
-  activeKey,
 }: {
   children: ReactNode;
   label?: string;
-  activeKey?: string | null;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [nav, setNav] = useState({ prev: false, next: false });
@@ -46,19 +42,6 @@ export function CardRow({
       window.removeEventListener("resize", updateNav);
     };
   }, [updateNav, children]);
-
-  useEffect(() => {
-    const track = trackRef.current;
-    if (!track || activeKey == null) return;
-    const active = track.querySelector<HTMLElement>('[data-active="true"]');
-    if (!active) return;
-    // Centre it WITHIN the track. scrollIntoView would also scroll the page,
-    // yanking the member away from the hero they just landed on.
-    const offset = active.offsetLeft - track.clientWidth / 2 + active.offsetWidth / 2;
-    const left = Math.max(0, offset);
-    if (Math.abs(track.scrollLeft - left) < 8) return;
-    track.scrollTo({ left, behavior: "smooth" });
-  }, [activeKey]);
 
   function scrollBy(dir: number) {
     const el = trackRef.current;

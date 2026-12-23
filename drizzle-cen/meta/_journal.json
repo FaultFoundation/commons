@@ -134,6 +134,20 @@
       "when": 1797964792028,
       "tag": "0018_slow_silver_samurai",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1797988501011,
+      "tag": "0019_quick_psylocke",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797997243428,
+      "tag": "0020_last_carlie_cooper",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,8 @@ import {
   eq,
   getTableColumns,
   gte,
+  lt,
+  ne,
   inArray,
   isNull,
   max,
@@ -20,8 +22,12 @@ import {
   extMatches,
   extStandings,
   extTournaments,
+  leagues,
+  leagueTournaments,
 } from "@/db/cen-schema";
 import { getCenDb } from "@/lib/cen-db";
+import { leagueosParent } from "@/lib/discovery-shared";
+import { storedLeagueProfileId } from "@/lib/stored-leagues-shared";
 import {
   outboundImage,
   outboundLink,
@@ -406,6 +412,11 @@ export type ExternalTournamentDetail = {
   /** start.gg's About-tab layout (rows/columns of markdown+image+video widgets),
       so the view mimics the source. Empty for FACEIT / no widget content. */
   aboutLayout: AboutRow[];
+  /** The league this tournament belongs to, for the link back to its league
+      page (`profilePath(profileId)`): a LeagueOS tournament's league when it
+      holds another stored tournament, or the league or series the scraper
+      stored for a start.gg or FACEIT tournament. Null otherwise. */
+  league: { profileId: string; name: string } | null;
   /** What entering takes beyond signing up, as the provider names it (a paid
       pass or membership), or `SITE_ONLY` when the provider shows that on its
       website and its API does not return it. Null = not known to be anything:
@@ -959,6 +970,89 @@ function toBits(value: unknown): number | null {
  * page body both read it, and that must stay ONE cen-sql batch. The key is the
  * decoded id string, so callers must decode the route param identically.
  */
+/**
+ * The league one tournament belongs to, for the tournament page's link back
+ * to it.
+ *
+ * - A LeagueOS tournament's league is in its own id (the league's site).
+ * - A start.gg or FACEIT tournament's is the one the scraper STORED for it
+ *   (cen-sql `league_tournaments`, its migration 0021): a shown league or
+ *   series, linked at Corroborated or better. Until those tables exist the
+ *   read fails and there is no row, exactly as before.
+ *
+ * start.gg's own League records (`ext_leagues`) are still not read here or
+ * anywhere in the Commons, on purpose. Most of them are circuits: lists of
+ * other organizers' events (SWT Ultimate 2022 lists 968 tournaments from many
+ * organizers), so treating one as "the tournament's league" would pull a
+ * FragFest out of FragFest. The scraper's matching is what tells a circuit
+ * from a league, and a circuit is never a tournament's league.
+ *
+ * One tournament is not a league (owner, 2026-12-22): a LeagueOS league that
+ * holds no other stored tournament is not linked, and the scraper shows a
+ * league only once two of its tournaments are linked. Its own read, outside
+ * the detail batch.
+ */
+async function tournamentLeague(
+  db: NonNullable<ReturnType<typeof getCenDb>>,
+  t: { id: string; source: string; sourceTournamentId: string; organizer: string | null },
+): Promise<{ profileId: string; name: string } | null> {
+  if (t.source !== "leagueos") return storedTournamentLeague(db, t);
+  const parent = leagueosParent({
+    source: t.source,
+    sourceTournamentId: t.sourceTournamentId,
+  });
+  // On LeagueOS the organizer is the league, so its name is the league's.
+  // With none stored there is no name to link, and none is made up.
+  const name = t.organizer?.trim();
+  if (!parent || !name) return null;
+  try {
+    // The league's id is the part of the tournament's before the colon. A
+    // range, not LIKE: SQLite answers a range from the index.
+    const prefix = `${t.sourceTournamentId.split(":")[0]}:`;
+    const [other] = await db
+      .select({ id: extTournaments.id })
+      .from(extTournaments)
+      .where(
+        and(
+          eq(extTournaments.source, t.source),
+          gte(extTournaments.sourceTournamentId, prefix),
+          lt(extTournaments.sourceTournamentId, `${prefix.slice(0, -1)};`),
+          ne(extTournaments.id, t.id),
+        ),
+      )
+      .limit(1);
+    return other ? { profileId: parent.id, name } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The stored league of a start.gg or FACEIT tournament, or null. Every value
+    is checked against what it can really hold: on D1 a column the database
+    lacks reads as its own name, not as an error. */
+async function storedTournamentLeague(
+  db: NonNullable<ReturnType<typeof getCenDb>>,
+  t: { source: string; sourceTournamentId: string },
+): Promise<{ profileId: string; name: string } | null> {
+  if (t.source !== "startgg" && t.source !== "faceit") return null;
+  try {
+    const [row] = await db
+      .select({ id: leagues.id, name: leagues.name, tag: leagues.tag, status: leagues.status, mergedInto: leagues.mergedInto, flag: leagueTournaments.flag })
+      .from(leagueTournaments)
+      .innerJoin(leagues, eq(leagues.id, leagueTournaments.leagueId))
+      .where(and(eq(leagueTournaments.source, t.source), eq(leagueTournaments.sourceTournamentId, t.sourceTournamentId)))
+      .limit(1);
+    const name = typeof row?.name === "string" ? row.name.trim() : "";
+    if (!row || !name || row.status !== "shown" || row.mergedInto != null) return null;
+    if (row.tag !== "league" && row.tag !== "series") return null;
+    if (row.flag !== "confirmed" && row.flag !== "corroborated") return null;
+    return { profileId: storedLeagueProfileId(row.id), name };
+  } catch {
+    // Expected until the scraper's migration 0021 is applied.
+    return null;
+  }
+}
+
 export const getExternalTournament = cache(async function getExternalTournament(
   id: string,
 ): Promise<ExternalTournamentDetail | null> {
@@ -1108,7 +1202,10 @@ export const readExternalTournament = cache(async function readExternalTournamen
     }
     for (const list of matchesByEvent.values()) list.sort(compareMatches);
 
-    const supplement = t.source === "discord" ? {notes:"",data:null} : await discordSupplement(id);
+    const [supplement, league] = await Promise.all([
+      t.source === "discord" ? {notes:"",data:null} : discordSupplement(id),
+      tournamentLeague(db, t),
+    ]);
     const extra = supplement.data;
     const layout = parseAboutLayout(t.aboutLayout);
     if (supplement.notes) {
@@ -1151,6 +1248,7 @@ export const readExternalTournament = cache(async function readExternalTournamen
       // different pages.
       organizer: t.organizer,
       organizerUrl: outboundLink(t.organizerUrl),
+      league,
       links: [...parseLinkList(t.links), ...extraLinks],
       images: parseImageList(t.images),
       aboutLayout: layout,

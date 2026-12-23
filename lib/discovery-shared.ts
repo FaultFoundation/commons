@@ -17,6 +17,15 @@ export type DiscoveryMetadata = DiscoveryFacts & {
   providerParentId?: string;
   providerParentName?: string;
   seriesName?: string;
+  /** League or series, when the group comes from the scraper's stored
+      leagues (lib/stored-leagues-shared.ts). Absent on an inferred group. */
+  leagueTag?: "league" | "series";
+  /** The series id this tournament was grouped under before stored leagues
+      replaced the title inference, so an old link or follow still finds it. */
+  legacySeriesId?: string;
+  /** The circuits this tournament is a stop of. A stop still belongs to its
+      own league: a circuit takes nothing out of one. */
+  circuits?: { id: string; name: string }[];
   reasons: string[];
   reviewed: boolean;
 };
@@ -73,15 +82,16 @@ export function discoveryId(
 export function profilePath(id: string): string {
   return `/tournaments/discovery/${encodeURIComponent(id)}/`;
 }
-/** One of a series' tournaments, rendered INSIDE the series shell (hero +
-    tournament strip) rather than on the standalone tournament page. Both ids
-    are percent-encoded: a series id carries colons and an external tournament
-    id carries a `source:` prefix. */
-export function seriesTournamentPath(
-  profileId: string,
-  tournamentId: string,
-): string {
-  return `${profilePath(profileId)}${encodeURIComponent(tournamentId)}/`;
+/**
+ * The stored record a league profile's own name, art and About text come
+ * from, as an `ext_organizers.id`: a LeagueOS league is its organizer account
+ * (on LeagueOS the organizer IS the league). Null for every other profile,
+ * which has no record of its own: an inferred series, or a start.gg / FACEIT
+ * organizer.
+ */
+export function leagueRecordId(profileId: string): string | null {
+  const leagueos = /^series:leagueos:([a-z0-9]+)$/i.exec(profileId);
+  return leagueos ? `leagueos:${leagueos[1]}` : null;
 }
 export function seriesName(name: string): string {
   // Keep game numbers, season/year and division intact. Only explicit installment
@@ -100,7 +110,7 @@ export function seriesName(name: string): string {
 /** Every LeagueOS tournament carries its authoritative parent league id.
  * League membership spans games, divisions and seasons; titles and dates describe
  * the children, not the identity of their parent. */
-export function leagueosParent(t: DiscoverySource & { sourceTournamentId?: string | null }):
+export function leagueosParent(t: Pick<DiscoverySource, "source" | "organizer"> & { sourceTournamentId?: string | null }):
   { id: string; name: string } | null {
   if (t.source !== "leagueos") return null;
   const identity = /^([a-z0-9]+):[a-z0-9]+$/i.exec(t.sourceTournamentId ?? "");
@@ -358,7 +368,9 @@ function closingSoon(t: FacetEntry, now: number): boolean {
 }
 
 function isFollowed(d: DiscoveryMetadata, follows: string[]): boolean {
-  return [d.organizationId, d.seriesId, d.providerParentId].some(
+  // The id a tournament was grouped under before stored leagues still counts:
+  // a follow made then is a follow of the league it is in now.
+  return [d.organizationId, d.seriesId, d.providerParentId, d.legacySeriesId, ...(d.circuits ?? []).map((c) => c.id)].some(
     (id) => id && follows.includes(id),
   );
 }
@@ -485,6 +497,11 @@ export type DiscoveryFacetCounts = Record<DiscoveryFacet, Record<string, number>
  * - `inView` scopes the pass (the All / Active / Concluded pills).
  * - `groupKey` counts distinct groups instead of rows — the Series tab counts
  *   series, each a set of tournaments.
+ * - `exceptGroupsWith` (with `groupKey`) leaves a group out of a number when
+ *   any of its rows COUNTED TOWARD THAT NUMBER satisfies it. The Series tab's
+ *   Concluded view is "leagues with nothing still running among what matches",
+ *   which no per-row test can say: it is every matching league less the ones
+ *   with a matching row still running, and this counts exactly that.
  * - `familyOf` maps a game to the family it is listed under, so a family's
  *   number is counted directly (a series running two Call of Duty titles is one
  *   Call of Duty series, not two).
@@ -498,21 +515,38 @@ export function discoveryFacetCounts<T extends FacetEntry>(
   options: {
     inView?: (t: T) => boolean;
     groupKey?: (t: T) => string;
+    exceptGroupsWith?: (t: T) => boolean;
     familyOf?: ReadonlyMap<string, string>;
   } = {},
 ): DiscoveryFacetCounts {
-  const { inView, groupKey, familyOf } = options;
+  const { inView, groupKey, exceptGroupsWith, familyOf } = options;
   const counts = Object.fromEntries(
     DISCOVERY_FACETS.map((facet) => [facet, {}]),
   ) as Record<DiscoveryFacet, Record<string, number>>;
   // Distinct-group mode: a value's number grows only when a new group joins it.
   const seen = groupKey ? new Map<string, Set<string>>() : null;
+  // Groups a value has met through an excepting row: they come back out.
+  const excepted = groupKey && exceptGroupsWith ? new Map<string, Set<string>>() : null;
   const bump = (bucket: Record<string, number>, id: string, value: string, t: T) => {
     if (seen && groupKey) {
       let groups = seen.get(id);
       if (!groups) seen.set(id, (groups = new Set()));
+      const group = groupKey(t);
+      if (excepted && exceptGroupsWith) {
+        groups.add(group);
+        let out = excepted.get(id);
+        if (!out) excepted.set(id, (out = new Set()));
+        if (exceptGroupsWith(t)) out.add(group);
+        // Every excepted group is also a seen one, so the difference is the
+        // number of groups with no excepting row. An option left with none is
+        // not an option of this view at all.
+        const n = groups.size - out.size;
+        if (n > 0) bucket[value] = n;
+        else delete bucket[value];
+        return;
+      }
       const before = groups.size;
-      groups.add(groupKey(t));
+      groups.add(group);
       if (groups.size === before) return;
     }
     bucket[value] = (bucket[value] ?? 0) + 1;

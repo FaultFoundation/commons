@@ -32,8 +32,7 @@ const SCOPE = ".ff-tview, [data-ga-scope]";
  * What is sent is the tournament, the kind of link and the site it goes to —
  * never the URL (lib/analytics-shared.ts, `outboundLink`), and nothing at all
  * for a `mailto:`. Renders nothing. Mounted once per tournament page: by the
- * two tournament views when they stand alone, by the series shell for the
- * tournament selected in its strip, and by the public bracket page.
+ * two tournament views and by the public bracket page.
  */
 export function TournamentLinkTracker({
   id,
@@ -48,8 +47,8 @@ export function TournamentLinkTracker({
   organizer?: string | null;
 }) {
   // Once per tournament shown: a ref, so a development double-effect doesn't
-  // count twice, while the series shell — one instance, whose tournament
-  // changes as the strip is clicked — counts each one it shows.
+  // count twice, while an instance whose tournament changes under it counts
+  // each one it shows.
   const viewed = useRef<string | null>(null);
   useEffect(() => {
     if (viewed.current === id) return;

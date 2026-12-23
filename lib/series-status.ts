@@ -1,19 +1,73 @@
-/** External snapshots can outlive their end date. Keep series lifecycle based
- * on the complete membership, even when a filter hides one of its games. */
-export function seriesStatus(events: { status: string; source?: string | null; endsAt?: number | null }[], now: number) {
-  const statuses = events.map((event) => {
-    const status = event.status?.trim().toLowerCase() ?? "";
-    if (["completed", "complete", "finished", "finalized", "cancelled", "canceled"].includes(status)) return "completed";
-    if (event.source && event.endsAt != null && event.endsAt < now) return "completed";
-    return status;
+/** What the lifecycle reads off one tournament row. */
+type SeriesEvent = {
+  id?: string;
+  status: string;
+  source?: string | null;
+  sourceTournamentId?: string | null;
+  endsAt?: number | null;
+};
+
+/**
+ * Which tournament a list row belongs to. A start.gg tournament that runs
+ * three games is three rows on the list (each game has its own page) and ONE
+ * tournament: a league's counts are in tournaments, so its rows count once.
+ */
+export function tournamentKey(event: SeriesEvent): string | null {
+  return event.source && event.sourceTournamentId
+    ? `${event.source}:${event.sourceTournamentId}`
+    : (event.id ?? null);
+}
+
+/** How many tournaments a set of list rows is. */
+export function tournamentCount(events: SeriesEvent[]): number {
+  let unkeyed = 0;
+  const keys = new Set<string>();
+  for (const event of events) {
+    const key = tournamentKey(event);
+    if (key == null) unkeyed += 1;
+    else keys.add(key);
+  }
+  return keys.size + unkeyed;
+}
+
+/**
+ * Whether one tournament is over. External snapshots can outlive their end
+ * date, so a scraped tournament whose end has passed counts as over whatever
+ * its stored status says.
+ */
+export function eventConcluded(event: SeriesEvent, now: number): boolean {
+  const status = event.status?.trim().toLowerCase() ?? "";
+  if (["completed", "complete", "finished", "finalized", "cancelled", "canceled"].includes(status)) return true;
+  return Boolean(event.source) && event.endsAt != null && event.endsAt < now;
+}
+
+/**
+ * The lifecycle of a set of tournaments: a league's whole membership, or the
+ * part of it a filter leaves (the Series tab judges a league under a filter by
+ * what matches the filter: see SeriesList).
+ */
+export function seriesStatus(events: SeriesEvent[], now: number) {
+  const statuses = events.map((event) =>
+    eventConcluded(event, now) ? "completed" : (event.status?.trim().toLowerCase() ?? ""),
+  );
+  // Counted in tournaments: one that runs several games is over when every
+  // game's row is.
+  const open = new Set<string>();
+  let openUnkeyed = 0;
+  events.forEach((event, index) => {
+    if (statuses[index] === "completed") return;
+    const key = tournamentKey(event);
+    if (key == null) openUnkeyed += 1;
+    else open.add(key);
   });
-  const done = statuses.filter((status) => status === "completed").length;
-  const concluded = events.length > 0 && done === events.length;
+  const total = tournamentCount(events);
+  const done = total - open.size - openUnkeyed;
+  const concluded = events.length > 0 && done === total;
   const live = statuses.includes("active");
   const registering = statuses.includes("registration");
   return {
     done,
-    total: events.length,
+    total,
     concluded,
     status: concluded ? "Concluded" : live ? "Live" : registering ? "Registration open" : "Upcoming",
     statusLive: live || registering,

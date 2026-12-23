@@ -51,6 +51,7 @@ import { usePhone } from "@/lib/use-phone";
 import { readViewState, usePersistentState } from "@/lib/view-state";
 
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { CardRow } from "@/components/dashboard/series/CardRow";
 import { GameLogo } from "@/components/brand/GameLogo";
 import { SourceLogo, sourceKey } from "@/components/brand/SourceLogo";
 import {
@@ -1071,6 +1072,57 @@ export function TournamentCards({
         onClose={() => setCorrecting(null)}
       />
     </>
+  );
+}
+
+/** From this many cards a swipeable track takes its second row. Fewer fit a
+    single row with at most a short swipe, and two rows of two would read as a
+    grid that happens to scroll. */
+const TWO_ROWS_FROM = 5;
+
+/**
+ * The same cards in a swipeable track: the list's own tournament card, with
+ * its corner marks, in the `.ff-scardrow` scroller (the same arrows as the
+ * Series & Leagues row), two rows deep once there are enough of them. For the
+ * league page, which lists a league's tournaments and nothing else.
+ *
+ * The cards fill the track column by column, so a swipe brings whole columns
+ * in and half a card always shows at the edge (the column width is the
+ * stylesheet's, `.ff-cardrows`). Each card opens the tournament's own page,
+ * exactly as it does in the list.
+ */
+export function TournamentCardRows({
+  tournaments,
+  signedIn,
+  label = "tournaments",
+}: {
+  tournaments: TournamentListEntry[];
+  /** Signed out there is no "?" correction button (its route answers 401). */
+  signedIn: boolean;
+  label?: string;
+}) {
+  const [correcting, setCorrecting] = useState<TournamentListEntry | null>(null);
+  const two = tournaments.length >= TWO_ROWS_FROM;
+  return (
+    <div className={two ? "ff-cardrows ff-cardrows--two" : "ff-cardrows"}>
+      <CardRow label={label}>
+        {tournaments.map((t) => (
+          <div className="ff-tcard-wrap" key={t.id}>
+            <TournamentCard tournament={t} />
+            <div className="ff-tcard__corner">
+              <BrandMarks t={t} />
+              {signedIn ? <CorrectButton onClick={() => setCorrecting(t)} /> : null}
+            </div>
+          </div>
+        ))}
+      </CardRow>
+      {signedIn ? (
+        <CorrectionDialog
+          tournament={correcting}
+          onClose={() => setCorrecting(null)}
+        />
+      ) : null}
+    </div>
   );
 }
 

@@ -410,7 +410,6 @@ const [tab, setTab] = usePersistentState<TabId>(
 | --- | --- |
 | `tournaments:list` | The tournaments list head bar: view, filters, games, page, page size, the ongoing-tournaments disclosure. **Universal** — shared with the pinned Home tile *and* the Series & Leagues row, so a filter set on any of them applies to the others. On `/tournaments/` a `?game=`/`?region=` in the URL overrides the remembered games/region on arrival (and becomes the memory), and the list keeps those two parameters in step with the filters — see CLAUDE.md "Remembered view state". |
 | `series:open` | Whether the Series & Leagues row is expanded (its fold toggle). Only the fold is series-specific; its filters ride `tournaments:list`. |
-| `tournament-tab:series:<profileId>` | The open section (Overview / Bracket / Standings / Rules) inside a series profile — ONE key for the whole series, so moving along its tournament strip keeps the member on the section they were reading. |
 | `tournament-tab:<id>` | Overview / Bracket / Standings / Rules on a tournament. |
 | `form-tab:<formId>` | Questions / Verification / Responses in the sign-up form builder. A `?tab=` link (the list's Responses button, the public form's owner bar) wins and becomes the remembered tab. |
 | `tournament-stage:<id>` | The Bracket tab's stage/pool strip (`StageTabs`). |
@@ -1637,7 +1636,8 @@ classification on the server, then omitted from the list's client payload.
 organizer URLs, never a shared name/acronym. Series candidates retain organizer,
 game, season, year and division. Only explicit installment markers/trailing
 stages are removed. Missing organizer identity means a named league/season can
-have its own single-tournament series, but it is not merged with other events.
+have its own single-tournament series, but it is not merged with other events
+(and a single-tournament series is not listed on the Series tab: below).
 These are revisable suggestions, not verified real-world organizational identity.
 
 ### The Series tab
@@ -1647,19 +1647,27 @@ not above the tournament list. `/tournaments/` is the flat list of individual
 tournaments; anything that gathers several of them is a Series-tab concern.
 
 `SeriesList` (`components/dashboard/series/SeriesList.tsx`) includes LeagueOS
-and renders grouped tournaments as cards in a horizontal scroller. Recurring
-groups and explicit named seasons appear, including concluded seasons. All,
-Active and Concluded show counts for the current filters; Active includes
-upcoming seasons, and Concluded requires every member to be completed or
-cancelled. Past external end dates also conclude stale snapshot entries.
-Filters select series through matching tournaments, while status, progress and
-membership counts describe the complete series. Filtering out an active game
-therefore cannot move its season into the archive. View changes reset the
-scroller to the beginning.
+and renders grouped tournaments as cards in a horizontal scroller. **A group
+is listed only with two or more tournaments**: one tournament is not a league,
+whatever its name or platform says (owner, 2026-12-22), and it shows on the
+Tournaments tab like any other. All, Active and Concluded show counts for the
+current filters; Active includes upcoming seasons, and Concluded means nothing
+is still running. Past external end dates also conclude stale snapshot entries.
+
+**Under a filter a league is judged by what matches the filter**, not by its
+whole membership (owner, 2026-12-22). Pick Overwatch and a league whose
+Overwatch tournaments are over moves from Active to Concluded, even while it
+still runs another game, and its card shows the status and progress of its
+Overwatch tournaments. With no filter the card describes the whole league.
+The earlier rule was the reverse (filtering out a live game could not move a
+season into the archive), and it is why finished leagues stayed under a game's
+filter. The three view counts always add up, and each Filter option's number
+is the leagues the current view would list with it picked. View changes reset
+the scroller to the beginning.
 
 LeagueOS uses one top-level card per provider league identity, spanning its
-seasons and programs. Opening it shows collapsible season/program sections,
-then games. Roster sizes (2v2/3v3) and Club/JV/Varsity tiers do not create
+seasons and programs. Opening it shows the league page, a season at a time
+(next section). Roster sizes (2v2/3v3) and Club/JV/Varsity tiers do not create
 separate section headings; the original tournament names and division selectors
 remain available underneath. IHSEN/IMSEN, named cups and different seasons stay
 distinguishable inside the league. Existing season profile links still work.
@@ -1683,10 +1691,10 @@ exclude them, and all three read the one rule in `lib/tournaments-shared.ts`
 | `/sitemap.xml` | `withoutDiscordSourced` in `app/sitemap.ts`; their detail pages are also noindex |
 | `/schedule/` calendar | `listUpcomingExternalScheduleEntries` (`lib/external-tournaments.ts`) had an explicit `\|\| source === "discord"` escape hatch on **both** its layers — the match rows and the no-matches-yet start-date entries. Both are gone, so `discord` now falls out with every other non-`SCHEDULE_PROVIDERS` source |
 
-The one place besides the Series tab that still shows them is a **series profile
-page** (`/tournaments/discovery/<id>/`) — a Discord tournament that belongs to a
-series is part of that series. Series pages are public by URL (noindex) but no
-public view links to them. A Discord tournament's own detail page also still
+The one place besides the Series tab that still shows them is a **league page**
+(`/tournaments/discovery/<id>/`): a Discord tournament that belongs to a series
+is part of that series. League pages are public by URL (noindex); the Series
+tab and a tournament's Details panel link to them. A Discord tournament's own detail page also still
 renders, since the Series tab's cards have to open somewhere; it is noindex.
 
 Because they can no longer reach the list, the `Platform → Discord` facet was
@@ -1701,84 +1709,69 @@ and groups in the component, so it is not a second source of truth. Both bubbles
 pass `titleHidden` and render their own `.ff-list-heading` — the shared head
 shape (name left, dim count beside it) the tournaments grid uses.
 
-#### A series profile is a tournament page you can move around inside
+#### A league page lists its tournaments
 
-Organization and series pages live under `/tournaments/discovery/<encoded-id>/`
-(the Series tab is the only thing that links into it). The profile is **not a
-landing page listing tournaments** — it is the ordinary tournament view with a
-**strip of the series' tournaments under the hero**, so following a season is
-clicking along the strip rather than walking back and forth through a list.
+League, series, circuit and organizer pages live under
+`/tournaments/discovery/<encoded-id>/`. The Series tab's cards link there, and
+so does the **League** row in a tournament's Details panel: a LeagueOS
+tournament whose league holds another stored tournament, and a start.gg or
+FACEIT tournament the scraper has stored in a shown league or series.
 
-Three segments, and the split between them is the whole feature:
+**Which tournaments are in a league is the scraper's decision, stored.** Its
+league pass scores every link from evidence and keeps each league under a
+permanent id; the Commons reads the shown ones in the list build
+(`lib/stored-leagues.ts`) and no longer infers a start.gg or FACEIT series
+from each title. Each group carries a tag, shown on its Series card and in
+its page's stat row:
 
-| Segment | Renders |
-| ------- | ------- |
-| `layout.tsx` | `SeriesChrome` — the complete hero and the tournament strip |
-| `page.tsx` (index) | The **current** tournament's tabs (`preferredTournament`) |
-| `[tid]/page.tsx` | One named tournament — what the strip links to |
+| Tag | What it is |
+| --- | ---------- |
+| League | A competition with seasons, or the platform's own league (every LeagueOS league) |
+| Series | A numbered or dated repeat of one event |
+| Circuit | A platform League that lists several organizers' tournaments. It holds leagues: its page is its stops, with links to the leagues among them, and it never takes a tournament out of its own series |
 
-**The hero and the strip are in the LAYOUT, the tabs and panels in the child.** A
-Next layout is not remounted when a sibling child segment changes, so moving
-along the strip replaces only what is below it — verified: the RSC payload for a
-strip click contains **no** `ff-thero__title`, `ff-stat__label`,
-`ff-sview__eyebrow` or `ff-tstrip__card` at all. The header genuinely does not
-re-render. `[tid]/loading.tsx` is therefore a panel-shaped skeleton, not a page
-one: the hero stays on screen while the next tournament loads.
+Until the scraper's tables exist and hold shown leagues, the list groups the
+way it did before. CLAUDE.md, "Series grouping", has the rules. One page per league (owner, 2026-12-19), built to the League
+Page Plan: a league page **lists** its tournaments and each card opens that
+tournament's own page. A tournament page has no league view of its own, so to
+pick another tournament a visitor goes back to the league page.
 
-**The hero is the whole hero.** The stat/action bar is attached to the banner in
-one `.ff-thero` card, exactly as a standalone tournament page renders it, and the
-strip sits under that card. An earlier split — banner in the layout, stat bar in
-the panel — put the strip between the two and left the stats reading as a loose
-slab. Keeping them together is why the stat pairs are built in the LAYOUT, by
-`heroStats`, from the list projection: the layout can't see the tournament detail,
-but `TournamentListEntry` already carries game / entrants / dates / source and
-format / max / verification, so the row costs no extra query.
+| Part | What it is |
+| ---- | ---------- |
+| Breadcrumb | `Esports Commons › Tournaments › {League}`, the same bar every page under `/tournaments/` has |
+| Header | The tournament hero (`.ff-thero`) for the league: banner, name (`<h1>`), status, and the stat row (Type, Organizer when it differs from the name, Leagues on a circuit, Tournaments, Games, Dates, Source) with View on {platform}, Share and Follow. Tournaments are counted once each, however many games (and so cards) one has |
+| Related | Small outline links, only when there are any: on a circuit the leagues it holds, each with its number of stops; on a league the circuits it is part of |
+| Seasons | Pills (`.ff-ticket-view`, the list's own), only for a profile that gathers years of tournaments. A season is a school year by start date, "2026–27" |
+| Tournaments | The tournament list's own cards in a swipeable track (`TournamentCardRows`), two rows deep from five cards, half a card showing at the edge, the Series row's arrows |
+| About | One bubble: the league's own description, then its links as small outline buttons |
 
-**The hero's content comes from the strip data, not from the child page.** A
-layout can't read a child segment's params, but it *can* read which child is
-active (`useSelectedLayoutSegment`), and it already holds every member
-tournament — so banner, title, status and stats swap the instant a card is
-clicked, client-side, ahead of the server render landing. That is why
-`SeriesChrome` is a client component and `StripTournament` is a deliberately
-small projection of `TournamentListEntry`: it crosses the boundary on every
-series open.
+Rules that came with the plan and should not drift:
 
-**The index renders, it does not redirect.** The dashboard's loading boundary
-flushes the shell before the profile resolves, so a `redirect()` to the current
-tournament's `[tid]` URL degrades into a client-side hop — a blank shell, then a
-second navigation. Instead the index renders that tournament in place and the
-layout passes the chrome `defaultSelectedId`, so hero, strip and panel agree.
-`preferredTournament` picks live → taking registrations → next upcoming → most
-recent.
+- **No small grey helper text and no subheadings** on this page. The three
+  parts follow each other with nothing between them. The About bubble's title
+  and the hero's stat labels are the page's only labels.
+- **The cards are the list's cards, not a league-sized copy.** They are
+  rendered by the same `TournamentCard` the Tournaments tab uses, so the two
+  cannot drift apart.
+- **Half a card at the edge** is the cue that the track swipes. The column
+  width comes from the track's own width through a container query
+  (`.ff-cardrows`), not the window's: the rail and the phone layout change the
+  content width at one window size.
+- **Nothing is made up for a league.** Its description and links come from the
+  platform's own record of the league (`lib/league.ts`), never from one of its
+  tournaments. With no record there is no About bubble. The banner is the
+  league's own art, else its newest tournament's.
+- **Seasons are by start date, not by title.** Organizers title one season
+  several ways and some seasons not at all, so title seasons scattered a
+  running season across pills (CLAUDE.md has the case). The season that opens
+  is the one holding what is live or next, and it is not remembered.
 
-The one per-tournament control the projection can't supply is **register**: it
-needs the tournament row plus the member's eligible teams. The layout loads it
-for INTERNAL members only. Usually a series holds none, but a tournament on a
-`<sub>.challonge.com` community joins that community's provider series. The
-teams are read only for a signed-in member; signed out, the row still decides
-whether **Sign in to register** shows. **Follow / claim / edit are series-level**
-and share the same action row, so they do not change as the member moves along
-the strip. Signed out the row holds **Sign in to follow** only, and the "Series
-& Leagues" crumb is plain text, since `/series/` is a member tab.
+The older page, a tournament view framed by its series with a strip to switch
+tournaments, is gone with its `embedded` mode on the two tournament views, and
+its addresses (`…/<series>/<tournament>/`) redirect to the tournament.
 
-The strip is **flat and newest-first**, reusing the `.ff-scardrow` scroller from
-the Series & Leagues row (`CardRow`, extracted so there is one copy of the
-overflow/arrow bookkeeping).
-
-Both tournament views take `embedded`: the shell owns the hero and the
-`.ff-tview` wrapper, so the view contributes no header at all and starts at its
-tab strip. The **internal** view was extracted out of
-`app/(dashboard)/tournaments/[id]/page.tsx` into
-`components/dashboard/tournaments/InternalTournamentView.tsx` for this — that
-page is now only a router over the two views, and `SeriesTournamentPanel` is the
-same router for the series' two entry points, so a tournament cannot look
-different depending on how it was opened. The whole series shares ONE remembered
-tab (`series:<profileId>`), so moving along the strip keeps the member on the
-section they were reading instead of resetting to each tournament's own last tab.
-The hero's ShareBar links the standalone `/tournaments/<id>/` page, which opens
-for someone with no context for the series. (For an internal tournament that
-page's canonical tag points at `/t/<id>/`, which is also what the standalone
-internal view shares.)
+Follow, claim and edit sit in the header's action row. Signed out the row holds
+**Sign in to follow** only, and the cards carry no "?" button.
 
 There is **no qualification-path or aggregate-prize display**: the data is
 imported tournaments, not an official season schedule, so nothing invents a total

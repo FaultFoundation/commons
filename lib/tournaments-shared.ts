@@ -326,6 +326,25 @@ export function legacyTournamentPath(pathname: string): string | null {
 }
 
 /**
+ * Where an old series-framed tournament URL should go
+ * (`/tournaments/discovery/<series>/<tournament>/`): the tournament's own
+ * page, or null when `pathname` isn't one. Until December 2026 a series page
+ * showed a tournament inside itself at that address; a league page now lists
+ * its tournaments and each opens its own page, so the old address is the
+ * tournament's. The league page itself (`/tournaments/discovery/<series>/`)
+ * is not touched.
+ */
+export function legacySeriesTournamentPath(pathname: string): string | null {
+  const match = /^\/tournaments\/discovery\/[^/]+\/([^/]+)\/?$/.exec(pathname);
+  if (!match) return null;
+  try {
+    return tournamentPagePath(decodeURIComponent(match[1]));
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The URL search engines should index for a tournament: an internal
  * (Challonge-backed) one is canonical at its short public bracket `/t/<id>/`,
  * an external one at its readable portal page. The `/tournaments/[id]`

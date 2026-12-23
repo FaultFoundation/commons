@@ -53,10 +53,10 @@ export async function generateMetadata({
 /**
  * The standalone tournament page.
  *
- * It is now only a router: the id decides which of the two views renders, and
- * both of those are components shared with the series profile's in-page
- * tournament strip (`/tournaments/discovery/<series>/<tid>/`), so a tournament
- * looks and behaves the same whichever way it was opened.
+ * It is only a router: the id decides which of the two views renders. A
+ * tournament has this one page. A league page lists its tournaments and each
+ * card opens here (the older address that showed a tournament inside its
+ * series, `/tournaments/discovery/<series>/<tid>/`, 308s here in middleware).
  *
  * The param is `<name>-<game>-<source>_<rest>` for an external tournament (see
  * `tournamentPagePath`); only the id half is read, so an outdated slug still

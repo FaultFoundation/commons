@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { GameLogo } from "@/components/brand/GameLogo";
 import { CardRow } from "@/components/dashboard/series/CardRow";
@@ -25,7 +25,7 @@ import {
   seriesName,
 } from "@/lib/discovery-shared";
 import { usePersistentState } from "@/lib/view-state";
-import { seriesStatus } from "@/lib/series-status";
+import { eventConcluded, seriesStatus, tournamentCount } from "@/lib/series-status";
 import { leagueosGroup } from "@/lib/leagueos-groups";
 
 /** How many game marks to show in a card's corner before collapsing to "+N". */
@@ -100,6 +100,12 @@ type SeriesGroup = {
   total: number;
   concluded: boolean;
   isLeague: boolean;
+  /** What the card's tag says. From the scraper's stored leagues where the
+      group comes from them (league, series or circuit); else the Commons'
+      own reading of its tournaments. */
+  kind: "League" | "Series" | "Circuit";
+  /** A circuit's leagues, counted from its stops. */
+  leagues?: number;
   status: string;
   statusLive: boolean;
   range: string | null;
@@ -111,6 +117,22 @@ type SeriesGroup = {
 /** A stable default, so the facet counts' memo isn't invalidated every render. */
 const NO_FOLLOWS: string[] = [];
 
+/** A league or a series is at least two tournaments (owner, 2026-12-22: "why
+    would it be a league" otherwise). One tournament alone is an ordinary
+    tournament and shows on the Tournaments tab like any other. */
+const MIN_TOURNAMENTS = 2;
+
+/** Leagues still running first, then collegiate ones, then by name. */
+function bySeriesOrder(a: SeriesGroup, b: SeriesGroup): number {
+  const collegiate = (g: SeriesGroup) =>
+    Number(g.events.some((t) => t.discovery?.audience === "collegiate"));
+  return (
+    Number(a.concluded) - Number(b.concluded) ||
+    collegiate(b) - collegiate(a) ||
+    a.name.localeCompare(b.name)
+  );
+}
+
 /**
  * The Series & Leagues surface — a single horizontal row of series cards (arrow
  * buttons scroll it), foldable behind its heading, and filtered by the SAME
@@ -118,6 +140,24 @@ const NO_FOLLOWS: string[] = [];
  * `tournaments:list`), whose controls appear in the dropdown. A card is the
  * tournament tile shell (banner over body) with the platform/game marks in the
  * usual corner and a stage line + progress bar at the foot.
+ *
+ * Two rules about what counts as a league here (owner, 2026-12-22):
+ *
+ * - **A league is judged by what matches the filter.** Under "Overwatch", a
+ *   league whose Overwatch tournaments are over is not an active Overwatch
+ *   league, even while its Valorant season is still running: it leaves the
+ *   Active view and shows under Concluded. So a league's standing (Active or
+ *   Concluded, its status and its progress bar) comes from the member
+ *   tournaments that match the filters, and with no filter that is all of
+ *   them. This replaced the opposite rule, where standing always read the
+ *   whole membership so that hiding a live game could not conclude a season:
+ *   that is exactly what made a finished game's league keep showing.
+ * - **One tournament is not a league.** A group needs `MIN_TOURNAMENTS`
+ *   members to be listed, whatever kind it is. (A league with several
+ *   tournaments still shows when a filter leaves one of them.)
+ *
+ * Neither changes how tournaments are GROUPED (lib/discovery.ts): they are
+ * about which groups this tab lists.
  */
 export function SeriesList({
   tournaments,
@@ -141,6 +181,9 @@ export function SeriesList({
   );
   const { view, filters } = list;
   const selectedGames = useMemo(() => new Set(list.games), [list.games]);
+  // One "now" for everything below, so the row and the filter counts judge
+  // each tournament at the same moment.
+  const [now] = useState(() => Date.now());
 
   /** A filter change reshapes the list, so reset the shared page to 1 (matching
       the Tournaments tab's `refine`); series don't paginate, but the shared
@@ -148,11 +191,9 @@ export function SeriesList({
   const refine = (next: Partial<ListState>) =>
     setList({ ...list, ...next, page: 1 });
 
-  // Every recorded series, grouped and classified ONCE per list: grouping and
-  // status read the complete membership, never the filters, so hiding a live
-  // game cannot move its season into the archive.
+  // Every recorded series, grouped ONCE per list, each with the standing of
+  // its complete membership. The filters then narrow that standing (below).
   const allSeries = useMemo<SeriesGroup[]>(() => {
-    const now = Date.now();
     const groups = new Map<
       string,
       { id: string; name: string; events: TournamentListEntry[] }
@@ -176,42 +217,29 @@ export function SeriesList({
     }
 
     return [...groups.values()]
-      // Recurring groups and explicit named seasons qualify as series.
-      .filter(
-        (g) =>
-          g.id.startsWith("series:leagueos:") ||
-          g.events.length > 1 ||
-          (g.id.startsWith("series:competition:") &&
-            g.events.some((t) =>
-              /\b(?:20\d{2}|season\s+\w+)\b/i.test(
-                t.discovery?.seriesName ?? "",
-              ),
-            )),
-      )
+      // Tournaments, not list rows: one tournament that runs two games is
+      // two rows and still one tournament.
+      .filter((g) => tournamentCount(g.events) >= MIN_TOURNAMENTS)
       .map((g) => {
+        // A stored league says which it is; an inferred group is read from
+        // its tournaments as before.
+        const tag = g.events.find((t) => t.discovery?.seriesId === g.id)?.discovery?.leagueTag;
+        const isLeague =
+          g.id.startsWith("series:leagueos:") ||
+          (tag ? tag === "league" : g.events.some((t) => t.discovery?.competition === "league"));
         return {
           ...g,
           ...seriesStatus(g.events, now),
-          isLeague:
-            g.id.startsWith("series:leagueos:") ||
-            g.events.some((t) => t.discovery?.competition === "league"),
+          isLeague,
+          kind: isLeague ? ("League" as const) : ("Series" as const),
           range: dateRange(g.events),
           banner: g.events.find((t) => t.bannerUrl)?.bannerUrl ?? null,
           sources: seriesSources(g.events),
           games: seriesGames(g.events),
         };
       })
-      .sort(
-        (a, b) =>
-          Number(a.concluded) - Number(b.concluded) ||
-          Number(
-            b.events.some((t) => t.discovery?.audience === "collegiate"),
-          ) -
-            Number(
-              a.events.some((t) => t.discovery?.audience === "collegiate"),
-            ) || a.name.localeCompare(b.name),
-      );
-  }, [tournaments]);
+      .sort(bySeriesOrder);
+  }, [tournaments, now]);
 
   /** Each series member tournament → its series. */
   const seriesOf = useMemo(() => {
@@ -224,25 +252,36 @@ export function SeriesList({
     [tournaments, seriesOf],
   );
 
-  // Filters select series through matching members.
+  // Filters select series through matching members, and a selected series
+  // takes the standing of those members: with nothing filtered that is its
+  // whole membership, so the cards read as they always did.
   const series = useMemo(() => {
-    const now = Date.now();
-    const visible = new Set(
-      members
-        .filter((t) => matchesDiscovery(t, filters, follows, now, selectedGames))
-        .map((t) => seriesOf.get(t.id)!.id),
-    );
-    return allSeries.filter((g) => visible.has(g.id));
-  }, [members, allSeries, seriesOf, filters, follows, selectedGames]);
+    const matching = new Map<string, TournamentListEntry[]>();
+    for (const t of members) {
+      if (!matchesDiscovery(t, filters, follows, now, selectedGames)) continue;
+      const id = seriesOf.get(t.id)!.id;
+      const list = matching.get(id);
+      if (list) list.push(t);
+      else matching.set(id, [t]);
+    }
+    return allSeries
+      .flatMap((g) => {
+        const events = matching.get(g.id);
+        return events ? [{ ...g, ...seriesStatus(events, now) }] : [];
+      })
+      .sort(bySeriesOrder);
+  }, [members, allSeries, seriesOf, filters, follows, selectedGames, now]);
 
   // The popover counts SERIES here (distinct groups, not member rows), scoped
-  // to the view pill — so its numbers read in the same unit as this row.
-  const inView = useCallback(
-    (t: TournamentListEntry) => {
-      const concluded = seriesOf.get(t.id)!.concluded;
-      return view === "all" || (view === "concluded") === concluded;
-    },
-    [seriesOf, view],
+  // to the view pill, by the same rule as the row: a league is Active while a
+  // tournament matching the option is still running, and Concluded when none
+  // is. "Still running" is a test of one tournament, so the Active view is an
+  // ordinary scope. Concluded is not (it is about ALL of a league's matching
+  // tournaments), so it is counted as every matching league less the ones
+  // with a matching tournament still running (`exceptGroupsWith`).
+  const stillRunning = useCallback(
+    (t: TournamentListEntry) => !eventConcluded(t, now),
+    [now],
   );
   const groupKey = useCallback(
     (t: TournamentListEntry) => seriesOf.get(t.id)!.id,
@@ -253,8 +292,9 @@ export function SeriesList({
     filters,
     games: selectedGames,
     follows,
-    inView,
+    inView: view === "active" ? stillRunning : undefined,
     groupKey,
+    exceptGroupsWith: view === "concluded" ? stillRunning : undefined,
   });
 
   const filtered = useMemo(() => {
@@ -262,6 +302,42 @@ export function SeriesList({
     if (view === "active") return series.filter((g) => !g.concluded);
     return series;
   }, [series, view]);
+
+  // Circuits: a platform League that lists several organizers' tournaments.
+  // A circuit holds leagues, and its stops stay in their own series above, so
+  // it is not one of the groups the pills and the Filter count. It shows as
+  // a card of its own, by the same two rules: judged by the stops that match
+  // the filter, and never for a single stop.
+  const circuits = useMemo<SeriesGroup[]>(() => {
+    const groups = new Map<string, { id: string; name: string; events: TournamentListEntry[] }>();
+    for (const t of tournaments) {
+      for (const circuit of t.discovery?.circuits ?? []) {
+        const group = groups.get(circuit.id) ?? { id: circuit.id, name: circuit.name, events: [] };
+        group.events.push(t);
+        groups.set(circuit.id, group);
+      }
+    }
+    return [...groups.values()]
+      .filter((g) => tournamentCount(g.events) >= MIN_TOURNAMENTS)
+      .flatMap((g) => {
+        const matching = g.events.filter((t) => matchesDiscovery(t, filters, follows, now, selectedGames));
+        if (matching.length === 0) return [];
+        const status = seriesStatus(matching, now);
+        if (view === "concluded" ? !status.concluded : view === "active" ? status.concluded : false) return [];
+        return [{
+          ...g,
+          ...status,
+          isLeague: false,
+          kind: "Circuit" as const,
+          leagues: new Set(g.events.map((t) => t.discovery?.seriesId).filter(Boolean)).size,
+          range: dateRange(g.events),
+          banner: g.events.find((t) => t.bannerUrl)?.bannerUrl ?? null,
+          sources: seriesSources(g.events),
+          games: seriesGames(g.events),
+        }];
+      })
+      .sort(bySeriesOrder);
+  }, [tournaments, filters, follows, selectedGames, now, view]);
 
   const concludedCount = series.filter((g) => g.concluded).length;
   const viewCounts = {
@@ -322,6 +398,13 @@ export function SeriesList({
               ))}
             </CardRow>
           )}
+          {circuits.length > 0 ? (
+            <CardRow key={`circuits-${view}`} label="circuits">
+              {circuits.map((g) => (
+                <SeriesCard key={g.id} group={g} />
+              ))}
+            </CardRow>
+          ) : null}
         </>
       ) : null}
     </section>
@@ -340,9 +423,9 @@ function SeriesCard({ group: g }: { group: SeriesGroup }) {
       <div className="ff-tcard__banner" style={{ background: swatch(g.id) }}>
         <BannerImage url={g.banner} />
         <span
-          className={`ff-scard__kind${g.isLeague ? " ff-scard__kind--league" : ""}`}
+          className={`ff-scard__kind${g.kind === "Series" ? "" : ` ff-scard__kind--${g.kind.toLowerCase()}`}`}
         >
-          {g.isLeague ? "League" : "Series"}
+          {g.kind}
         </span>
         <span
           className={`ff-tcard__status${g.statusLive ? " ff-tcard__status--live" : ""}`}
@@ -354,6 +437,7 @@ function SeriesCard({ group: g }: { group: SeriesGroup }) {
         {g.range ? <span className="ff-tcard__date">{g.range}</span> : null}
         <h3 className="ff-tcard__title">{g.name}</h3>
         <span className="ff-tcard__meta">
+          {g.leagues ? `${g.leagues} ${g.leagues === 1 ? "league" : "leagues"} · ` : ""}
           {g.total} {g.total === 1 ? "tournament" : "tournaments"}
         </span>
         <div className="ff-scard__foot">

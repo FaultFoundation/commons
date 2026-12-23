@@ -363,6 +363,83 @@ function refreshFixture({ env = { CEN_SCRAPER_URL: "scraper.test", CEN_REFRESH_S
   return { post, calls, check: load("@/lib/external-refresh").refreshRequestCheck };
 }
 
+test("a LeagueOS tournament links back to its league, unless it is alone in it", async () => {
+  const sqlite = cenSqlite();
+  try {
+    const insert = (id, source, sourceId, game, name, organizer = null) =>
+      sqlite
+        .prepare("INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, organizer, start_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1000, 2000)")
+        .run(id, source, sourceId, name, game, organizer);
+    insert("leagueos:abc:e1", "leagueos", "abc:e1", "Overwatch", "2026-27 | Overwatch | Varsity", "Indiana League");
+    insert("leagueos:abc:e2", "leagueos", "abc:e2", "Overwatch", "No organizer stored");
+    // One tournament is not a league: neither of these is linked to one.
+    insert("leagueos:solo:e1", "leagueos", "solo:e1", "Overwatch", "The only tournament", "Solo League");
+    insert("leagueos:abcd:e1", "leagueos", "abcd:e1", "Overwatch", "A longer league id", "Other League");
+    insert("startgg:500:g1", "startgg", "500", "Rocket League", "Week 1", "Somebody");
+    insert("startgg:500:g2", "startgg", "500", "Overwatch", "Week 1", "Somebody");
+    const f = cenFixture(sqlite);
+    const league = async (id) => { const d = await f.readExternalTournament(id); return d.league ? { ...d.league } : null; };
+    eq(await league("leagueos:abc:e1"), { profileId: "series:leagueos:abc", name: "Indiana League" });
+    eq(await league("leagueos:abc:e2"), null, "no stored name, and none is made up");
+    // Alone in its league: no League row. "abcd:…" is another league, not a
+    // second tournament of "abc".
+    eq(await league("leagueos:solo:e1"), null);
+    eq(await league("leagueos:abcd:e1"), null);
+    // start.gg's own League records are not read: most are circuits that list
+    // other organizers' events, and one must not stand in as a tournament's
+    // league. With nothing stored for it, a start.gg tournament has no league.
+    eq(await league("startgg:500:g1"), null);
+
+    // Its league is the one the scraper STORED for it (migration 0021): a
+    // shown league or series, linked at Corroborated or better.
+    for (const n of [501, 502, 503, 504, 505]) insert(`startgg:${n}`, "startgg", String(n), "Overwatch", `Week ${n}`, "Somebody");
+    insert("faceit:77", "faceit", "77", "Overwatch", "Cup 7", "Program");
+    sqlite.exec(`
+      INSERT INTO leagues (id, tag, name, status, merged_into) VALUES
+        ('lg_week', 'series', 'Week Night Fights', 'shown', NULL),
+        ('lg_cup', 'league', 'Program Cup', 'shown', NULL),
+        ('lg_held', 'series', 'Held For Review', 'review', NULL),
+        ('lg_tour', 'circuit', 'World Tour', 'shown', NULL),
+        ('lg_old', 'series', 'Merged Away', 'shown', 'lg_week');
+      INSERT INTO league_tournaments (source, source_tournament_id, league_id, flag) VALUES
+        ('startgg', '500', 'lg_week', 'corroborated'),
+        ('faceit', '77', 'lg_cup', 'confirmed'),
+        ('startgg', '501', 'lg_week', 'probable'),
+        ('startgg', '502', 'lg_held', 'confirmed'),
+        ('startgg', '503', 'lg_tour', 'confirmed'),
+        ('startgg', '504', 'lg_old', 'confirmed'),
+        ('startgg', '505', NULL, 'confirmed');
+    `);
+    // Every game's row of the tournament, since the link is the tournament's.
+    eq(await league("startgg:500:g1"), { profileId: "league:lg_week", name: "Week Night Fights" });
+    eq(await league("startgg:500:g2"), { profileId: "league:lg_week", name: "Week Night Fights" });
+    eq(await league("faceit:77"), { profileId: "league:lg_cup", name: "Program Cup" });
+    eq(await league("startgg:501"), null, "a probable link is held for a person to review");
+    eq(await league("startgg:502"), null, "so is a league that is not shown");
+    eq(await league("startgg:503"), null, "a circuit is never a tournament's league");
+    eq(await league("startgg:504"), null, "nor a league merged into another");
+    eq(await league("startgg:505"), null, "a person placed it in no league");
+    // LeagueOS is unchanged by any of it.
+    eq(await league("leagueos:abc:e1"), { profileId: "series:leagueos:abc", name: "Indiana League" });
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("before the scraper's league tables exist a start.gg tournament still opens, with no League row", async () => {
+  const sqlite = cenSqlite("0019");
+  try {
+    assert.ok(!sqlite.prepare("SELECT name FROM sqlite_master WHERE name = 'league_tournaments'").get());
+    sqlite
+      .prepare("INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, organizer, start_at, updated_at) VALUES ('startgg:500:g1', 'startgg', '500', 'Week 1', 'Overwatch', 'Somebody', 1000, 2000)")
+      .run();
+    const detail = await cenFixture(sqlite).readExternalTournament("startgg:500:g1");
+    eq([detail.name, detail.league], ["Week 1", null]);
+  } finally {
+    sqlite.close();
+  }
+});
+
 test("the refresh route takes a same-origin request from anyone but a crawler", async () => {
   const f = refreshFixture();
   // No session is involved anywhere: the module that reads one is never loaded

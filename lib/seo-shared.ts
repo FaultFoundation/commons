@@ -380,6 +380,13 @@ export function pageCrumbs(name: string, path: string): Crumb[] {
   return [HOME_CRUMB, { name, path }];
 }
 
+/** A league page's trail: "Esports Commons › Tournaments › {League}". A league
+    sits under the tournament list it gathers from, not under a region or a
+    game: one league runs several games, often in several places. */
+export function leagueCrumbs(name: string, path: string): Crumb[] {
+  return [HOME_CRUMB, TOURNAMENTS_CRUMB, { name, path }];
+}
+
 // ---------------------------------------------------------------------------
 // Tournament pages
 // ---------------------------------------------------------------------------

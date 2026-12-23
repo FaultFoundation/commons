@@ -60,6 +60,7 @@ export function useDiscoveryFacets<T extends TournamentListEntry>({
   follows = NO_FOLLOWS,
   inView,
   groupKey,
+  exceptGroupsWith,
 }: {
   items: readonly T[];
   filters: Filters;
@@ -67,14 +68,18 @@ export function useDiscoveryFacets<T extends TournamentListEntry>({
   follows?: string[];
   inView?: (t: T) => boolean;
   groupKey?: (t: T) => string;
+  /** With `groupKey`: a group is left out of a number when one of its rows
+      counted there satisfies this (lib/discovery-shared.ts). */
+  exceptGroupsWith?: (t: T) => boolean;
 }): DiscoveryFacetsModel {
   const available = useMemo(
     () =>
       discoveryFacetCounts(items, EMPTY_FILTERS, new Set(), follows, Date.now(), {
         inView,
         groupKey,
+        exceptGroupsWith,
       }),
-    [items, follows, inView, groupKey],
+    [items, follows, inView, groupKey, exceptGroupsWith],
   );
 
   const gameGroups = useMemo(() => {
@@ -106,9 +111,10 @@ export function useDiscoveryFacets<T extends TournamentListEntry>({
       discoveryFacetCounts(items, filters, games, follows, Date.now(), {
         inView,
         groupKey,
+        exceptGroupsWith,
         familyOf,
       }),
-    [items, filters, games, follows, inView, groupKey, familyOf],
+    [items, filters, games, follows, inView, groupKey, exceptGroupsWith, familyOf],
   );
 
   const regions = useMemo(() => {

@@ -1,3 +1,4 @@
+import { TwoRows } from "@/components/TwoRows";
 import { SignInLink } from "@/components/auth/SignInLink";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { Bubble } from "@/components/dashboard/bubbles/Bubble";
@@ -216,7 +217,7 @@ export async function InternalTournamentView({
             {TOURNAMENT_STATUS_LABELS[tournament.status] ?? tournament.status}
           </span>
           {/* The page's one h1. */}
-          <h1 className="ff-thero__title">{tournament.name}</h1>
+          <TwoRows as="h1" className="ff-thero__title" text={tournament.name} />
         </div>
       </div>
       <div className="ff-thero__body">

@@ -4719,11 +4719,152 @@ a.ff-dash__link--brand:hover {
   color: #fff;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
 }
+/* The two-row rule (components/TwoRows.tsx): a name or heading takes at most
+   two lines. `--ff-fit` (from the text's length, set where it is rendered)
+   scales the element's own size so a long one fits; past that, an ellipsis. */
+.ff-two-rows,
+.ff-tcard__title,
+.ff-orgcard__name,
+.ff-stat__value,
+.ff-tfacts__label,
+/* Names and titles around the site that are plain text: popup and warning
+   titles, the roundup's tournament names, entrant names in results, brackets
+   and standings, the Home board's rows. */
+.ff-dialog__title,
+.ff-daypop__title,
+.ff-weekly__name,
+.ff-recent__name,
+.ff-tfin__name,
+.ff-rr-sched__name,
+.ff-swiss-row__name,
+.ff-entry__name,
+.ff-hw-row__title {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.ff-thero__title.ff-two-rows {
+  font-size: calc(clamp(1.6rem, 4vw, 2.3rem) * var(--ff-fit, 1));
+}
 .ff-thero__body {
   display: flex;
   flex-direction: column;
   gap: 14px;
   padding: 16px 20px 18px;
+}
+/* The organizer bubble (owner, 2026-12-22). SYMMETRY decides its size: it is
+   exactly as tall as the thing it sits beside, and its edges line up with
+   the content around it.
+   - Tablet and desktop: on the banner art, in one row with the title, so it
+     is as tall as the title's text (one row or two) and never taller; its
+     right edge is the content's right edge.
+   - Phone: first under the art, full width, and as tall as one stat block
+     (a label over a value), which is what its own two lines are.
+   The markup holds both copies and CSS shows one. */
+.ff-thero__row { display: block; }
+.ff-thero__left {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.ff-thero__banner > .ff-thero__head { flex: 1 1 0; min-width: 0; }
+.ff-thero__titlerow {
+  display: flex;
+  align-items: stretch;
+  gap: 24px;
+}
+.ff-thero__titlerow > .ff-thero__title { flex: 1 1 0; min-width: 0; align-self: center; }
+.ff-orgcard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  max-width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+  text-decoration: none;
+}
+a.ff-orgcard:hover { color: #fff; filter: brightness(1.12); }
+/* On the art: a dark, blurred ground of its own, so it reads over any
+   banner. Its two lines of text are small enough to fit a one-row title. */
+.ff-orgcard--banner {
+  flex: 0 0 auto;
+  max-width: min(44%, 340px);
+  padding: 2px 10px 2px 4px;
+  background: rgba(6, 16, 34, 0.78);
+  border-color: rgba(255, 255, 255, 0.22);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.ff-orgcard--banner .ff-orgcard__logo { width: 26px; height: 26px; border-radius: 7px; font-size: 11px; }
+.ff-orgcard--banner .ff-orgcard__label { font-size: 9px; line-height: 1.1; }
+.ff-orgcard--banner .ff-orgcard__name {
+  font-size: 14px;
+  line-height: 1.15;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+.ff-orgcard--banner .ff-orgcard__text { gap: 0; margin-right: 4px; }
+.ff-orgcard--body { display: none; }
+.ff-orgcard__logo {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: #0a1322;
+  object-fit: cover;
+}
+/* The default: initials on the brand yellow, as on the organizer page. */
+.ff-orgcard__logo--initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: #ffee58;
+  color: #001d3d;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.ff-orgcard__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.ff-orgcard__chevron { flex: none; }
+@media (min-width: 768px) {
+  /* Two rows under the art, never more: one line of facts, then the
+     actions. A fact that does not fit is clipped off the end of the line
+     (the last ones matter least, and every one is in the Details panel). */
+  .ff-tview .ff-thero__row .ff-thero__stats {
+    flex-wrap: wrap;
+    overflow: hidden;
+    max-height: 46px;
+  }
+  .ff-tview .ff-thero__row .ff-stat__value { white-space: nowrap; }
+}
+@media (max-width: 767.98px) {
+  /* Phone: the bubble first under the art, edge to edge with the button
+     below it, and as tall as a stat block: its label and name ARE a stat
+     block's label and value, and it adds no height of its own. */
+  .ff-thero__titlerow > .ff-orgcard--banner { display: none; }
+  .ff-thero__row { display: flex; flex-direction: column; gap: 14px; }
+  /* Its outline is drawn inside it (a shadow, not a border), so it is the
+     stat block's height to the pixel. */
+  .ff-orgcard--body { display: flex; order: -1; padding: 0 12px 0 0; overflow: hidden; border: 0; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+  .ff-orgcard--body .ff-orgcard__logo { align-self: stretch; width: 44px; height: auto; border-radius: 0; border: 0; border-right: 1px solid rgba(255, 255, 255, 0.14); font-size: 15px; }
+  .ff-orgcard--body .ff-orgcard__name { -webkit-line-clamp: 1; line-clamp: 1; }
+  .ff-tview .ff-thero__actions > .ff-btn { flex: 1 1 100%; justify-content: center; }
 }
 .ff-thero__desc {
   margin: 0;
@@ -4777,7 +4918,12 @@ a.ff-dash__link--brand:hover {
 }
 .ff-crumbs__list {
   display: flex;
-  flex-wrap: wrap;
+  /* ONE row at every width (owner, 2026-12-22). Breadcrumbs.tsx folds the
+     earliest steps into the "…" menu until the rest fit; until it has run,
+     the line is clipped, never wrapped. */
+  flex-wrap: nowrap;
+  overflow: hidden;
+  white-space: nowrap;
   align-items: center;
   /* One gap between everything drawn: a step's text, then the arrow, then the
      next step's text. No step has padding or a box of its own, so every arrow
@@ -4820,8 +4966,66 @@ a.ff-dash__link--brand:hover {
 }
 /* The page itself: the one step allowed to shorten, so a long tournament name
    never pushes the trail onto three lines on a phone. */
+/* The trail's own text must never set the bar's width (a long, unwrapped
+   line would push the whole page wide): its width comes from its place in
+   the page only. */
+.ff-crumbs { contain: inline-size; min-width: 0; }
+.ff-crumbs__list { min-width: 0; }
+.ff-crumbs__item:last-child { flex: 0 1 auto; min-width: 3em; }
+.ff-crumbs__item:not(:last-child) { flex: none; }
+/* The "…" in front: the steps that did not fit, in a small menu. */
+.ff-crumbs:has(.ff-crumbs__more) .ff-crumbs__list { overflow: visible; }
+.ff-crumbs__more { position: relative; }
+.ff-crumbs__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius-pill);
+  color: var(--ff-text-dim);
+  font-weight: 800;
+  line-height: 1.3;
+  cursor: pointer;
+  list-style: none;
+}
+.ff-crumbs__toggle::-webkit-details-marker { display: none; }
+.ff-crumbs__toggle:hover,
+.ff-crumbs__more details[open] .ff-crumbs__toggle { color: #fff; border-color: rgba(255, 255, 255, 0.4); }
+.ff-crumbs__menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 8px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  max-width: min(80vw, 320px);
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--ff-border);
+  border-radius: 12px;
+  background: #12305c;
+  box-shadow: 0 10px 28px rgba(0, 10, 40, 0.5);
+}
+.ff-crumbs__menulink {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: #fff;
+  font-size: var(--ff-dash-text-sm, 0.875rem);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ff-crumbs__menulink:hover,
+.ff-crumbs__menulink:focus-visible { background: rgba(255, 255, 255, 0.1); }
 .ff-crumbs__here {
-  max-width: min(70vw, 32em);
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6860,9 +7064,14 @@ a.ff-dash__link--brand:hover {
   align-items: center;
   gap: clamp(24px, 3.6vw, 46px);
 }
+/* The headline is two written lines ("One place for" / "every bracket") and
+   must stay two rows at every width (the two-row rule). Its size follows the
+   width of its own column, so each line fits: at 6.5vw with a 2.6rem floor
+   it ran to four rows on a phone and beside the picture. */
+.ff-home-hero__copy { container-type: inline-size; }
 .ff-home-hero__title {
   margin: 0;
-  font-size: clamp(2.6rem, 6.5vw, 4.5rem);
+  font-size: clamp(1.5rem, 11cqi, 4.5rem);
   font-weight: 800;
   line-height: 1.02;
   letter-spacing: -1px;

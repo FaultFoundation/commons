@@ -942,7 +942,7 @@ function FeaturedHero({ tournament: t }: { tournament: TournamentListEntry }) {
       </div>
       <div className="ff-tcard__body">
         <span className="ff-tcard__date">{formatDate(t.startsAt)}</span>
-        <h2 className="ff-tcard__title">{t.name}</h2>
+        <h2 className="ff-tcard__title" title={t.name}>{t.name}</h2>
         <span className="ff-tcard__meta">{metaFor(t) || "—"}</span>
       </div>
     </TournamentLink>
@@ -966,7 +966,7 @@ function TournamentCard({
       </div>
       <div className="ff-tcard__body">
         <span className="ff-tcard__date">{formatDate(t.startsAt)}</span>
-        <h3 className="ff-tcard__title">{t.name}</h3>
+        <h3 className="ff-tcard__title" title={t.name}>{t.name}</h3>
         <span className="ff-tcard__meta">{metaFor(t) || "—"}</span>
         {when !== undefined ? <span className="ff-tcard__when">{when}</span> : null}
       </div>

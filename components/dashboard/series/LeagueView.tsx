@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { TwoRows } from "@/components/TwoRows";
 import { useState } from "react";
 
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -122,7 +123,7 @@ export function LeagueView({
               >
                 {statusLabel}
               </span>
-              <h1 className="ff-thero__title">{title}</h1>
+              <TwoRows as="h1" className="ff-thero__title" text={title} />
             </div>
           </div>
           <div className="ff-thero__body">

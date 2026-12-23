@@ -1509,6 +1509,48 @@ stat is just how many tournaments state one.
   one icon per platform that has a STORED link (through `outboundLink`), never
   a guessed address or our own account. They used to share our page to each
   platform. With no stored link the bar is the Share button alone.
+- **The organizer bubble in a tournament's banner** (`.ff-orgcard` in
+  ExternalTournamentView): the organizer's logo, "Organized by" and the name,
+  nothing else (the tournament and game counts were removed by the owner).
+  **Symmetry decides its size.** On tablet and desktop it sits on the banner
+  art in one row with the title (`.ff-thero__titlerow`), so it is exactly as
+  tall as the title's text, one row or two, and its right edge is the
+  content's right edge. On a phone it is the first thing under the art, edge
+  to edge with the button below, and exactly as tall as one stat block. The
+  markup holds both copies and CSS shows one. It links where "Organized by"
+  links (the organizer's page on the platform, through `outboundRel`) until
+  the Commons has organizer pages. The logo is the platform's upload on the
+  organizer's profile (`ext_organizers.logo_url`, found by
+  `ext_tournaments.organizer_id`, drizzle-cen `0023`); with none stored it is
+  the organizer page design's default, the name's initials on the brand
+  yellow. `tournamentOrganizer` (lib/external-tournaments.ts) reads the logo
+  outside the detail batch. Symmetry as a site-wide rule is in
+  [docs/dashboard-guide.md](docs/dashboard-guide.md#symmetry).
+- **Under the banner art, tablet and desktop get exactly two rows**: one line
+  of facts, then "View on …" with the icons. The facts never wrap: one that
+  does not fit is clipped off the end of the line, and every fact is also in
+  the Details panel (Source was added there for this).
+- **The two-row rule, site-wide** (owner: "anything more than 2 rows of text
+  is usually too much information"). A name, heading or label takes at most
+  two lines. [TwoRows](components/TwoRows.tsx) is the one component: it sets a
+  long title smaller from its LENGTH (worked out where it is rendered, so the
+  first HTML is already the right size and nothing jumps), down to 64%, then
+  an ellipsis, with the whole text in `title`. The three page heroes use it.
+  Tile names, the organizer bubble's name, banner facts and Details labels
+  keep one size and only the two-line clamp (one rule in theme.css), so a
+  grid of tiles stays even. Reading text (descriptions, rules, About) is not
+  shortened. Use `TwoRows` for a new page title; do not hand-roll a clamp.
+  The rule, with what to do for each kind of text, is in
+  [docs/dashboard-guide.md](docs/dashboard-guide.md#the-two-row-rule).
+- **Breadcrumbs are one row at every width**
+  ([Breadcrumbs](components/Breadcrumbs.tsx), now a client component). The
+  most recent steps that fit are shown; the earlier ones fold into a "…" menu
+  in front (a native `<details>`: click, tap or keyboard; Escape or a click
+  elsewhere closes it). The page's own name shortens with an ellipsis. Every
+  step stays in the markup, and the BreadcrumbList JSON-LD is separate, so
+  search engines still read the whole trail. The bar has `contain:
+  inline-size`: without it the unwrapped line set the bar's width and pushed
+  the whole page wide on a phone.
 - **Details times are the visitor's own**
   ([LocalDateTime](components/LocalDateTime.tsx)): the server's HTML carries
   the time in Eastern with its label, and the browser swaps in local time

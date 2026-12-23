@@ -1,5 +1,7 @@
 import { TournamentBannerImage } from "./TournamentBannerImage";
 import Link from "next/link";
+import { TwoRows } from "@/components/TwoRows";
+import { outboundRel } from "@/lib/outbound-links";
 import { LocalDateTime } from "@/components/LocalDateTime";
 import { DetailsPanel } from "./DetailsPanel";
 import { TOURNAMENT_FORMAT_LABELS } from "@/lib/tournaments-shared";
@@ -70,6 +72,13 @@ function statusLabel(status: string): string {
     TOURNAMENT_STATUS_LABELS[status as keyof typeof TOURNAMENT_STATUS_LABELS] ??
     status
   );
+}
+
+/** Up to two initials of an organizer's name, for the default logo tile. */
+function organizerInitials(name: string): string {
+  const words = name.trim().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const letters = words.length >= 2 ? [words[0], words[1]].map((w) => [...w][0]) : [...(words[0] ?? "")].slice(0, 2);
+  return letters.join("").toUpperCase() || "?";
 }
 
 /** A date and time for the Details panel, in the visitor's own zone
@@ -781,6 +790,8 @@ export function ExternalTournamentView({
       ),
     });
   }
+  // The banner drops facts that do not fit its one line; each is here too.
+  details.push({ label: "Source", node: sourceLabel });
   if (tournament.organizer) {
     details.push({
       label: "Organized by",
@@ -816,6 +827,52 @@ export function ExternalTournamentView({
     });
   }
 
+  // The organizer bubble (owner-approved drawing C, 2026-12-22): a raised
+  // card in the banner's free space on the right; on a phone it sits right
+  // under the banner art, above the facts. It links where "Organized by"
+  // links (the organizer's page on the platform, through the outside-link
+  // rules) until the Commons has organizer pages of its own. With no stored
+  // logo it is the name-only version: no logo is invented.
+  const card = tournament.organizerCard;
+  const bubbleInner = tournament.organizer ? (
+    <>
+      {card?.logoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="ff-orgcard__logo" src={card.logoUrl} alt="" width={44} height={44} loading="lazy" />
+      ) : (
+        // No stored logo: the organizer page design's default, the name's
+        // initials on the brand yellow (owner, 2026-12-22). It is a
+        // placeholder that says so by its look; it is never passed off as
+        // the organizer's own art.
+        <span className="ff-orgcard__logo ff-orgcard__logo--initials" aria-hidden="true">
+          {organizerInitials(tournament.organizer)}
+        </span>
+      )}
+      <span className="ff-orgcard__text">
+        <span className="ff-stat__label ff-orgcard__label">Organized by</span>
+        <span className="ff-stat__value ff-orgcard__name">{tournament.organizer}</span>
+      </span>
+      {tournament.organizerUrl ? (
+        <svg className="ff-orgcard__chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M9 6l6 6-6 6" />
+        </svg>
+      ) : null}
+    </>
+  ) : null;
+  const organizerBubble = (place: "banner" | "body") => !bubbleInner ? null : tournament.organizerUrl ? (
+    <a
+      className={`ff-orgcard ff-orgcard--${place}`}
+      href={tournament.organizerUrl}
+      target="_blank"
+      rel={outboundRel(tournament.organizerUrl)}
+      data-ga-link="organizer"
+    >
+      {bubbleInner}
+    </a>
+  ) : (
+    <div className={`ff-orgcard ff-orgcard--${place}`}>{bubbleInner}</div>
+  );
+
   const header = (
     <section className="ff-thero">
       <div className="ff-thero__banner">
@@ -827,10 +884,20 @@ export function ExternalTournamentView({
             {statusLabel(tournament.status)}
           </span>
           {/* The page's one h1. */}
-          <h1 className="ff-thero__title">{tournament.name}</h1>
+          {/* Tablet and desktop: the organizer beside the title, on the banner
+              art. The two share one row, so the bubble is exactly as tall as
+              the title's text, one row or two, and ends at the same right
+              edge as everything below. (On a phone it is the copy in the
+              body; CSS shows one of the two.) */}
+          <div className="ff-thero__titlerow">
+            <TwoRows as="h1" className="ff-thero__title" text={tournament.name} />
+            {organizerBubble("banner")}
+          </div>
         </div>
       </div>
       <div className="ff-thero__body">
+        <div className="ff-thero__row">
+        <div className="ff-thero__left">
         <div className="ff-thero__meta">
           <div className="ff-thero__stats">
             {tournament.game ? (
@@ -881,6 +948,9 @@ export function ExternalTournamentView({
               ...(tournament.contact && /^https:\/\//i.test(tournament.contact) ? [{ url: tournament.contact }] : []),
             ]}
           />
+        </div>
+        </div>
+        {organizerBubble("body")}
         </div>
       </div>
     </section>

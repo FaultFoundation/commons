@@ -181,6 +181,10 @@ export const extTournaments = sqliteTable(
     //   NULL is unknown, never free. (start.gg charges per event:
     //   ext_events.entry_fee.)
     // entrant_cap: the most entrants accepted, never a head count.
+    // organizer_id: the account id at the provider; with `source` it is the
+    //   key of ext_organizers (the organizer bubble's logo). Only on rows
+    //   written since 0020.
+    organizerId: text("organizer_id"),
     isOnline: integer("is_online"),
     venueName: text("venue_name"),
     venueAddress: text("venue_address"),

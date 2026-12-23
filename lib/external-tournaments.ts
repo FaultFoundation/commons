@@ -21,6 +21,7 @@ import {
   extEvents,
   extMatches,
   extStandings,
+  extOrganizers,
   extTournaments,
   leagues,
   leagueTournaments,
@@ -405,6 +406,10 @@ export type ExternalTournamentDetail = {
   /** The organizer's display name + a link to them; null when unavailable. */
   organizer: string | null;
   organizerUrl: string | null;
+  /** The organizer bubble in the banner: the organizer's stored logo (null
+      when the platform gave none; never a stand-in) and how many stored
+      tournaments and games carry this organizer. Null with no organizer. */
+  organizerCard?: { logoUrl: string | null } | null;
   /** Social/external links (Facebook, Discord, org site…); empty when none. */
   links: { label: string; url: string }[];
   /** Extra graphics beyond the hero banner (schedules, sponsors); empty=none. */
@@ -834,6 +839,7 @@ const PRE_0019_TOURNAMENT_COLUMNS = withoutColumns(
   // Scraper migration 0020: the same rule, so the same fallback selection.
   "entryRequirement",
   "forfeits",
+  "organizerId",
   "isOnline",
   "venueName",
   "venueAddress",
@@ -878,7 +884,7 @@ type Pre0019<Row, Added extends keyof Row> = Omit<Row, Added> &
 type TournamentSnapshot = {
   tournaments: Pre0019<
     TournamentRow,
-    "refreshedAt" | "refreshAttemptedAt" | "entryRequirement" | "forfeits" | "isOnline" | "venueName" | "venueAddress" | "registrationOpensAt" | "checkinStartsAt" | "entrantCap" | "entryFee" | "currency"
+    "refreshedAt" | "refreshAttemptedAt" | "entryRequirement" | "forfeits" | "organizerId" | "isOnline" | "venueName" | "venueAddress" | "registrationOpensAt" | "checkinStartsAt" | "entrantCap" | "entryFee" | "currency"
   >[];
   events: Pre0019<typeof extEvents.$inferSelect, "entryFee" | "teamSizeMin" | "teamSizeMax" | "prizes">[];
   standings: Pre0019<
@@ -1123,6 +1129,39 @@ async function tournamentLeague(
   }
 }
 
+/**
+ * The banner's organizer bubble: the organizer account's own logo and how
+ * much of the stored catalog is theirs. Its own read, outside the detail
+ * batch, and it degrades to no logo and no counts.
+ *
+ * - The logo is the platform's upload on the organizer's profile
+ *   (`ext_organizers.logo_url`), an https address or nothing. An organizer
+ *   with none gets the name-only bubble; nothing stands in for a logo.
+ * - The counts are of stored TOURNAMENTS (one that runs several games counts
+ *   once) and their games, for the same organizer on the same platform: the
+ *   LeagueOS league's site, else the organizer's own address, else its name.
+ */
+async function tournamentOrganizer(
+  db: NonNullable<ReturnType<typeof getCenDb>>,
+  t: { source: string; sourceTournamentId: string; organizer: string | null; organizerUrl: string | null; organizerId?: unknown },
+): Promise<ExternalTournamentDetail["organizerCard"]> {
+  const name = t.organizer?.trim();
+  if (!name) return null;
+  try {
+    const site = t.source === "leagueos" ? t.sourceTournamentId.split(":")[0] : null;
+    const organizerId = site ?? addedText(t.organizerId, "organizer_id");
+    const profile = organizerId
+      ? await db.select({ logoUrl: extOrganizers.logoUrl }).from(extOrganizers).where(eq(extOrganizers.id, `${t.source}:${organizerId}`)).limit(1)
+      : [];
+    const logo = profile[0]?.logoUrl;
+    return {
+      logoUrl: typeof logo === "string" && /^https:\/\//i.test(logo.trim()) ? logo.trim() : null,
+    };
+  } catch {
+    return { logoUrl: null };
+  }
+}
+
 /** The stored league of a start.gg or FACEIT tournament, or null. Every value
     is checked against what it can really hold: on D1 a column the database
     lacks reads as its own name, not as an error. */
@@ -1298,9 +1337,10 @@ export const readExternalTournament = cache(async function readExternalTournamen
     }
     for (const list of matchesByEvent.values()) list.sort(compareMatches);
 
-    const [supplement, league] = await Promise.all([
+    const [supplement, league, organizerCard] = await Promise.all([
       t.source === "discord" ? {notes:"",data:null} : discordSupplement(id),
       tournamentLeague(db, t),
+      tournamentOrganizer(db, t),
     ]);
     const extra = supplement.data;
     const layout = parseAboutLayout(t.aboutLayout);
@@ -1344,6 +1384,7 @@ export const readExternalTournament = cache(async function readExternalTournamen
       // different pages.
       organizer: t.organizer,
       organizerUrl: outboundLink(t.organizerUrl),
+      organizerCard,
       league,
       links: [...parseLinkList(t.links), ...extraLinks],
       images: parseImageList(t.images),

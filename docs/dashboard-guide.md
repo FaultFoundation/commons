@@ -1709,6 +1709,50 @@ and groups in the component, so it is not a second source of truth. Both bubbles
 pass `titleHidden` and render their own `.ff-list-heading` — the shared head
 shape (name left, dim count beside it) the tournaments grid uses.
 
+#### The two-row rule
+
+**Interface text takes at most two rows, everywhere** (owner, 2026-12-22:
+"anything more than 2 rows of text is usually too much information and crowds
+the mind"). It covers names, titles, headings, labels, buttons and menu
+entries. It does not cover reading text: descriptions, rules, About text and
+popup body copy are never shortened.
+
+| Kind of text | What to do |
+| ------------ | ---------- |
+| A page's title (`<h1>`) | Render it with `TwoRows` (`components/TwoRows.tsx`). A long title is set smaller from its length, on the server, so it is the right size in the first HTML; past 64% it ends in an ellipsis, and the full text is in `title` |
+| A name in a grid or list (tile, row, entrant, popup title) | Keep one size and add its class to the shared two-line clamp in `styles/theme.css` (the rule that starts `.ff-two-rows, .ff-tcard__title`), with the full text in `title` where it can be cut. Tiles in one grid never differ in size |
+| A line of facts or actions | One line. What does not fit is left off the end, and must also be shown somewhere that has room (the Details panel) |
+| Breadcrumbs | One row at every width: `Breadcrumbs` folds the earliest steps into its "…" menu |
+| A fixed headline we wrote (the home hero) | Size it from its own column's width (`cqi`) so each written line fits one row |
+
+The clamp only works on an element that holds plain text. One that also holds
+an icon or a tag needs the clamp on its inner text element.
+
+Checked 2026-12-22 at phone and desktop width, with long test names: home,
+Tournaments, Schedule, Weekly Roundup, a league page, a tournament page and
+sign-in. The local data is thin, so a name that only real data makes long can
+still slip through: when one is found, add its class to the shared clamp.
+
+#### Symmetry
+
+**Things that sit together share their size and their edges** (owner,
+2026-12-22: "Symmetry. This is another core principle that helps keep the
+site looking great"). It is a design rule for the whole site, beside the
+two-row rule:
+
+- An element placed beside another is exactly as tall as it, never taller.
+  The organizer bubble in a tournament banner is as tall as the title's text,
+  one row or two, because the two share one flex row (`.ff-thero__titlerow`,
+  `align-items: stretch`). On a phone it is as tall as one stat block (a label
+  over a value), because its two lines are a stat block's label and value and
+  it adds no height of its own.
+- Edges line up. An element's right or left edge ends where the content
+  around it ends: the bubble's right edge is the banner content's right edge,
+  and on a phone it runs edge to edge with the button under it.
+- Get the match from the layout (a shared row, the same classes), not from a
+  number typed twice. A height copied by hand drifts the first time one side
+  changes.
+
 #### A league page lists its tournaments
 
 League, series, circuit and organizer pages live under

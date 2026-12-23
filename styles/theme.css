@@ -9153,6 +9153,13 @@ label.ff-fopt__row:has(input:disabled) {
   font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;
 }
 .ff-scard__kind--league { background: rgba(70, 110, 190, 0.7); color: #eaf1ff; }
+/* A league tile on the main list: region and game counts where one
+   tournament shows its game's logo. */
+.ff-tcard__leaguecount {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 7px; white-space: nowrap;
+  border-radius: var(--ff-radius-pill); background: rgba(255, 255, 255, 0.12); color: #fff;
+  font-size: var(--ff-dash-text-xs); font-weight: 800;
+}
 /* A circuit holds leagues, not tournaments: its own colour so the three tags
    read apart at a glance. */
 .ff-scard__kind--circuit { background: rgba(140, 92, 190, 0.72); color: #f3eaff; }

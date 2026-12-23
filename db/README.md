@@ -71,6 +71,12 @@ tables. The Commons reads four (drizzle-cen `0020`, `lib/stored-leagues.ts`,
 | `circuit_stops` | `circuit_id`, `source`, `source_tournament_id` | The tournaments a circuit lists. A stop still belongs to its own league |
 | `league_aliases` | `alias`, `league_id` | A league merged into another: its old id opens the one it joined |
 
+The Details panel also reads more of `0020` (drizzle-cen `0021`):
+`ext_tournaments.is_online`, `venue_name`, `venue_address`,
+`registration_opens_at`, `checkin_starts_at`, `entrant_cap`, `entry_fee`,
+`currency`, and `ext_events.entry_fee`, `team_size_min`, `team_size_max`. A
+fee of 0 is the provider saying free; NULL is unknown and is shown as nothing.
+
 Not mirrored, because nothing here reads them: `league_sources` (the platform
 records a league is made of), `league_organizers`, `match_evidence` (the
 pieces behind every score), `league_games` and `circuit_leagues`. The league

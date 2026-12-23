@@ -422,6 +422,25 @@ export type ExternalTournamentDetail = {
       website and its API does not return it. Null = not known to be anything:
       never to be shown as "free". */
   entryRequirement?: string | null;
+  /** More of what the provider's page says, for the Details panel. Every one
+      is null when the provider gave nothing: an unknown fee is never "free". */
+  facts?: {
+    /** true online, false in person, null not said. */
+    online: boolean | null;
+    venue: string | null;
+    /** The entry fees the provider states, lowest and highest (a start.gg
+        tournament charges per event). 0 means the provider says free. */
+    fee: { min: number; max: number; currency: string | null } | null;
+    /** Players a side, as the events state it. */
+    teamSize: { min: number; max: number } | null;
+    /** The most entrants accepted. */
+    entrantCap: number | null;
+    registrationOpensAt: Date | null;
+    checkinStartsAt: Date | null;
+    /** The payout by place each event states, in the provider's own unit.
+        `amount` is null where it gives only the share of the pot. */
+    prizes: { event: string | null; places: { placement: number; amount: number | null; percent: number | null; unit: string | null }[] }[];
+  };
   /** `SITE_ONLY` when the provider shows this tournament's forfeits on its
       website and its API does not return them, so no match here carries a
       forfeit flag and none may be read as "no forfeits". Null = forfeits come
@@ -815,6 +834,21 @@ const PRE_0019_TOURNAMENT_COLUMNS = withoutColumns(
   // Scraper migration 0020: the same rule, so the same fallback selection.
   "entryRequirement",
   "forfeits",
+  "isOnline",
+  "venueName",
+  "venueAddress",
+  "registrationOpensAt",
+  "checkinStartsAt",
+  "entrantCap",
+  "entryFee",
+  "currency",
+);
+const PRE_0019_EVENT_COLUMNS = withoutColumns(
+  getTableColumns(extEvents),
+  "entryFee",
+  "teamSizeMin",
+  "teamSizeMax",
+  "prizes",
 );
 const PRE_0019_MATCH_COLUMNS = withoutColumns(
   getTableColumns(extMatches),
@@ -844,9 +878,9 @@ type Pre0019<Row, Added extends keyof Row> = Omit<Row, Added> &
 type TournamentSnapshot = {
   tournaments: Pre0019<
     TournamentRow,
-    "refreshedAt" | "refreshAttemptedAt" | "entryRequirement" | "forfeits"
+    "refreshedAt" | "refreshAttemptedAt" | "entryRequirement" | "forfeits" | "isOnline" | "venueName" | "venueAddress" | "registrationOpensAt" | "checkinStartsAt" | "entrantCap" | "entryFee" | "currency"
   >[];
-  events: (typeof extEvents.$inferSelect)[];
+  events: Pre0019<typeof extEvents.$inferSelect, "entryFee" | "teamSizeMin" | "teamSizeMax" | "prizes">[];
   standings: Pre0019<
     StandingRow,
     | "wins"
@@ -912,7 +946,7 @@ async function readTournamentSnapshot(
       .from(extTournaments)
       .where(eq(extTournaments.id, id))
       .limit(1),
-    eventsQuery,
+    db.select(PRE_0019_EVENT_COLUMNS).from(extEvents).where(eq(extEvents.tournamentId, id)),
     db
       .select(PRE_0019_STANDING_COLUMNS)
       .from(extStandings)
@@ -954,6 +988,68 @@ function addedText(value: unknown, column: string): string | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
   return text && text !== column ? text : null;
+}
+
+/** A stored instant in milliseconds as a date, or null for anything else. */
+function toDate(value: unknown): Date | null {
+  const ms = toNum(value);
+  return ms != null && ms > 0 ? new Date(ms) : null;
+}
+
+/**
+ * The page facts scraper migration 0020 stores, each through the coercion a
+ * new column needs (on a cen-sql without it, D1 answers the column's name).
+ * A fee is only what the provider states: its tournament fee, else the fees
+ * of its events. No fee stated is null, which the page shows as nothing.
+ */
+function tournamentFacts(
+  t: TournamentSnapshot["tournaments"][number],
+  events: TournamentSnapshot["events"],
+): NonNullable<ExternalTournamentDetail["facts"]> {
+  const online = toNum(t.isOnline);
+  const fees = [toNum(t.entryFee), ...events.map((event) => toNum(event.entryFee))].filter(
+    (fee): fee is number => fee != null && fee >= 0,
+  );
+  const sizes = events.flatMap((event) => {
+    const min = toNum(event.teamSizeMin), max = toNum(event.teamSizeMax);
+    const low = min ?? max, high = max ?? min;
+    return low != null && high != null && low > 0 ? [{ min: low, max: high }] : [];
+  });
+  const cap = toNum(t.entrantCap);
+  return {
+    online: online === 1 ? true : online === 0 ? false : null,
+    venue: [addedText(t.venueName, "venue_name"), addedText(t.venueAddress, "venue_address")].filter(Boolean).join(", ") || null,
+    fee: fees.length ? { min: Math.min(...fees), max: Math.max(...fees), currency: addedText(t.currency, "currency") } : null,
+    teamSize: sizes.length ? { min: Math.min(...sizes.map((s) => s.min)), max: Math.max(...sizes.map((s) => s.max)) } : null,
+    entrantCap: cap != null && cap > 0 ? cap : null,
+    registrationOpensAt: toDate(t.registrationOpensAt),
+    checkinStartsAt: toDate(t.checkinStartsAt),
+    prizes: events.flatMap((event) => {
+      const places = parsePrizes(addedText(event.prizes, "prizes_json"));
+      return places.length ? [{ event: event.name?.trim() || null, places }] : [];
+    }),
+  };
+}
+
+/** `prizes_json`, defensively: only a place with a real position and either
+    an amount or a share survives. */
+function parsePrizes(raw: string | null): NonNullable<ExternalTournamentDetail["facts"]>["prizes"][number]["places"] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .flatMap((entry) => {
+        const row = entry as { placement?: unknown; amount?: unknown; percent?: unknown; unit?: unknown };
+        const placement = toNum(row?.placement), amount = toNum(row?.amount), percent = toNum(row?.percent);
+        if (placement == null || placement < 1 || (amount == null && percent == null)) return [];
+        return [{ placement, amount, percent, unit: typeof row.unit === "string" && row.unit.trim() ? row.unit.trim() : null }];
+      })
+      .sort((a, b) => a.placement - b.placement)
+      .slice(0, 16);
+  } catch {
+    return [];
+  }
 }
 
 function toBits(value: unknown): number | null {
@@ -1253,6 +1349,7 @@ export const readExternalTournament = cache(async function readExternalTournamen
       images: parseImageList(t.images),
       aboutLayout: layout,
       entryRequirement: addedText(t.entryRequirement, "entry_requirement"),
+      facts: tournamentFacts(t, events),
       forfeits: addedText(t.forfeits, "forfeits"),
       // Text in the column (a cen-sql without it: see PRE_0019_TOURNAMENT_COLUMNS)
       // parses to an invalid Date; treat it as unknown.

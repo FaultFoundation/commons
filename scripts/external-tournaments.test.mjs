@@ -426,6 +426,37 @@ test("a LeagueOS tournament links back to its league, unless it is alone in it",
   }
 });
 
+test("the page facts are what the provider states, and an unknown fee is never free", async () => {
+  const sqlite = cenSqlite();
+  try {
+    sqlite.exec(`
+      INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, start_at, updated_at, is_online, venue_name, venue_address, entrant_cap, registration_opens_at)
+        VALUES ('startgg:1', 'startgg', '1', 'Paid', 'Overwatch', 1000, 2000, 0, 'Arena', '1 Main St', 64, 5000),
+               ('startgg:2', 'startgg', '2', 'Unknown', 'Overwatch', 1000, 2000, NULL, NULL, NULL, NULL, NULL),
+               ('leagueos:x:3', 'leagueos', 'x:3', 'Free', 'Overwatch', 1000, 2000, 1, NULL, NULL, NULL, NULL);
+      UPDATE ext_tournaments SET entry_fee = 0 WHERE id = 'leagueos:x:3';
+      INSERT INTO ext_events (id, tournament_id, source_event_id, name, entry_fee, team_size_min, team_size_max)
+        VALUES ('startgg:1:a', 'startgg:1', 'a', 'Singles', 0, 1, 1), ('startgg:1:b', 'startgg:1', 'b', 'Teams', 10, 5, 5),
+               ('startgg:2:a', 'startgg:2', 'a', 'Main', NULL, NULL, NULL);
+    `);
+    sqlite.prepare("UPDATE ext_events SET prizes_json = ? WHERE id = 'startgg:1:b'").run(JSON.stringify([
+      { placement: 2, amount: null, percent: 30, unit: "CAD" }, { placement: 1, amount: 35, percent: 60, unit: "CAD" }, { placement: 0, amount: 5 }, { placement: 3 },
+    ]));
+    const f = cenFixture(sqlite);
+    const facts = async (id) => plain((await f.readExternalTournament(id)).facts);
+    eq(await facts("startgg:1"), {
+      online: false, venue: "Arena, 1 Main St", fee: { min: 0, max: 10, currency: null }, teamSize: { min: 1, max: 5 },
+      entrantCap: 64, registrationOpensAt: new Date(5000).toISOString(), checkinStartsAt: null,
+      prizes: [{ event: "Teams", places: [{ placement: 1, amount: 35, percent: 60, unit: "CAD" }, { placement: 2, amount: null, percent: 30, unit: "CAD" }] }],
+    });
+    // Nothing stated: nothing known. Not free, not online.
+    eq(await facts("startgg:2"), { online: null, venue: null, fee: null, teamSize: null, entrantCap: null, registrationOpensAt: null, checkinStartsAt: null, prizes: [] });
+    eq((await facts("leagueos:x:3")).fee, { min: 0, max: 0, currency: null }, "0 is the provider saying free");
+  } finally {
+    sqlite.close();
+  }
+});
+
 test("before the scraper's league tables exist a start.gg tournament still opens, with no League row", async () => {
   const sqlite = cenSqlite("0019");
   try {
@@ -435,6 +466,8 @@ test("before the scraper's league tables exist a start.gg tournament still opens
       .run();
     const detail = await cenFixture(sqlite).readExternalTournament("startgg:500:g1");
     eq([detail.name, detail.league], ["Week 1", null]);
+    // The page facts are not in this cen-sql either: all unknown.
+    eq(detail.facts, { online: null, venue: null, fee: null, teamSize: null, entrantCap: null, registrationOpensAt: null, checkinStartsAt: null, prizes: [] });
   } finally {
     sqlite.close();
   }

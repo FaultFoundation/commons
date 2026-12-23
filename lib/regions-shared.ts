@@ -164,9 +164,14 @@ export function readRegion(
 export function regionKeys(t: {
   country?: string | null;
   source?: string | null;
+  name?: string | null;
 }): string[] {
   const { group, code } = readRegion(t.country, t.source);
-  return group && code ? [group, code] : group ? [group] : code ? [code] : [];
+  if (group || code) return group && code ? [group, code] : group ? [group] : [code as string];
+  // No stored place: the region the organizer wrote in the title (owner,
+  // 2026-12-22). A stored place always wins; see `titleRegion`.
+  const key = titleRegionKey(t.name);
+  return key ? [key] : [];
 }
 
 /**
@@ -266,4 +271,78 @@ export function isPlace(key: string): boolean {
 /** A key in an address: a group's slug as it is, a code in lower case. */
 export function regionSlug(key: string): string {
   return key.toLowerCase();
+}
+
+/**
+ * The region a tournament's TITLE names, for a tournament whose platform
+ * stores no place: an online event's regional edition ("Club Championship -
+ * Asia-Pacific Club League Open"). Returns the region as a display name, or
+ * null.
+ *
+ * Kept apart from `readRegion` on purpose: that is what the platform STORED,
+ * this is the organizer's wording, and it is used only where `country` is
+ * empty. It feeds a league's region count and names, and (owner, 2026-12-22)
+ * the Region filter and its pages through `regionKeys`. A tournament's own
+ * breadcrumb and Location line still show only a stored place. Whole phrases and
+ * capital-letter codes only, longest first, so "North Africa" inside "Middle
+ * East & North Africa" is not read as a second region.
+ */
+const TITLE_REGIONS: readonly { phrase: RegExp; code: string | null; name: string; key: string }[] = [
+  { phrase: /middle east (?:&|and) north africa/i, code: "MENA", name: "Middle East & North Africa", key: "middle-east-and-africa" },
+  { phrase: /sub-saharan africa/i, code: "SSA", name: "Sub-Saharan Africa", key: "middle-east-and-africa" },
+  { phrase: /asia[- ]pacific/i, code: "APAC", name: "Asia-Pacific", key: "APAC" },
+  { phrase: /north america/i, code: "NA", name: "North America", key: "north-america" },
+  { phrase: /south america/i, code: "SAM", name: "South America", key: "south-america" },
+  { phrase: /latin america/i, code: "LATAM", name: "Latin America", key: "LATAM" },
+  { phrase: /(?!)/, code: "EMEA", name: "EMEA", key: "EMEA" },
+  { phrase: /\beurope\b/i, code: "EU", name: "Europe", key: "europe" },
+  { phrase: /\boceania\b/i, code: "OCE", name: "Oceania", key: "oceania" },
+  { phrase: /\bmiddle east\b/i, code: null, name: "Middle East", key: "middle-east-and-africa" },
+  { phrase: /\bafrica\b/i, code: null, name: "Africa", key: "middle-east-and-africa" },
+  { phrase: /\basia\b/i, code: null, name: "Asia", key: "asia" },
+];
+
+function titleRegionEntry(name: string | null | undefined) {
+  if (!name) return null;
+  for (const entry of TITLE_REGIONS) {
+    if (entry.phrase.test(name)) return entry;
+    // A code counts only as written, in capitals and standing alone.
+    if (entry.code && new RegExp(`(?<![A-Za-z0-9])${entry.code}(?![A-Za-z0-9])`).test(name)) return entry;
+  }
+  return null;
+}
+
+export function titleRegion(name: string | null | undefined): string | null {
+  return titleRegionEntry(name)?.name ?? null;
+}
+
+/** The Region filter's key for a title-named region: its region group, or
+    the spanning region (APAC, EMEA, LATAM) the filter already lists. */
+export function titleRegionKey(name: string | null | undefined): string | null {
+  return titleRegionEntry(name)?.key ?? null;
+}
+
+/** The regions a set of tournaments spans, as display names: the stored place
+    where the platform gives one (its region group, as the filter groups it),
+    else the region the title names. `fromTitles` says whether any came from
+    a title, so a page can tell the two apart. */
+export function regionsOf(
+  tournaments: readonly { name: string; country?: string | null; source?: string | null }[],
+): { names: string[]; fromTitles: boolean } {
+  const names = new Set<string>();
+  let fromTitles = false;
+  for (const t of tournaments) {
+    const { group, code } = readRegion(t.country, t.source);
+    const stored = group ?? code;
+    if (stored) {
+      names.add(regionLabel(stored));
+      continue;
+    }
+    const read = titleRegion(t.name);
+    if (read) {
+      names.add(read);
+      fromTitles = true;
+    }
+  }
+  return { names: [...names].sort(), fromTitles };
 }

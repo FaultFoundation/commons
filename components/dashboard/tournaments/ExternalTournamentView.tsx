@@ -665,6 +665,45 @@ export function ExternalTournamentView({
       details.push({ label: "Registration closes", node: closesLabel });
     }
   }
+  // What else the provider's page states. Each line shows only when the
+  // provider gave a value: no fee stated is no line, never "Free".
+  const facts = tournament.facts;
+  if (facts?.online != null) {
+    details.push({ label: "Played", node: facts.online ? "Online" : "In person" });
+  }
+  if (facts?.venue) details.push({ label: "Venue", node: facts.venue });
+  if (facts?.teamSize) {
+    const { min, max } = facts.teamSize;
+    details.push({ label: "Team size", node: min === max ? `${min}v${min}` : `${min} to ${max} players` });
+  }
+  if (facts?.entrantCap) details.push({ label: "Entrant cap", node: String(facts.entrantCap) });
+  if (facts?.fee) {
+    const { min, max, currency } = facts.fee;
+    // start.gg states a fee without its currency: the number alone, and
+    // where to find the rest, never a guessed "$".
+    const money = (n: number) => (currency ? `${n} ${currency}` : `${n} (currency on ${sourceLabel})`);
+    details.push({
+      label: "Entry fee",
+      node:
+        max === 0
+          ? "Free"
+          : min === max
+            ? money(max)
+            : min === 0
+              ? `Free to ${money(max)}, by event`
+              : `${money(min)} to ${money(max)}, by event`,
+    });
+  }
+  const opensAt = facts?.registrationOpensAt;
+  if (opensAt && opensAt.getTime() > Date.now()) {
+    const label = formatDateTime(opensAt);
+    if (label) details.push({ label: "Registration opens", node: label });
+  }
+  const checkinAt = facts?.checkinStartsAt;
+  if (checkinAt && checkinAt.getTime() > Date.now()) {
+    const label = formatDateTime(checkinAt);
+    if (label) details.push({ label: "Check-in opens", node: label });
+  }
   // Facts the provider shows on its website and does not return through its
   // API (FACEIT's entry requirements and forfeits): never "free", never "no
   // forfeits", but a link to the page that does say. See SITE_ONLY.
@@ -707,6 +746,32 @@ export function ExternalTournamentView({
   }
   if (tournament.prizePool) {
     details.push({ label: "Prize pool", node: tournament.prizePool });
+  }
+  // The payout by place, as each event states it: an amount in the
+  // provider's own unit, or only the share of the pot where that is all it
+  // gives. Nothing is converted or added up.
+  const prizes = tournament.facts?.prizes ?? [];
+  if (prizes.length > 0) {
+    const place = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+    details.push({
+      label: "Prizes",
+      node: (
+        <>
+          {prizes.map((event, index) => (
+            <span key={index} style={{ display: "block" }}>
+              {prizes.length > 1 && event.event ? `${event.event}: ` : null}
+              {event.places
+                .map((p) =>
+                  p.amount != null
+                    ? `${place(p.placement)} ${p.amount}${p.unit ? ` ${p.unit}` : ""}`
+                    : `${place(p.placement)} ${p.percent}%`,
+                )
+                .join(" · ")}
+            </span>
+          ))}
+        </>
+      ),
+    });
   }
   // The way back to the league: a tournament page has no league view of its
   // own, so picking another of the league's tournaments starts from its page.

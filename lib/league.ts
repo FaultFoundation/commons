@@ -1,7 +1,7 @@
 import { cache } from "react";
-import { eq } from "drizzle-orm";
+import { eq, inArray, max, min, sql } from "drizzle-orm";
 
-import { extOrganizers } from "@/db/cen-schema";
+import { extEvents, extOrganizers, extTournaments } from "@/db/cen-schema";
 import { getCenDb } from "@/lib/cen-db";
 import { leagueRecordId } from "@/lib/discovery-shared";
 import { outboundLink } from "@/lib/outbound-links";
@@ -93,3 +93,82 @@ export const getLeagueRecord = cache(
     }
   },
 );
+
+/**
+ * What a league's tournaments state about cost and prizes, for its header.
+ *
+ * Nothing here is a total the data cannot support. A fee is the range of the
+ * fees the platform STATES, with how many of the league's tournaments state
+ * one (0 is the platform saying free; no fee stored is unknown, never free).
+ * Prize pools are added up only when they are plain amounts in ONE unit, and
+ * the count of tournaments that have one always goes with the sum. Amounts
+ * in different units, or a start.gg fee (it has no currency), are never
+ * added together.
+ */
+export type LeagueMoney = {
+  tournaments: number;
+  fee: { min: number; max: number; stated: number; currency: string | null } | null;
+  prize: { stated: number; total: number | null; unit: string | null; units: string[] } | null;
+};
+
+const num = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : null;
+
+export async function getLeagueMoney(rowIds: string[]): Promise<LeagueMoney | null> {
+  const db = getCenDb();
+  if (!db || rowIds.length === 0) return null;
+  try {
+    // One tournament can be several rows (one per game); a fee or a prize
+    // pool is the tournament's, so each is read once per tournament.
+    const seen = new Map<string, { fees: number[]; currency: string | null; prize: string | null }>();
+    for (let i = 0; i < rowIds.length; i += 90) {
+      const ids = rowIds.slice(i, i + 90);
+      const [rows, events] = await db.batch([
+        db
+          .select({ id: extTournaments.id, key: sql<string>`${extTournaments.source} || ':' || ${extTournaments.sourceTournamentId}`, fee: extTournaments.entryFee, currency: extTournaments.currency, prize: extTournaments.prizePool })
+          .from(extTournaments)
+          .where(inArray(extTournaments.id, ids)),
+        db
+          .select({ id: extEvents.tournamentId, low: min(extEvents.entryFee), high: max(extEvents.entryFee) })
+          .from(extEvents)
+          .where(inArray(extEvents.tournamentId, ids))
+          .groupBy(extEvents.tournamentId),
+      ]);
+      const eventFees = new Map(events.map((event) => [event.id, event]));
+      for (const row of rows) {
+        const entry = seen.get(row.key) ?? { fees: [], currency: null, prize: null };
+        const event = eventFees.get(row.id);
+        for (const fee of [num(row.fee), num(event?.low), num(event?.high)]) if (fee != null && fee >= 0) entry.fees.push(fee);
+        if (typeof row.currency === "string" && row.currency.trim() && row.currency !== "currency") entry.currency ??= row.currency.trim();
+        if (typeof row.prize === "string" && row.prize.trim()) entry.prize ??= row.prize.trim();
+        seen.set(row.key, entry);
+      }
+    }
+    const all = [...seen.values()];
+    const withFee = all.filter((entry) => entry.fees.length > 0);
+    const fees = withFee.flatMap((entry) => entry.fees);
+    const currencies = new Set(withFee.map((entry) => entry.currency ?? ""));
+    const prizes = all.flatMap((entry) => (entry.prize ? [entry.prize] : []));
+    // "68,000 FACEIT Points", "100 USD": a plain amount and its unit.
+    const parsed = prizes.map((text) => /^([\d,]+(?:\.\d+)?)\s+(\S.*)$/.exec(text));
+    const units = [...new Set(parsed.map((match, index) => (match ? match[2] : prizes[index])))];
+    const summable = prizes.length > 0 && parsed.every(Boolean) && units.length === 1;
+    return {
+      tournaments: all.length,
+      fee: fees.length
+        ? { min: Math.min(...fees), max: Math.max(...fees), stated: withFee.length, currency: currencies.size === 1 ? [...currencies][0] || null : null }
+        : null,
+      prize: prizes.length
+        ? {
+            stated: prizes.length,
+            total: summable ? parsed.reduce((sum, match) => sum + Number(match![1].replace(/,/g, "")), 0) : null,
+            unit: summable ? units[0] : null,
+            units,
+          }
+        : null,
+    };
+  } catch (error) {
+    console.error("getLeagueMoney failed:", error);
+    return null;
+  }
+}

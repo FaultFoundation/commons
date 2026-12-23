@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index, uniqueIndex, primaryKey } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, index, uniqueIndex, primaryKey } from "drizzle-orm/sqlite-core";
 
 // ===========================================================================
 // cen-sql — the external-tournaments projection (a SECOND D1 database).
@@ -174,6 +174,21 @@ export const extTournaments = sqliteTable(
     // the page shows a "Check on FACEIT" link, never either of those.
     entryRequirement: text("entry_requirement"),
     forfeits: text("forfeits"),
+    // More of 0020, read for the Details panel. Each is what the provider
+    // returned for that exact thing, NULL when it returned nothing.
+    // is_online: 1 online, 0 in person, NULL not said.
+    // entry_fee: a fee for the whole tournament; 0 = the provider SAYS free.
+    //   NULL is unknown, never free. (start.gg charges per event:
+    //   ext_events.entry_fee.)
+    // entrant_cap: the most entrants accepted, never a head count.
+    isOnline: integer("is_online"),
+    venueName: text("venue_name"),
+    venueAddress: text("venue_address"),
+    registrationOpensAt: integer("registration_opens_at"),
+    checkinStartsAt: integer("checkin_starts_at"),
+    entrantCap: integer("entrant_cap"),
+    entryFee: real("entry_fee"),
+    currency: text("currency"),
   },
   (t) => [
     index("ext_tournaments_start_at_idx").on(t.startAt),
@@ -202,6 +217,14 @@ export const extEvents = sqliteTable(
     state: text("state"),
     numEntrants: integer("num_entrants"),
     phases: text("phases_json"),
+    // Scraper migration 0020: a start.gg event's own fee (0 = the provider
+    // says free, NULL unknown) and how many play a side.
+    entryFee: real("entry_fee"),
+    teamSizeMin: integer("team_size_min"),
+    teamSizeMax: integer("team_size_max"),
+    // `[{ placement, amount, percent, unit }]`: the event's payout by place.
+    // amount is NULL where the provider gives only the share.
+    prizes: text("prizes_json"),
   },
   (t) => [index("ext_events_tournament_idx").on(t.tournamentId)],
 );

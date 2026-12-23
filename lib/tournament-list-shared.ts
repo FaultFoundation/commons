@@ -20,6 +20,7 @@ import {
   matchesDiscovery,
   type DiscoveryFilters,
 } from "@/lib/discovery-shared";
+import { regionsOf } from "@/lib/regions-shared";
 import type { TournamentLayout } from "@/lib/tournaments-shared";
 
 /** All is the complete catalog; Active remains the default working view and
@@ -314,7 +315,9 @@ export function collapseLeagues(entries: TournamentListEntry[]): TournamentListE
       league: {
         id,
         tournaments: keys.size,
-        regions: new Set(members.map((t) => t.country?.trim()).filter(Boolean)).size,
+        // The stored place, else the region the title names (an online
+        // league's regional editions store none).
+        regions: regionsOf(members).names.length,
         games: new Set(members.map((t) => t.game?.trim()).filter(Boolean)).size,
       },
     });

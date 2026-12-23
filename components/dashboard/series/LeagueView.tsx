@@ -24,6 +24,8 @@ export type LeagueStat = {
   value: string;
   /** An address already through `outboundLink` (the page builds these). */
   href?: string | null;
+  /** The full value where `value` is a count (the regions' names). */
+  title?: string;
   hi?: boolean;
 };
 
@@ -135,7 +137,7 @@ export function LeagueView({
             <div className="ff-thero__meta">
               <div className="ff-thero__stats">
                 {stats.map((stat) => (
-                  <div className="ff-stat" key={stat.label}>
+                  <div className="ff-stat" key={stat.label} title={stat.title}>
                     <span className="ff-stat__label">{stat.label}</span>
                     <span
                       className={`ff-stat__value${stat.hi ? " ff-stat__value--hi" : ""}`}

@@ -1482,6 +1482,39 @@ says how many it covers ("Free to 10 (12 of 30 tournaments)"), and prize
 pools are added only when all are plain amounts in ONE unit; otherwise the
 stat is just how many tournaments state one.
 
+**Round of 2026-12-22 (owner), all in the Commons:**
+
+- **Follow and Claim are off the site** ("features for a very far future
+  update"). The league page renders no `ProfileActions`, and the Filter's
+  "Only followed" toggle is offered only to switch off a state that still has
+  it on. The tables, the API route and `DiscoveryActions.tsx` are left as
+  they are; do not put the buttons back without being asked.
+- **One Details panel** ([DetailsPanel](components/dashboard/tournaments/DetailsPanel.tsx))
+  for a tournament page and a league page. A league's facts (type, organizer,
+  tournaments, games, regions, dates, entry fee, prizes, source) are in it,
+  on the right of the cards; the banner card holds only the status, the name,
+  View on {platform} and the share bar.
+- **A thin white outline marks a league, series or circuit**: its page's
+  banner card, its tile on the main list (`.ff-tcard--league`) and its Series
+  card. Subtle on purpose.
+- **The league page's two rows read left to right, then top to bottom**: the
+  first half of the cards is the top row (`TournamentCardRows` hands the
+  column-filled track its cards a column at a time).
+- **A league tile counts the league's CURRENT tournaments** (not over), out
+  of the whole league and not only what a filter left, so it matches the open
+  cards on the league's page; with nothing open it counts all. (It used to
+  count the filtered rows, so a tile said "2 games" beside three open ones.)
+- **The share bar's social icons are the tournament's or league's own
+  accounts** ([ShareBar](components/dashboard/tournaments/ShareBar.tsx)):
+  one icon per platform that has a STORED link (through `outboundLink`), never
+  a guessed address or our own account. They used to share our page to each
+  platform. With no stored link the bar is the Share button alone.
+- **Details times are the visitor's own**
+  ([LocalDateTime](components/LocalDateTime.tsx)): the server's HTML carries
+  the time in Eastern with its label, and the browser swaps in local time
+  after mount. Before this the panel printed the Worker's UTC with no label
+  (a tile said 11:01 AM, Details 6:01 PM).
+
 **"Site only" is not "none".** Only FACEIT's keyed API is read; nothing is
 collected from FACEIT's website (owner, 2026-12-22). That API has no forfeit
 flag and does not say when a championship needs a paid pass, so the scraper

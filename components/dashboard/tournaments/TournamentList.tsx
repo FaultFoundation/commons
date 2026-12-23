@@ -838,7 +838,9 @@ function TournamentLink({
 }) {
   return (
     <Link
-      className={className}
+      // A league tile carries a thin white outline: it opens a league, not
+      // one tournament.
+      className={tournament.league ? `${className} ff-tcard--league` : className}
       href={hrefFor(tournament)}
       prefetch={false}
       data-status={tournament.status}
@@ -1122,10 +1124,19 @@ export function TournamentCardRows({
 }) {
   const [correcting, setCorrecting] = useState<TournamentListEntry | null>(null);
   const two = tournaments.length >= TWO_ROWS_FROM;
+  // Two rows read left to right, then top to bottom (owner, 2026-12-22): the
+  // first half of the list is the top row. The track fills by column (it
+  // scrolls sideways), so the cards are handed to it a column at a time.
+  const top = Math.ceil(tournaments.length / 2);
+  const ordered = two
+    ? Array.from({ length: top }, (_, column) => [tournaments[column], tournaments[top + column]])
+        .flat()
+        .filter((t): t is TournamentListEntry => t !== undefined)
+    : tournaments;
   return (
     <div className={two ? "ff-cardrows ff-cardrows--two" : "ff-cardrows"}>
       <CardRow label={label}>
-        {tournaments.map((t) => (
+        {ordered.map((t) => (
           <div className="ff-tcard-wrap" key={t.id}>
             <TournamentCard tournament={t} />
             <div className="ff-tcard__corner">

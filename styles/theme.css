@@ -9259,6 +9259,29 @@ label.ff-fopt__row:has(input:disabled) {
 .ff-league__seasons {
   margin: 16px 0 0;
 }
+/* A league, series or circuit is marked by a thin white outline: on its
+   page's banner card and on its tile in the tournament list. Subtle on
+   purpose: enough to read as "not one tournament". */
+.ff-league .ff-thero,
+.ff-tcard.ff-tcard--league,
+.ff-tcard.ff-scard {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.7), var(--ff-tcard-shadow, 0 8px 24px rgba(0, 0, 0, 0.25));
+}
+/* The league page under its banner: the cards and About on the left, the
+   Details panel on the right, as on a tournament page. */
+.ff-league__body {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+  margin-top: 16px;
+}
+.ff-league__main { min-width: 0; }
+.ff-league__main > .ff-cardrows:first-child,
+.ff-league__main > :first-child { margin-top: 0; }
+@media (max-width: 1023.98px) {
+  .ff-league__body { grid-template-columns: minmax(0, 1fr); }
+}
 .ff-league .ff-cardrows {
   margin: 16px 0;
 }

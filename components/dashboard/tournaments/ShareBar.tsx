@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { outboundRel } from "@/lib/outbound-links";
+
 /** simple-icons brand glyphs (24×24), currentColor. */
 const GLYPH: Record<string, string> = {
   discord:
@@ -106,31 +108,56 @@ export function ShareButton({
   );
 }
 
-/**
- * A share bar in the marketing site's social style: flat gray icons (no button
- * bubbles) with a divider between the native Share action and the platforms.
- * X / Bluesky / LinkedIn / Facebook open prefilled share intents; Discord and
- * Instagram have no web share, so they copy the link to paste; the tray icon
- * opens the OS share sheet (or copies) as the catch-all. Every target carries
- * the default `message` plus the public tournament link.
- *
- * Each control names its target in `data-share`. The bar reports nothing
- * itself (its hosts are server components and can't hand it a callback): on a
- * tournament page, TournamentLinkTracker reads the attribute off the click.
- */
-export function ShareBar({ url, title, message }: ShareProps) {
-  const { copied, copy, nativeShare } = useShare({ url, title, message });
-  const enc = encodeURIComponent;
+const PLATFORMS: { key: string; name: string; hosts: string[] }[] = [
+  { key: "discord", name: "Discord", hosts: ["discord.gg", "discord.com", "discordapp.com"] },
+  { key: "instagram", name: "Instagram", hosts: ["instagram.com"] },
+  { key: "x", name: "X", hosts: ["x.com", "twitter.com"] },
+  { key: "bluesky", name: "Bluesky", hosts: ["bsky.app"] },
+  { key: "linkedin", name: "LinkedIn", hosts: ["linkedin.com"] },
+  { key: "facebook", name: "Facebook", hosts: ["facebook.com", "fb.com"] },
+];
 
-  const intents = [
-    { key: "x", label: "Share on X", href: `https://twitter.com/intent/tweet?text=${enc(message)}&url=${enc(url)}` },
-    { key: "bluesky", label: "Share on Bluesky", href: `https://bsky.app/intent/compose?text=${enc(`${message} ${url}`)}` },
-    { key: "linkedin", label: "Share on LinkedIn", href: `https://www.linkedin.com/sharing/share-offsite/?url=${enc(url)}` },
-    { key: "facebook", label: "Share on Facebook", href: `https://www.facebook.com/sharer/sharer.php?u=${enc(url)}` },
-  ] as const;
+/** The first stored link on each platform, in the bar's fixed order. A link
+    on no listed platform has no icon here (it is in the page's Links). */
+export function socialLinks(links: readonly SocialLink[]): { key: string; name: string; url: string }[] {
+  return PLATFORMS.flatMap((platform) => {
+    const found = links.find((link) => {
+      try {
+        const host = new URL(link.url).hostname.toLowerCase().replace(/^www\./, "");
+        return platform.hosts.some((h) => host === h || host.endsWith(`.${h}`));
+      } catch {
+        return false;
+      }
+    });
+    return found ? [{ key: platform.key, name: platform.name, url: found.url }] : [];
+  });
+}
+
+export type SocialLink = { url: string };
+
+/**
+ * The share bar: the Share action, then the tournament's or league's OWN
+ * social accounts (owner, 2026-12-22).
+ *
+ * The icons used to share OUR page to each platform. Now each one opens the
+ * organizer's account on that platform, and shows only when a link to it is
+ * stored: `socials` are the page's stored links, already through
+ * `outboundLink` (lib/outbound-links.ts), and an icon is never filled with a
+ * guessed address or one of our own accounts. With no stored social link the
+ * bar is the Share button alone, which is also all it is on a page with no
+ * tournament or league behind it. The tray icon still opens the OS share
+ * sheet, or copies the message and link.
+ *
+ * Each control says what it is: `data-share` on the Share button,
+ * `data-ga-link="social"` on an account link, which TournamentLinkTracker
+ * reports as an outbound click (by domain, never the address).
+ */
+export function ShareBar({ url, title, message, socials = [] }: ShareProps & { socials?: readonly SocialLink[] }) {
+  const { copied, nativeShare } = useShare({ url, title, message });
+  const accounts = socialLinks(socials);
 
   return (
-    <div className="ff-share" role="group" aria-label="Share this tournament">
+    <div className="ff-share" role="group" aria-label="Share and follow">
       <button
         className="ff-share__icon"
         type="button"
@@ -142,52 +169,30 @@ export function ShareBar({ url, title, message }: ShareProps) {
         <ShareGlyph />
       </button>
 
-      <span className="ff-share__divider" aria-hidden="true" />
+      {accounts.length > 0 ? <span className="ff-share__divider" aria-hidden="true" /> : null}
 
-      {/* Discord + Instagram have no web share intent, so they copy the message
-          + link to paste — Discord unfurls the preview, which now carries the
-          message via Open Graph. */}
-      <button
-        className="ff-share__icon"
-        type="button"
-        onClick={copy}
-        title="Copy message + link for Discord"
-        aria-label="Copy message and link to share on Discord"
-        data-share="discord"
-      >
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
-          <path d={GLYPH.discord} />
-        </svg>
-      </button>
-      <button
-        className="ff-share__icon"
-        type="button"
-        onClick={copy}
-        title="Copy message + link for Instagram"
-        aria-label="Copy message and link to share on Instagram"
-        data-share="instagram"
-      >
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <rect x="2.5" y="2.5" width="19" height="19" rx="5" />
-          <circle cx="12" cy="12" r="4.5" />
-          <circle cx="17.6" cy="6.4" r="1.2" fill="currentColor" stroke="none" />
-        </svg>
-      </button>
-
-      {intents.map((t) => (
+      {accounts.map((account) => (
         <a
-          key={t.key}
+          key={account.key}
           className="ff-share__icon"
-          href={t.href}
+          href={account.url}
           target="_blank"
-          rel="noreferrer noopener"
-          title={t.label}
-          aria-label={t.label}
-          data-share={t.key}
+          rel={outboundRel(account.url)}
+          title={`${account.name}`}
+          aria-label={`${title} on ${account.name}`}
+          data-ga-link="social"
         >
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
-            <path d={GLYPH[t.key]} />
-          </svg>
+          {account.key === "instagram" ? (
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <rect x="2.5" y="2.5" width="19" height="19" rx="5" />
+              <circle cx="12" cy="12" r="4.5" />
+              <circle cx="17.6" cy="6.4" r="1.2" fill="currentColor" stroke="none" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+              <path d={GLYPH[account.key]} />
+            </svg>
+          )}
         </a>
       ))}
 

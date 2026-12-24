@@ -1482,7 +1482,7 @@ normalized model.
 
 **The live cen-sql schema is owned by the SCRAPER, not this repo.** Production
 cen-sql is migrated by `cen-news-notifications/migrations/` (its
-`db:migrate:remote`, latest `0022_declared_links`); the Commons
+`db:migrate:remote`, latest `0030_pause`); the Commons
 `drizzle-cen/` (`npm run db:cen:*`) is a **read-side mirror** — it shapes the
 LOCAL dev DB and lets the Drizzle schema in `db/cen-schema.ts` typecheck, nothing
 more. The two histories share only `0000`/`0001` then diverge, so **never run
@@ -1496,6 +1496,28 @@ column therefore goes in the **scraper's** `migrations/` + is added to
 local dev). The mirror declares only what the Commons reads: the scraper's
 foreign keys, unique indexes and its run log (`cen_runs`, `cen_run_errors`) are
 not in it.
+
+**Every link is written table-level, in every database, existing or new**
+(owner, 2026-12-24: "how all existing databases and new ones should be
+built"): every table has a unique id, everything that relates is linked by a
+foreign key, and the key is `FOREIGN KEY (x) REFERENCES y(id)` as its own
+clause, never `x TEXT REFERENCES y(id)` on the column. The database enforces both the same,
+but the Cloudflare dashboard's schema diagram draws a line only for the
+table-level form, and that diagram is how the owner checks that tables are
+related. cen-sql's 58 column-form links were restated on 2026-12-24 (a staged
+rebuild with the scraper paused; the scraper's README has the method and why
+it could not be one migration). Drizzle writes table-level by itself in a
+CREATE TABLE, but **`ALTER TABLE ... ADD ... REFERENCES` is the column form**:
+a link added to an existing table needs a rebuild, written as a custom
+migration (`drizzle-kit generate --custom`), together with every table that
+points at it. The last four column-form links are restated by
+`drizzle/0027_table_level_links.sql` (website-sql: `colleges.school_id`,
+`tournament_participants.registered_by_user_id`; 12 tables rebuilt) and
+ow-data's `drizzle-faceit/0006_table_level_links.sql` (`faceit_matches.game_id`,
+`faceit_players.game_id`; 5 tables). Neither changes a column, row or index,
+and no code goes with them. One thing to know when writing such a rebuild: a
+CHECK that names its own table (`"t"."col"`) cannot be created under the
+temporary name, so it is written with the column alone.
 
 **Scraper migration `0020` ("page data", December 2026) is mirrored only as
 far as it is read**: two `ext_tournaments` columns (`entry_requirement` and
@@ -1541,10 +1563,43 @@ lists") is step 2**: cen-sql's copies of the platform and game lists,
 and the `source` of organizer accounts, people, platform leagues, sync state
 and runs linked to `platforms`. Again nothing the Commons reads changes (the
 labels stay), and nothing is mirrored; declare `game_id` in
-`db/cen-schema.ts` in the change that first reads it. The plan's later steps
-DO change what the Commons reads (a parent `tournaments` table above the
-per-game rows, an `ext_entrants` table in place of the names copied onto
-matches and standings): each ships with its Commons change.
+`db/cen-schema.ts` in the change that first reads it. **Scraper migration
+`0024` ("event links") is step 3**: the scraper now updates a tournament's
+events, matches and standings in place (each row written over its own row,
+only the rows a read no longer holds removed) instead of deleting and writing
+them again, and with that an event's entries and its people-read record
+(`ext_participants`, `ext_people_sync`, never mirrored here) are linked to the
+event and its tournament. What is stored after a write is the same as before,
+so again nothing the Commons reads changes and nothing is mirrored.
+**Scraper migrations `0025` ("tournaments") and `0026` ("evidence") are the
+first half of step 4.** cen-sql gains `tournaments`, one row for each real
+tournament above its per-game rows (id `<source>:<source_tournament_id>`,
+holding the name, dates, venue and organizer link), and every per-game row
+points at it (`ext_tournaments.tournament_id`); the league links, circuit
+stops and platform league events gain a `tournament_id` link to it, and
+`match_evidence` is split into a table for each kind of link. Every one is a
+new column or a new table: **the per-game rows keep all their columns and
+values, so the Commons reads exactly what it read**, and nothing is mirrored.
+**Scraper migrations `0027` to `0029` ("entrants") are the second half.**
+cen-sql gains `ext_entrants`, one row for each team or player entered in an
+event (id `<event row id>:<the platform's entrant id>`, with its name, logo
+and school), and a link to it from each standing (`entrant_id`), each entry,
+and each side of a match (`entrant_1_id`, `entrant_2_id`); a match also gains
+a link to the stored match that feeds each slot (`prereq_1_match_id`,
+`prereq_2_match_id`) beside the platform's id for it. Again all new columns
+and one new table, and again nothing is mirrored: the names, logos and school
+text on `ext_matches` and `ext_standings`, and `prereq_1_id` / `prereq_2_id`,
+which is what the bracket and the standings read, are untouched. **A match
+side's link is empty on every match stored before this step** (a match only
+ever held the side's name, and nothing is matched by name) and fills as each
+tournament is next read, so do not read `ext_entrants` for a match until
+step 5 says the rescrape is done.
+The Commons changes its reads in step 5, when the copied text columns are
+removed (the parent's name and dates instead of each game row's, an
+`ext_entrants` table instead of the names copied onto matches and standings).
+It was moved there from step 4 on purpose: an existing match only gets its
+entrant link when the scraper next reads it, so a page reading entrants
+before the full rescrape would show blanks.
 
 **The Details panel's page facts** (`ExternalTournamentDetail.facts`,
 `tournamentFacts` in lib/external-tournaments.ts) are more of `0020`, mirrored
@@ -2014,8 +2069,10 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
 - **Reload consistency (the framework for when this data becomes writable).**
   Today the projection is read-only from the Commons, but reads and writes are
   already structured so a reader never catches cen-sql mid-reload: the scraper
-  rewrites a tournament as a single atomic `db.batch` (`replaceTournament` —
-  delete children + re-insert, all-or-nothing), and the Commons reads the whole
+  writes a tournament as a single atomic `db.batch` (`replaceTournament` —
+  since December 2026 in place: each row a read holds is written over its own
+  row and only the rows it no longer holds are removed, all-or-nothing), and
+  the Commons reads the whole
   detail as a single atomic `db.batch` snapshot (`getExternalTournament` — the
   tournament plus its events/standings/matches, children keyed off a
   tournament-id subquery, which also sidesteps D1's bind limit). So a scrape or

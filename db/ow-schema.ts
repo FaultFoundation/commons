@@ -5,6 +5,7 @@ import {
   real,
   index,
   uniqueIndex,
+  foreignKey,
 } from "drizzle-orm/sqlite-core";
 
 // ===========================================================================
@@ -33,6 +34,15 @@ import {
 // There are no cross-database foreign keys: `user_id` is the Commons user id, and
 // the two databases are joined only in application code (D1 can't JOIN across
 // bindings), exactly like the cen-sql / website-sql split.
+//
+// INSIDE this database the links ARE enforced (migration 0002, December 2026,
+// step 1 of "Database relationships: findings and plan"): a snapshot belongs to
+// a registered player, a roster row and a member's team link to a stored team,
+// and a member's match to that member's sync row for the provider. D1 always
+// enforces a declared foreign key, so the ORDER of writes is load-bearing in
+// both writers: the parent row goes in before the rows that point at it, and
+// comes out after them. Nothing cascades: a delete never removes a row in
+// another table, it is refused while one still points at the row.
 //
 // Migrations are owned by the COMMONS (drizzle.ow.config.ts → drizzle-ow/,
 // applied by `npm run db:ow:migrate:*`). The poller only reads/writes rows.
@@ -98,7 +108,10 @@ export const owSnapshots = sqliteTable(
   "ow_snapshots",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id").notNull(),
+    /** ow_players.user_id: a snapshot is always of a registered player. */
+    userId: text("user_id")
+      .notNull()
+      .references(() => owPlayers.userId),
     capturedAt: integer("captured_at", { mode: "timestamp_ms" }).notNull(),
     battletag: text("battletag"),
     playerId: text("player_id"),
@@ -290,8 +303,11 @@ export const pdTeamMembers = sqliteTable(
   "pd_team_members",
   {
     id: text("id").primaryKey(),
-    /** pd_teams.id (no FK — both writers rewrite children with the parent). */
-    teamId: text("team_id").notNull(),
+    /** pd_teams.id. Both writers upsert the team, then rewrite its roster, in
+        one batch, so the team row is always there first. */
+    teamId: text("team_id")
+      .notNull()
+      .references(() => pdTeams.id),
     playerExternalId: text("player_external_id"),
     handle: text("handle"),
     /** 'leader' | 'captain' | 'member' — normalized across providers. */
@@ -318,7 +334,9 @@ export const pdTeamLinks = sqliteTable(
     id: text("id").primaryKey(),
     userId: text("user_id").notNull(),
     /** pd_teams.id. */
-    teamId: text("team_id").notNull(),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => pdTeams.id),
     /** Mirrors pd_teams.provider so "rewrite this user's faceit links" needs no
         join. */
     provider: text("provider").notNull(),
@@ -395,5 +413,16 @@ export const pdMatches = sqliteTable(
       t.teamExternalId,
       t.startedAt,
     ),
+    // A match belongs to the member's sync row for that provider (pd_sync is
+    // unique on the pair). So a match cannot outlive an unlinked provider:
+    // unlinking deletes the matches first, then the sync row. `team_external_id`
+    // is NOT linked to pd_teams: most matches name a pickup team that is not a
+    // stored team (176 of 186 rows in December 2026). That link needs its own
+    // optional column and comes in a later step of the plan.
+    foreignKey({
+      name: "pd_matches_sync_fk",
+      columns: [t.userId, t.provider],
+      foreignColumns: [pdSync.userId, pdSync.provider],
+    }),
   ],
 );

@@ -43,6 +43,15 @@ scraper's `0019` also adds foreign keys, unique indexes and its run log
 (`cen_runs`, `cen_run_errors`); none of those are mirrored here, and the Commons
 never reads the run tables.
 
+**Scraper migration `0022` ("declared links", December 2026) declares twenty
+more foreign keys and is not mirrored either**: the league tables to `leagues`
+(and `league_organizers.organizer_id` to `ext_organizers`), the Discord intake
+tables to each other, and `ext_organizers.person_id` / `ext_participants.person_id`
+to `ext_people`. It is step 1 of the plan "Database relationships: findings and
+plan" (2026-12-23). It changes no column and no row, so every Commons read works
+on a cen-sql with or without it. Nothing cascades; the list is in the scraper's
+README ("Deploying the declared links").
+
 **Scraper migration `0020` ("page data", December 2026) is mirrored only as
 far as a page reads it.** Two columns, `ext_tournaments.entry_requirement` and
 `ext_tournaments.forfeits` (drizzle-cen `0018`), and, for the league page
@@ -202,6 +211,25 @@ Statistics read) — and so does the separate **`ow-data`** Worker (hourly
 cron). Two writers are safe because `ow_snapshots` is append-only and both respect
 a ~20 h min-interval guard. Joined to `website-sql` only in app code, by `user_id`.
 
+**Inside this database the links are enforced** (drizzle-ow `0002` for `ow_*` and
+`pd_*`, ow-data's drizzle-faceit `0004` for `faceit_*`; December 2026, step 1 of
+"Database relationships: findings and plan"). Every table below marks its
+foreign keys with `→`. Three rules follow, and they bind BOTH writers:
+
+- **Parents are written first and removed last.** D1 always enforces a declared
+  foreign key, at each statement of a batch. A snapshot goes in after its
+  `ow_players` row, a roster row and a team link after the `pd_teams` row, a
+  scoreboard row after its match and its player; unlinking a provider deletes
+  the member's matches and team links before the `pd_sync` row.
+- **Nothing cascades.** No delete removes a row in another table: deleting a
+  row that others still point at is refused.
+- **A `user_id` still points across databases** (to `user` in `website-sql`),
+  so the database cannot check it. That check, and the link from a member's
+  match to a stored team, are later steps of the same plan.
+
+`scripts/ow-links.test.mjs` runs the migration against real SQLite and pins
+the write orders.
+
 | Feature | Relation | Shape |
 |---|---|---|
 | Player registry (who to poll) | `ow_players` | PK `user_id` (the Commons user id), `battletag` + OverFast `player_id`, `platform`, cached `visibility` (`public`/`private`/`not_found`/`unknown`) + `visibility_checked_at`, `poll_chunk` (0–23, `hash(user_id)%24` — the hourly bucket the poller picks it up in), `last_snapshot_at`, `first_connected_at` |
@@ -218,7 +246,7 @@ Relational form:
 OW_PLAYERS(*user_id, battletag, player_id, platform, visibility?,
            visibility_checked_at?, poll_chunk, last_snapshot_at?,
            first_connected_at?)
-OW_SNAPSHOTS(*id, user_id, captured_at, battletag?, player_id?, platform?,
+OW_SNAPSHOTS(*id, user_id→OW_PLAYERS, captured_at, battletag?, player_id?, platform?,
              endorsement_level?, title?, avatar_url?, namecard_url?,
              comp_season?, {tank,damage,support,open}_division?, _tier?,
              games_played?, games_won?, games_lost?, time_played?, winrate?,
@@ -247,9 +275,9 @@ mint. Only Challonge contributes no teams — it has no persistent team concept.
 |---|---|---|
 | Sync registry (who/when/where-to) | `pd_sync` | Deterministic PK `user_id:provider`, unique `(user_id, provider)`; mirrors `external_id` + `handle` out of `platform_identities` so the poller runs without a `website-sql` binding; `meta` JSON (start.gg player id, FACEIT games), `poll_chunk` (same `hash(user_id)%24` bucketing), `last_synced_at` (the TTL gate), `backfill_cursor` JSON + `backfill_done` (the unbounded-history walk), `status` (`ok`/`private`/`not_found`/`error` — surfaced to the member) + `status_detail` |
 | External teams (shared across members) | `pd_teams` | Deterministic PK `provider:external_team_id` (also the `/teams/<id>/` route id), unique `(provider, external_team_id)`; `name`, `game` (provider's display name), `logo_url`, `url` (provider page), `roster_refreshed_at` (roster rewrites are budgeted per tick) |
-| Provider rosters | `pd_team_members` | `team_id` → `pd_teams.id`; provider handles (`player_external_id`, `handle`, `avatar_url`) and a normalized `role` (`leader`/`captain`/`member`). Rewritten atomically per team in one `db.batch` |
-| Member ↔ team links | `pd_team_links` | Deterministic PK `user_id:team_id`; the member's membership set per provider, rewritten per sync. Also the **authorization** to open an external team's detail page |
-| Match history | `pd_matches` | Upsert key unique `(user_id, provider, external_match_id)`; parsed columns only, no raw payload (the backfill is unbounded): `game`, `competition_name`, `round_text`, the member's side (`team_external_id` — attributes a match to a `pd_teams` row — + `team_name`), opponent, `score_for`/`score_against`, `result` (`win`/`loss`/`draw`/null), normalized `status`, `started_at`/`finished_at`, provider `url`. Indexes: `(user_id, started_at)` for the Match Data tab, `(provider, team_external_id, started_at)` for team detail |
+| Provider rosters | `pd_team_members` | `team_id` → `pd_teams.id` (enforced); provider handles (`player_external_id`, `handle`, `avatar_url`) and a normalized `role` (`leader`/`captain`/`member`). Rewritten atomically per team in one `db.batch` |
+| Member ↔ team links | `pd_team_links` | Deterministic PK `user_id:team_id`; `team_id` → `pd_teams.id` (enforced); the member's membership set per provider, rewritten per sync. Also the **authorization** to open an external team's detail page |
+| Match history | `pd_matches` | Upsert key unique `(user_id, provider, external_match_id)`; `(user_id, provider)` → `pd_sync` (enforced: a match belongs to the member's sync row for that provider, so it cannot outlive an unlinked provider); parsed columns only, no raw payload (the backfill is unbounded): `game`, `competition_name`, `round_text`, the member's side (`team_external_id` — attributes a match to a `pd_teams` row when that team is stored; **not** a foreign key, because most matches name a pickup team that is not, 176 of 186 rows in December 2026 — + `team_name`), opponent, `score_for`/`score_against`, `result` (`win`/`loss`/`draw`/null), normalized `status`, `started_at`/`finished_at`, provider `url`. Indexes: `(user_id, started_at)` for the Match Data tab, `(provider, team_external_id, started_at)` for team detail |
 
 Relational form:
 
@@ -259,9 +287,9 @@ PD_SYNC(*id, user_id, provider, external_id, handle?, meta?, poll_chunk,
         status_detail?)
 PD_TEAMS(*id, provider, external_team_id, name, game?, logo_url?, url?,
          roster_refreshed_at?)
-PD_TEAM_MEMBERS(*id, team_id, player_external_id?, handle?, role?, avatar_url?)
-PD_TEAM_LINKS(*id, user_id, team_id, provider)
-PD_MATCHES(*id, user_id, provider, external_match_id, game?, competition_name?,
+PD_TEAM_MEMBERS(*id, team_id→PD_TEAMS, player_external_id?, handle?, role?, avatar_url?)
+PD_TEAM_LINKS(*id, user_id, team_id→PD_TEAMS, provider)
+PD_MATCHES(*id, (user_id, provider)→PD_SYNC, external_match_id, game?, competition_name?,
            round_text?, team_external_id?, team_name?, opponent_team_id?,
            opponent_name?, score_for?, score_against?, result?, status,
            started_at?, finished_at?, url?)
@@ -273,6 +301,28 @@ single `WHERE user_id = ?`; team views dedupe by `external_match_id` in app
 code). The `ow-data` repo's mirror copies now also include
 `lib/player-data-shared.ts` + `lib/player-data-sync.ts`. See the root
 `CLAUDE.md` ("Cross-provider player data").
+
+### FACEIT scouting (`faceit_*`)
+
+Six more tables in the same database belong to the **`ow-data`** repo (its
+`src/faceit-schema.ts` and `drizzle-faceit/` migrations, tracked in
+`d1_migrations_faceit`); the Commons only reads them, through the typing mirror
+[db/faceit-schema.ts](faceit-schema.ts). Their links, enforced since ow-data's
+`0004`:
+
+```text
+FACEIT_PLAYERS(*player_id, nickname, …)
+FACEIT_MATCHES(*match_id, …)
+FACEIT_MATCH_PLAYERS(*id, match_id→FACEIT_MATCHES, player_id→FACEIT_PLAYERS, …)
+FACEIT_MATCH_ROUNDS(*id, match_id→FACEIT_MATCHES, round_index, …)
+FACEIT_SCOUT_TEAMS(*team_id, name, …)
+FACEIT_SCOUT_TEAM_MATCHES(*id, team_id→FACEIT_SCOUT_TEAMS, match_id→FACEIT_MATCHES)
+```
+
+`faceit_scout_team_matches` is the link table of a many-to-many (a team has
+many matches, a match two teams). A new `faceit_*` column or link goes in the
+ow-data repo first and is mirrored here to read it; never generate a Commons
+migration for these tables.
 
 The source of truth is the Drizzle schema in [`db/schema.ts`](schema.ts). SQL
 migrations are generated by `drizzle-kit` into [`drizzle/`](../drizzle) and

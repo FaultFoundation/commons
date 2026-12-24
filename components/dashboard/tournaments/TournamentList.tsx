@@ -294,6 +294,9 @@ export function TournamentList({
   preset = null,
   syncUrl = false,
   frame,
+  stateKey = LIST_STATE_KEY,
+  startState,
+  noHero = false,
 }: TournamentListSource & {
   initialLayout: TournamentLayout;
   follows?: string[];
@@ -310,6 +313,18 @@ export function TournamentList({
       outside it, as its own bar above: it follows this component's filter
       state, so it has to be rendered here, but it is not part of the bubble. */
   frame?: (body: ReactNode) => ReactNode;
+  /** Where the head bar's state is remembered. The main list, the pinned Home
+      tile and the Series tab share one key on purpose. A page that lists
+      only PART of the catalog (an organizer's page) passes null: a game
+      filter remembered from the main list would empty it, and its own
+      choices would leak back. */
+  stateKey?: string | null;
+  /** The state such a page opens in (an organizer with nothing running opens
+      on All, not on an empty Active view). */
+  startState?: ListState;
+  /** No featured tile: every tournament is an ordinary tile (an organizer's
+      page, where the page's own header is the hero). */
+  noHero?: boolean;
 }) {
   // The head bar's whole state, restored from the member's last visit (see
   // lib/view-state.ts). Filtering stays a plain .filter() over the list in the
@@ -317,9 +332,9 @@ export function TournamentList({
   //
   // With a URL filter the fallback is that filter, so the server renders the
   // filtered list — the HTML a search engine reads for /tournaments/?game=….
-  const fallback = useMemo(() => fallbackListState(preset), [preset]);
+  const fallback = useMemo(() => startState ?? fallbackListState(preset), [preset, startState]);
   const [state, setState, restored] = usePersistentState<ListState>(
-    LIST_STATE_KEY,
+    stateKey,
     fallback,
     reviveListState,
   );
@@ -506,9 +521,9 @@ export function TournamentList({
       now,
       today: startOfTodayMs(),
       // No hero on a phone, so its tournament keeps its place in the list.
-      hero: !phone,
+      hero: !phone && !noHero,
     });
-  }, [all, initial, view, filters, state.games, pageSize, page, shownLayout, follows, phone]);
+  }, [all, initial, view, filters, state.games, pageSize, page, shownLayout, follows, phone, noHero]);
   const waiting =
     !all &&
     !(
@@ -851,7 +866,7 @@ function TournamentLink({
 }
 
 function metaFor(t: TournamentListEntry): string {
-  if (t.league) return `${t.league.tournaments} tournaments`;
+  if (t.league) return `${t.league.tournaments} ${t.league.tournaments === 1 ? "tournament" : "tournaments"}`;
   if (t.source) {
     return t.entrantCount ? `${t.entrantCount} entrants` : "";
   }

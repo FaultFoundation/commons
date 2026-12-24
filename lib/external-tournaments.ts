@@ -27,7 +27,7 @@ import {
   leagueTournaments,
 } from "@/db/cen-schema";
 import { getCenDb } from "@/lib/cen-db";
-import { leagueosParent } from "@/lib/discovery-shared";
+import { discoveryId, leagueosParent, organizerIdentity, profilePath } from "@/lib/discovery-shared";
 import { storedLeagueProfileId } from "@/lib/stored-leagues-shared";
 import {
   outboundImage,
@@ -410,6 +410,10 @@ export type ExternalTournamentDetail = {
       when the platform gave none; never a stand-in) and how many stored
       tournaments and games carry this organizer. Null with no organizer. */
   organizerCard?: { logoUrl: string | null } | null;
+  /** The organizer's page on THIS site (a path), keyed on the organizer's
+      account on the platform, never its name. Null when the tournament
+      stores no organizer account: the bubble is then not a link, as before. */
+  organizerPage?: string | null;
   /** Social/external links (Facebook, Discord, org site…); empty when none. */
   links: { label: string; url: string }[];
   /** Extra graphics beyond the hero banner (schedules, sponsors); empty=none. */
@@ -1094,6 +1098,26 @@ function toBits(value: unknown): number | null {
  * league only once two of its tournaments are linked. Its own read, outside
  * the detail batch.
  */
+/**
+ * The organizer's page on this site, for a tournament's organizer bubble and
+ * its "Organized by" line.
+ *
+ * The page is keyed on the organizer's ACCOUNT on the platform (the address
+ * of its page there, the same key the list's organizer grouping uses:
+ * `organizerIdentity`), never on its name, so two organizers with one name
+ * are two pages. On LeagueOS the organizer is the league, so the link is the
+ * league's page. With no account stored there is no page to link.
+ */
+export function organizerPagePath(
+  source: string,
+  organizerUrl: string | null,
+  leagueProfileId: string | null,
+): string | null {
+  if (source === "leagueos") return leagueProfileId ? profilePath(leagueProfileId) : null;
+  const identity = organizerIdentity({ source, organizerUrl } as Parameters<typeof organizerIdentity>[0]);
+  return identity ? profilePath(discoveryId("organization", identity)) : null;
+}
+
 async function tournamentLeague(
   db: NonNullable<ReturnType<typeof getCenDb>>,
   t: { id: string; source: string; sourceTournamentId: string; organizer: string | null },
@@ -1384,6 +1408,7 @@ export const readExternalTournament = cache(async function readExternalTournamen
       // different pages.
       organizer: t.organizer,
       organizerUrl: outboundLink(t.organizerUrl),
+      organizerPage: organizerPagePath(t.source, outboundLink(t.organizerUrl), league?.profileId ?? null),
       organizerCard,
       league,
       links: [...parseLinkList(t.links), ...extraLinks],

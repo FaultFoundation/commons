@@ -110,7 +110,9 @@ missing tournament told apart from an unreachable cen-sql), `outbound-links`
 (a link's standing as listed, unlisted or blocked: lookalike domains,
 credentials in an address, shorteners; what the Markdown renderer does with
 each, including the description that was live; and which clicks the
-leaving-the-site warning holds), and the
+leaving-the-site warning holds), `ow-links` (the migration that declares the
+links inside ow-player-data: every row, column and index kept, a row that
+points at nothing stops it, and the order the two writers must write in), and the
 legacy import's own
 `migrate-legacy-bot-data`. The
 `leagueos` suite also renders the Series tab (which leagues it lists under a
@@ -1418,7 +1420,7 @@ normalized model.
 
 **The live cen-sql schema is owned by the SCRAPER, not this repo.** Production
 cen-sql is migrated by `cen-news-notifications/migrations/` (its
-`db:migrate:remote`, latest `0020_page_data`); the Commons
+`db:migrate:remote`, latest `0022_declared_links`); the Commons
 `drizzle-cen/` (`npm run db:cen:*`) is a **read-side mirror** — it shapes the
 LOCAL dev DB and lets the Drizzle schema in `db/cen-schema.ts` typecheck, nothing
 more. The two histories share only `0000`/`0001` then diverge, so **never run
@@ -1463,6 +1465,20 @@ the Commons reads the result instead of inferring a series from every title
 before the migration**: with no tables the read throws and is caught, with
 empty ones it returns nothing, and either way the list groups as it did.
 
+**Scraper migration `0022` ("declared links", December 2026) changes nothing
+the Commons reads.** It is step 1 of the approved plan "Database
+relationships: findings and plan" (2026-12-23; the order of work and the
+table map are in that document): the columns that already held another
+table's key, with every stored row matching, became enforced foreign keys.
+In cen-sql that is twenty links (the league tables to `leagues`, the Discord
+intake tables to each other, organizer accounts and entries to `ext_people`).
+No column and no row changed, so nothing is mirrored and every read here
+works on a cen-sql with or without it. The plan's later steps DO change what
+the Commons reads (shared `games` / `platforms` / `schools` lists, a parent
+`tournaments` table above the per-game rows, an `ext_entrants` table in
+place of the names copied onto matches and standings): each ships with its
+Commons change.
+
 **The Details panel's page facts** (`ExternalTournamentDetail.facts`,
 `tournamentFacts` in lib/external-tournaments.ts) are more of `0020`, mirrored
 in drizzle-cen `0021`: played online or in person, venue, team size, entrant
@@ -1506,7 +1522,8 @@ stat is just how many tournaments state one.
   count the filtered rows, so a tile said "2 games" beside three open ones.)
 - **The share bar's social icons are the tournament's or league's own
   accounts** ([ShareBar](components/dashboard/tournaments/ShareBar.tsx)):
-  one icon per platform that has a STORED link (through `outboundLink`), never
+  one icon per platform (Discord, Instagram, X, Twitch, YouTube, TikTok,
+  Bluesky, LinkedIn, Facebook) that has a STORED link (through `outboundLink`), never
   a guessed address or our own account. They used to share our page to each
   platform. With no stored link the bar is the Share button alone.
 - **The organizer bubble in a tournament's banner** (`.ff-orgcard` in
@@ -1517,15 +1534,54 @@ stat is just how many tournaments state one.
   tall as the title's text, one row or two, and its right edge is the
   content's right edge. On a phone it is the first thing under the art, edge
   to edge with the button below, and exactly as tall as one stat block. The
-  markup holds both copies and CSS shows one. It links where "Organized by"
-  links (the organizer's page on the platform, through `outboundRel`) until
-  the Commons has organizer pages. The logo is the platform's upload on the
+  markup holds both copies and CSS shows one. It links to the organizer's page on this site (next bullet), as the
+  Details panel's "Organized by" line does. The logo is the platform's upload on the
   organizer's profile (`ext_organizers.logo_url`, found by
   `ext_tournaments.organizer_id`, drizzle-cen `0023`); with none stored it is
   the organizer page design's default, the name's initials on the brand
   yellow. `tournamentOrganizer` (lib/external-tournaments.ts) reads the logo
   outside the detail batch. Symmetry as a site-wide rule is in
   [docs/dashboard-guide.md](docs/dashboard-guide.md#symmetry).
+- **An organizer has a page on this site, and the organizer bubble links to
+  it** (owner, 2026-12-22: "the organizer link should link to our own
+  organizer page"). It is the profile route with an organization id
+  (`/tournaments/discovery/organization:<source>:<account page>/`), rendered
+  by [OrganizerView](components/dashboard/series/OrganizerView.tsx):
+  - **One page per organizer ACCOUNT on a platform, never per name.** The key
+    is the address of the account's page on the platform
+    (`organizerIdentity`), the same key the list build groups by, so the link
+    a tournament carries (`organizerPagePath`, lib/external-tournaments.ts)
+    and the page's membership cannot disagree. Matching one organizer across
+    platforms is not approved: start.gg and FACEIT are two pages. On LeagueOS
+    the organizer is the league, so the bubble opens the league page. A
+    tournament with no organizer account stored has a bubble that is not a
+    link.
+  - **Built to the approved "Organizer page" drawing** (owner, 2026-12-22:
+    "make it largely 1:1"). The header is one bubble: a banner (the
+    organizer's own, else the default wave art, `OrganizerDefaultBanner`,
+    which is the default for organizers and nothing else), the logo
+    overlapping the banner's lower left edge (the initials default when none
+    is stored), the name with the organizer's description under it as a
+    tagline, and on the right the share button and the organizer's own
+    social icons. The last icon is the account's page on its platform
+    (`ShareBar`'s `platform`): the way out, kept small. No Follow, no Claim,
+    no Details panel, nothing about the person behind the account
+    (`person_id` is not read).
+  - **The tagline is at most two rows**; a long description gets "Read
+    more", which opens the whole text in place. With none stored there is no
+    tagline. An About bubble beside a Details panel was considered and not
+    used: on live data 47% of stored organizer profiles had a description
+    and 32 of 669 ran past a line, under the owner's "more than half" bar.
+  - **Its tournaments are the main list itself** (`TournamentList` with
+    `stateKey={null}` and `noHero`: the tiles, search bar, view pills and
+    Filter, no featured tile), so a league of theirs is one tile. The state
+    is not remembered and not shared with the main list; with nothing
+    running it opens on All.
+  - The logo, banner, description and social links are the platform's record
+    of the account (`getOrganizerRecord`, lib/league.ts, found by
+    `ext_tournaments.organizer_id`). Stored profiles cover only part of the
+    organizer accounts, so many pages show the defaults.
+  - Public and noindex, like a league page.
 - **Under the banner art, tablet and desktop get exactly two rows**: one line
   of facts, then "View on …" with the icons. The facts never wrap: one that
   does not fit is clipped off the end of the line, and every fact is also in
@@ -1957,6 +2013,25 @@ the only game today; Match Data is the cross-provider match history (next sectio
   tick in one day produce ONE row. The **Commons owns the schema/migrations**; the
   poller keeps a **column-compatible copy** of `db/ow-schema.ts` + `lib/overfast.ts`
   (+ the player-data mirrors, next section) and only reads/writes rows.
+- **The links inside this database are enforced, so write order is
+  load-bearing** (drizzle-ow `0002` for `ow_*` / `pd_*`, ow-data's
+  drizzle-faceit `0004` for `faceit_*`; December 2026). A snapshot belongs to
+  an `ow_players` row, a roster row and a team link to a `pd_teams` row, a
+  member's match to that member's `pd_sync` row for the provider, a FACEIT
+  scoreboard row to its match and its player. D1 checks a foreign key at each
+  statement of a batch, so **the parent is written first and removed last**:
+  `captureSnapshot` upserts the registry row before the snapshot, and
+  unlinking a provider deletes the matches and team links before the sync
+  row. The orders used before are ones the database now refuses.
+  **Nothing cascades**: no delete removes a row in another table, it is
+  refused while a row still points at it. A new write to these tables has to
+  keep the order; `scripts/ow-links.test.mjs` (and the ow-data repo's tests)
+  pin it. `pd_matches.team_external_id` is deliberately NOT a foreign key:
+  most matches name a pickup team that is not a stored team. A `user_id`
+  still crosses to website-sql, which no foreign key can check.
+  **Deploy order for a link migration: the code first, then the migration.**
+  Code that writes parents first works with or without the links; the old
+  order does not work with them.
 - **The public-profile gate.** OverFast only reads a career profile set to public.
   `getOwVisibility` (TTL-cached in the registry, mirroring `connectReachability`)
   classifies `public | private | not_found | unknown` from `/stats/summary`; the
@@ -2117,7 +2192,11 @@ the ownership is **the reverse of everything else here**.
   ow-data repo's `drizzle-faceit/*.sql` once; prod already has them.) A schema
   change there therefore ships as: migrate the shared D1 from the ow-data repo,
   deploy `ow-data`, then deploy the Commons — the mirror only types reads, so the
-  Commons cannot create what it is missing.
+  Commons cannot create what it is missing. (The one exception so far is
+  ow-data's `0004`, which adds no column, only enforced links: there the
+  Worker that writes players before their scoreboard rows deploys first, and
+  the migration follows.) The mirror declares those links too, so it says what
+  the database holds.
 - **Read directly, trigger over HTTP.** The Commons reads `faceit_*` straight off
   the OW binding ([lib/faceit-scouting.ts](lib/faceit-scouting.ts) over
   `getOwDb()`) — the same "read the rows the Worker wrote" relationship the

@@ -225,8 +225,11 @@ export async function captureSnapshot(
         },
       });
     // D1 has no interactive transactions; batch keeps both writes to one round
-    // trip (see CLAUDE.md — use db.batch, never transaction()).
-    await db.batch([insert, upsert]);
+    // trip (see CLAUDE.md — use db.batch, never transaction()). The registry
+    // row goes FIRST: a snapshot belongs to a registered player, the link is
+    // enforced (drizzle-ow 0002), and on a member's first capture that row
+    // may not exist until this upsert makes it.
+    await db.batch([upsert, insert]);
   } catch (error) {
     console.error("ow captureSnapshot failed:", error);
   }

@@ -22,6 +22,13 @@ import {
 // in the ow-data repo's faceit-schema.ts, mirror it HERE — never generate a
 // migration for these tables on the Commons side.
 //
+// The links between these tables are enforced by the database since ow-data's
+// migration 0004 (December 2026): a scoreboard row and a map row belong to a
+// stored match, a scoreboard row to a stored player, a team's match link to a
+// stored team and match. They are declared below so this copy says what the
+// database holds; the Commons only reads these tables, so nothing here depends
+// on them.
+//
 // The subsystem: a search-driven cache keyed by FACEIT identity (any player, not
 // a linked member — the Scouting tab looks up opponents). The Commons search box
 // triggers a collection on the ow-data Worker (POST /faceit/search) and then
@@ -159,7 +166,9 @@ export const faceitMatchRounds = sqliteTable(
   {
     /** Deterministic `${matchId}:${roundIndex}`. */
     id: text("id").primaryKey(),
-    matchId: text("match_id").notNull(),
+    matchId: text("match_id")
+      .notNull()
+      .references(() => faceitMatches.matchId),
     /** 1-based position in the series (the order the maps were played). */
     roundIndex: integer("round_index").notNull(),
     mapId: text("map_id"),
@@ -192,8 +201,14 @@ export const faceitMatchPlayers = sqliteTable(
   "faceit_match_players",
   {
     id: text("id").primaryKey(),
-    matchId: text("match_id").notNull(),
-    playerId: text("player_id").notNull(),
+    matchId: text("match_id")
+      .notNull()
+      .references(() => faceitMatches.matchId),
+    /** Every participant has a faceit_players row: a searched player's, or the
+     *  seed written for an opponent seen in the match. */
+    playerId: text("player_id")
+      .notNull()
+      .references(() => faceitPlayers.playerId),
     nickname: text("nickname"),
     avatarUrl: text("avatar_url"),
     faction: text("faction"),
@@ -245,8 +260,13 @@ export const faceitScoutTeams = sqliteTable("faceit_scout_teams", {
   listDone: integer("list_done", { mode: "boolean" }).notNull().default(false),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
+/** Which matches a searched team played: the link table between a team and
+ *  the shared match rows (one team has many matches, one match two teams). */
 export const faceitScoutTeamMatches = sqliteTable("faceit_scout_team_matches", {
   id: text("id").primaryKey(),
-  teamId: text("team_id").notNull(),
-  matchId: text("match_id").notNull(),
-}, (t) => [index("faceit_scout_team_matches_team_idx").on(t.teamId)]);
+  teamId: text("team_id").notNull().references(() => faceitScoutTeams.teamId),
+  matchId: text("match_id").notNull().references(() => faceitMatches.matchId),
+}, (t) => [
+  index("faceit_scout_team_matches_team_idx").on(t.teamId),
+  index("faceit_scout_team_matches_match_idx").on(t.matchId),
+]);

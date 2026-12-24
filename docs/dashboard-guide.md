@@ -1733,6 +1733,22 @@ Tournaments, Schedule, Weekly Roundup, a league page, a tournament page and
 sign-in. The local data is thin, so a name that only real data makes long can
 still slip through: when one is found, add its class to the shared clamp.
 
+#### Organizer pages
+
+An organizer's page is `/tournaments/discovery/organization:<source>:<account page>/`
+(`OrganizerView`). A tournament's organizer bubble and its "Organized by"
+line link to it. One page per organizer account on a platform, keyed on the
+account and never the name. It follows the approved
+"Organizer page" drawing: one header bubble with a banner (the organizer's
+own, else the default wave art), the logo overlapping the banner's lower left
+edge (the initials default when none is stored), the name, the organizer's
+description as a tagline of at most two rows ("Read more" opens a long one in
+place), and the share button with the organizer's own social icons, the last
+of which is the account's page on its platform. Under it the main list's own
+component lists that organizer's tournaments, with its search bar and filters,
+no featured tile, and one tile per league. No Follow, Claim or Details panel,
+and nothing about the person behind the account.
+
 #### Symmetry
 
 **Things that sit together share their size and their edges** (owner,

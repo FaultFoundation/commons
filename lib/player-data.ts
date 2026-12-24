@@ -112,14 +112,9 @@ async function ensurePdSyncRows(userId: string): Promise<void> {
         );
       }
     } else if (row) {
-      stmts.push(db.delete(pdSync).where(eq(pdSync.id, row.id)));
-      stmts.push(
-        db
-          .delete(pdTeamLinks)
-          .where(
-            and(eq(pdTeamLinks.userId, userId), eq(pdTeamLinks.provider, provider)),
-          ),
-      );
+      // What points at the sync row goes first, the sync row last: a match
+      // belongs to it and the link is enforced (drizzle-ow 0002), so deleting
+      // the sync row while its matches are still there is refused.
       stmts.push(
         db
           .delete(pdMatches)
@@ -127,6 +122,14 @@ async function ensurePdSyncRows(userId: string): Promise<void> {
             and(eq(pdMatches.userId, userId), eq(pdMatches.provider, provider)),
           ),
       );
+      stmts.push(
+        db
+          .delete(pdTeamLinks)
+          .where(
+            and(eq(pdTeamLinks.userId, userId), eq(pdTeamLinks.provider, provider)),
+          ),
+      );
+      stmts.push(db.delete(pdSync).where(eq(pdSync.id, row.id)));
     }
   }
 

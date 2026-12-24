@@ -4749,6 +4749,20 @@ a.ff-dash__link--brand:hover {
 .ff-thero__title.ff-two-rows {
   font-size: calc(clamp(1.6rem, 4vw, 2.3rem) * var(--ff-fit, 1));
 }
+/* A clamped box hides what overflows it, and that includes the tails of g, p
+   and y on its last line when the line is tight (the hero title's 1.08 cut
+   them, 2026-12-22). Every clamped name gets a line tall enough for its
+   descenders; a new class added to the list above inherits this floor. */
+.ff-two-rows,
+.ff-thero__title.ff-two-rows,
+.ff-orgcard__name,
+.ff-orgcard--banner .ff-orgcard__name,
+.ff-stat__value,
+.ff-dialog__title,
+.ff-daypop__title {
+  line-height: 1.25;
+  padding-bottom: 0.06em;
+}
 .ff-thero__body {
   display: flex;
   flex-direction: column;
@@ -4806,7 +4820,7 @@ a.ff-orgcard:hover { color: #fff; filter: brightness(1.12); }
 .ff-orgcard--banner .ff-orgcard__label { font-size: 9px; line-height: 1.1; }
 .ff-orgcard--banner .ff-orgcard__name {
   font-size: 14px;
-  line-height: 1.15;
+  line-height: 1.25;
   -webkit-line-clamp: 1;
   line-clamp: 1;
 }
@@ -4865,6 +4879,79 @@ a.ff-orgcard:hover { color: #fff; filter: brightness(1.12); }
   .ff-orgcard--body .ff-orgcard__logo { align-self: stretch; width: 44px; height: auto; border-radius: 0; border: 0; border-right: 1px solid rgba(255, 255, 255, 0.14); font-size: 15px; }
   .ff-orgcard--body .ff-orgcard__name { -webkit-line-clamp: 1; line-clamp: 1; }
   .ff-tview .ff-thero__actions > .ff-btn { flex: 1 1 100%; justify-content: center; }
+}
+/* An organizer's page (OrganizerView), to the approved drawing: one bubble
+   with a banner, the logo overlapping the banner's lower left edge, the name
+   and tagline, and the share and social icons on the right. */
+.ff-orghero {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  margin-bottom: 20px;
+}
+.ff-orghero__banner { position: relative; height: 150px; background: #0a4a86; }
+.ff-orghero__art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ff-orghero__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 20px;
+  padding: 0 24px 20px;
+}
+.ff-orghero__logo {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 96px;
+  height: 96px;
+  margin-top: -44px;
+  border-radius: 20px;
+  border: 4px solid #0f3e70;
+  background: #0a1322;
+  object-fit: cover;
+}
+.ff-orghero__logo--initials {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffee58;
+  color: #001d3d;
+  font-size: 33px;
+  font-weight: 800;
+}
+.ff-orghero__text { flex: 1 1 320px; min-width: 0; padding-top: 14px; }
+/* No tagline: the name sits level with the middle of the part of the logo
+   below the banner, so the row stays even. */
+.ff-orghero__text--bare { padding-top: 10px; }
+.ff-orghero__name.ff-two-rows {
+  margin: 0 0 2px;
+  font-size: calc(28px * var(--ff-fit, 1));
+  font-weight: 800;
+}
+.ff-orghero__tagline { margin: 0; color: #dfe9f4; }
+.ff-orghero__about { color: #dfe9f4; }
+.ff-orghero__about > :first-child { margin-top: 0; }
+.ff-orghero__more {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ff-accent, #ffee58);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ff-orghero__actions { display: flex; align-items: center; padding-top: 18px; }
+@media (max-width: 767.98px) {
+  .ff-orghero__banner { height: 110px; }
+  .ff-orghero__row { padding: 0 16px 16px; gap: 8px 14px; }
+  .ff-orghero__logo { width: 76px; height: 76px; margin-top: -34px; border-radius: 16px; }
+  .ff-orghero__logo--initials { font-size: 26px; }
+  .ff-orghero__text { flex-basis: 0; padding-top: 8px; }
+  .ff-orghero__actions { flex: 1 1 100%; padding-top: 0; }
 }
 .ff-thero__desc {
   margin: 0;

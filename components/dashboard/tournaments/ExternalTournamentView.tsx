@@ -1,7 +1,7 @@
 import { TournamentBannerImage } from "./TournamentBannerImage";
 import Link from "next/link";
 import { TwoRows } from "@/components/TwoRows";
-import { outboundRel } from "@/lib/outbound-links";
+import { organizerInitials } from "@/lib/discovery-shared";
 import { LocalDateTime } from "@/components/LocalDateTime";
 import { DetailsPanel } from "./DetailsPanel";
 import { TOURNAMENT_FORMAT_LABELS } from "@/lib/tournaments-shared";
@@ -72,13 +72,6 @@ function statusLabel(status: string): string {
     TOURNAMENT_STATUS_LABELS[status as keyof typeof TOURNAMENT_STATUS_LABELS] ??
     status
   );
-}
-
-/** Up to two initials of an organizer's name, for the default logo tile. */
-function organizerInitials(name: string): string {
-  const words = name.trim().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const letters = words.length >= 2 ? [words[0], words[1]].map((w) => [...w][0]) : [...(words[0] ?? "")].slice(0, 2);
-  return letters.join("").toUpperCase() || "?";
 }
 
 /** A date and time for the Details panel, in the visitor's own zone
@@ -795,15 +788,12 @@ export function ExternalTournamentView({
   if (tournament.organizer) {
     details.push({
       label: "Organized by",
-      node: tournament.organizerUrl ? (
-        <a
-          href={tournament.organizerUrl}
-          target="_blank"
-          rel="noreferrer noopener"
-          data-ga-link="organizer"
-        >
-          {tournament.organizer} ↗
-        </a>
+      // Our own organizer page (owner, 2026-12-22). The platform's page is
+      // one click further, on that page ("View on start.gg").
+      node: tournament.organizerPage ? (
+        <Link href={tournament.organizerPage} prefetch={false}>
+          {tournament.organizer}
+        </Link>
       ) : (
         tournament.organizer
       ),
@@ -829,9 +819,9 @@ export function ExternalTournamentView({
 
   // The organizer bubble (owner-approved drawing C, 2026-12-22): a raised
   // card in the banner's free space on the right; on a phone it sits right
-  // under the banner art, above the facts. It links where "Organized by"
-  // links (the organizer's page on the platform, through the outside-link
-  // rules) until the Commons has organizer pages of its own. With no stored
+  // under the banner art, above the facts. It links to the organizer's page
+  // on this site (OrganizerView), as "Organized by" does; with no organizer
+  // account stored it is not a link. With no stored
   // logo it is the name-only version: no logo is invented.
   const card = tournament.organizerCard;
   const bubbleInner = tournament.organizer ? (
@@ -852,23 +842,17 @@ export function ExternalTournamentView({
         <span className="ff-stat__label ff-orgcard__label">Organized by</span>
         <span className="ff-stat__value ff-orgcard__name">{tournament.organizer}</span>
       </span>
-      {tournament.organizerUrl ? (
+      {tournament.organizerPage ? (
         <svg className="ff-orgcard__chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M9 6l6 6-6 6" />
         </svg>
       ) : null}
     </>
   ) : null;
-  const organizerBubble = (place: "banner" | "body") => !bubbleInner ? null : tournament.organizerUrl ? (
-    <a
-      className={`ff-orgcard ff-orgcard--${place}`}
-      href={tournament.organizerUrl}
-      target="_blank"
-      rel={outboundRel(tournament.organizerUrl)}
-      data-ga-link="organizer"
-    >
+  const organizerBubble = (place: "banner" | "body") => !bubbleInner ? null : tournament.organizerPage ? (
+    <Link className={`ff-orgcard ff-orgcard--${place}`} href={tournament.organizerPage} prefetch={false}>
       {bubbleInner}
-    </a>
+    </Link>
   ) : (
     <div className={`ff-orgcard ff-orgcard--${place}`}>{bubbleInner}</div>
   );

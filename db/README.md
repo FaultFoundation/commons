@@ -43,6 +43,35 @@ scraper's `0019` also adds foreign keys, unique indexes and its run log
 (`cen_runs`, `cen_run_errors`); none of those are mirrored here, and the Commons
 never reads the run tables.
 
+**Scraper migrations `0027` to `0029` ("entrants"), December 2026, are not
+mirrored either.** The second half of step 4: cen-sql gains `ext_entrants`
+(one row for each team or player entered in an event, id `<event row
+id>:<the platform's entrant id>`) and links to it from standings, entries and
+match sides, plus a link from a match to the stored match that feeds each
+slot. New columns and one new table only. The entrant names, logos and school
+text the Commons reads on `ext_matches` and `ext_standings` stay as they are
+until step 5, and a match stored before these migrations has no side link
+until the scraper next reads its tournament.
+
+**Scraper migrations `0025` ("tournaments") and `0026` ("evidence"),
+December 2026, are not mirrored either.** The first half of step 4 of the same
+plan: cen-sql gains a `tournaments` table (one row for each real tournament,
+above the per-game `ext_tournaments` rows that the Commons reads; its id is
+`<source>:<source_tournament_id>`) and a link to it from each per-game row,
+league link, circuit stop and platform league event, and `match_evidence`
+becomes `league_tournament_evidence` and `circuit_league_evidence`. All of it
+is new columns and new tables. The columns the Commons reads are untouched
+until step 5, when the mirror and the reads change together.
+
+**Scraper migration `0024` ("event links", December 2026) is not mirrored
+either.** It is step 3 of the same plan: the scraper updates a tournament's
+events, matches and standings in place (a row a read still holds keeps its id
+and is written over; only the rows a read no longer holds are removed), and
+the two people tables the Commons never declares (`ext_participants`,
+`ext_people_sync`) are linked to their event and their tournament. No column
+the Commons reads changes, and a tournament's stored rows after a write are
+the same as before.
+
 **Scraper migration `0023` ("shared lists", December 2026) is not mirrored
 either, and the Commons reads none of it yet.** It gives cen-sql its copies of
 the platform and game lists (`platforms`, `games`, `game_aliases`, the same ids
@@ -402,6 +431,18 @@ BOT_API_SECRET=              # shared with the Discord bot; gates the ticket
 
 ## Schema, migrations & seeding
 
+**How every table is linked (owner, 2026-12-24: "how all existing databases
+and new ones should be built").** Every table has a unique id, everything that
+relates is linked by a foreign key, and every foreign key is written as a
+table-level clause, `FOREIGN KEY (x) REFERENCES y(id)`, never on the column
+(`x TEXT REFERENCES y(id)`). The database enforces both forms the same, but
+the Cloudflare dashboard's schema diagram draws a line only for the
+table-level one, and that diagram is how the owner checks that tables are
+related. The catch: `ALTER TABLE ... ADD COLUMN ... REFERENCES` can only write
+the column form (Drizzle generates exactly that for an added column), so a new
+link on an existing table means rebuilding the table, and a table can only be
+rebuilt together with every table that points at it.
+
 ```bash
 npm run db:generate         # db/schema.ts change -> new SQL file in drizzle/
 npm run db:migrate:local    # apply to the local D1 (.wrangler/state)
@@ -505,7 +546,8 @@ college per school). A school that lists two email domains can have two
 domain; production had one such pair when migration `0026` ran). The migration
 links neither, because nothing says which row is the school's college; the
 code links whichever is next picked from the directory, and the other stays
-unlinked until the two are merged by hand. `schools` is the full ~10k-row
+unlinked. The two rows are not merged (owner, 2026-12-24): duplicates like
+these get relationship associations later, as organizers do. `schools` is the full ~10k-row
 directory, with permanent ids since December 2026. Teams carry **no owner column**: permission
 lives entirely on `team_members.role`, deleting a team with several managers
 goes through a `team_delete_requests` / `team_delete_votes` vote, and disbanding

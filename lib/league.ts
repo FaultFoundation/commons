@@ -95,6 +95,53 @@ export const getLeagueRecord = cache(
 );
 
 /**
+ * The platform's own record of the organizer ACCOUNT behind a tournament:
+ * its logo, its words about itself, its page and its links. Found by the
+ * account id the tournament row carries (`ext_tournaments.organizer_id`),
+ * never by name. Null when the row names no account, the profile pass has
+ * not stored one, or the read fails: the page then shows its default logo
+ * and no About, and nothing stands in.
+ *
+ * The person behind an account (`ext_organizers.person_id`, `ext_people`) is
+ * not read here or anywhere: an organizer page shows the account, not the
+ * person.
+ */
+export const getOrganizerRecord = cache(
+  async (tournamentRowId: string): Promise<LeagueRecord | null> => {
+    const db = getCenDb();
+    if (!db) return null;
+    try {
+      const [t] = await db
+        .select({ source: extTournaments.source, organizerId: extTournaments.organizerId })
+        .from(extTournaments)
+        .where(eq(extTournaments.id, tournamentRowId))
+        .limit(1);
+      const organizerId = text(t?.organizerId);
+      // On a cen-sql without the column D1 answers with the column's own
+      // name; that finds no profile, which is the right answer.
+      if (!t || !organizerId) return null;
+      const [row] = await db
+        .select()
+        .from(extOrganizers)
+        .where(eq(extOrganizers.id, `${t.source}:${organizerId}`))
+        .limit(1);
+      if (!row) return null;
+      return {
+        name: text(row.name),
+        bannerUrl: art(row.bannerUrl),
+        logoUrl: art(row.logoUrl),
+        description: text(row.description),
+        url: outboundLink(text(row.url)),
+        links: links(row.linksJson),
+      };
+    } catch (error) {
+      console.error("getOrganizerRecord failed:", error);
+      return null;
+    }
+  },
+);
+
+/**
  * What a league's tournaments state about cost and prizes, for its header.
  *
  * Nothing here is a total the data cannot support. A fee is the range of the

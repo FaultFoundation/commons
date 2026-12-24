@@ -1,15 +1,17 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 
 import { sourceKey } from "@/components/brand/SourceLogo";
 import { LeagueView, type LeagueStat } from "@/components/dashboard/series/LeagueView";
+import { OrganizerView } from "@/components/dashboard/series/OrganizerView";
 import {
   SOURCE_LABELS,
   formatDateRange,
 } from "@/components/dashboard/tournaments/tournament-view-shared";
 import { profilePath } from "@/lib/discovery-shared";
-import { getLeagueMoney, getLeagueRecord } from "@/lib/league";
+import { getLeagueMoney, getLeagueRecord, getOrganizerRecord } from "@/lib/league";
+import { TOURNAMENT_LAYOUT_COOKIE, asTournamentLayout } from "@/lib/tournaments-shared";
 import { regionsOf } from "@/lib/regions-shared";
 import { defaultSeasonKey, leagueSeasons } from "@/lib/league-shared";
 import { outboundLink } from "@/lib/outbound-links";
@@ -34,7 +36,9 @@ export async function generateMetadata({
   const { id } = await params;
   const series = await getSeriesProfile(id);
   return {
-    title: { absolute: `${SITE_NAME} | ${series?.profile.name ?? "League"}` },
+    title: {
+      absolute: `${SITE_NAME} | ${series?.profile.name ?? "League"}${series?.kindLabel === "Organization" ? " Tournaments" : ""}`,
+    },
     robots: { index: false },
   };
 }
@@ -115,6 +119,39 @@ export default async function LeaguePage({
   // organizer to name: it shows how many leagues it holds instead.
   const isCircuit = kindLabel === "Circuit";
   const regions = regionsOf(tournaments);
+
+  // An organizer's page (components/dashboard/series/OrganizerView.tsx): one
+  // per organizer account on a platform. Its tournaments are the main list's
+  // own tiles, so a league of theirs is one tile.
+  if (kindLabel === "Organization") {
+    const newest = tournaments.find((t) => t.source);
+    const [account, cookieJar] = await Promise.all([
+      newest ? getOrganizerRecord(newest.id) : Promise.resolve(null),
+      cookies(),
+    ]);
+    const accountUrl = account?.url ?? outboundLink(profile.website);
+    const path = profilePath(profile.id);
+    return (
+      <OrganizerView
+        signedIn={userId !== null}
+        name={profile.name}
+        logoUrl={account?.logoUrl ?? null}
+        bannerUrl={account?.bannerUrl ?? null}
+        platform={
+          accountUrl && sources.length === 1
+            ? { label: SOURCE_LABELS[sources[0]] ?? sources[0], url: accountUrl }
+            : null
+        }
+        description={profile.description.trim() || account?.description || null}
+        links={account?.links ?? []}
+        tournaments={tournaments}
+        initialLayout={asTournamentLayout(cookieJar.get(TOURNAMENT_LAYOUT_COOKIE)?.value)}
+        shareUrl={`https://${host}${path}`}
+        crumbs={leagueCrumbs(profile.name, path)}
+      />
+    );
+  }
+
   // Cost and prizes, as far as the platform states them. A figure that does
   // not cover every tournament says how many it covers; amounts in different
   // units are never added up, and no stated fee is never "Free".

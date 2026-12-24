@@ -64,6 +64,14 @@ export function safeWebsite(value: unknown): string | null {
     return null;
   }
 }
+/** Up to two initials of an organizer's name, for the default logo. */
+export function organizerInitials(name: string): string {
+  const words = name.trim().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const letters =
+    words.length >= 2 ? [words[0], words[1]].map((w) => [...w][0]) : [...(words[0] ?? "")].slice(0, 2);
+  return letters.join("").toUpperCase() || "?";
+}
+
 export function organizerIdentity(t: DiscoverySource): string | null {
   const url = safeWebsite(t.organizerUrl);
   if (!url) return null;

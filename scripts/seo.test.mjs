@@ -20,7 +20,7 @@ const reads = { external: async () => "missing", internal: async () => null };
 const mocks = {
   react: { cache: (f) => f },
   "@/components/brand/SourceLogo": { sourceKey: (source) => source },
-  "@/lib/games": { listGames: async () => [] },
+  "@/lib/games": { getGameName: async () => null },
   "@/lib/external-tournaments": { readExternalTournament: (id) => reads.external(id) },
   "@/lib/tournaments": { getTournament: (id) => reads.internal(id) },
 };

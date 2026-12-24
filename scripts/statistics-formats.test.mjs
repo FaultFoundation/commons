@@ -211,6 +211,10 @@ test('announced phases identify formats before matches exist and mixed events pr
 
 test('external team history keeps over 300 distinct matches, newest duplicate, and provider isolation', async () => {
   const f = actionFixture();
+  // This fixture stacks two databases in one file. Both hold the shared lists
+  // (platforms, games, game_aliases) under the same names, so website-sql's
+  // copies make way for ow-player-data's before its migrations run.
+  f.sqlite.exec('DROP TABLE game_aliases; DROP TABLE games; DROP TABLE platforms;');
   for (const file of readdirSync(resolve(root, 'drizzle-ow')).filter(f => f.endsWith('.sql')).sort()) f.sqlite.exec(readFileSync(resolve(root, 'drizzle-ow', file), 'utf8'));
   f.sqlite.exec("INSERT INTO pd_teams (id,provider,external_team_id,name,created_at,updated_at) VALUES ('faceit:one','faceit','one','Team',0,0)");
   f.sqlite.exec("INSERT INTO pd_team_links(id,user_id,team_id,provider,created_at) VALUES ('link','member','faceit:one','faceit',0)");

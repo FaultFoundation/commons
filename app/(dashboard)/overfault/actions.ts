@@ -352,6 +352,9 @@ export async function submitRegistration(input: SubmitInput): Promise<SubmitResu
       stateProvince: school.stateProvince,
       domains,
       webPages: pages,
+      // The directory row this college is: its ids are permanent, so the
+      // college keeps the link (colleges.school_id).
+      schoolId: school.id,
     };
     matched = schoolEmailMatches(schoolEmail, candidates);
   } else {

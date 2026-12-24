@@ -524,6 +524,11 @@ export async function upsertCollegiateRegistration(
  * Resolve a durable `colleges` row for a school, creating it on first use.
  * Deduped by primary_domain so re-affiliations reuse the row; manual entries
  * with no resolvable domain always create a fresh row.
+ *
+ * `schoolId` is the school's row in the `schools` directory when it was picked
+ * from the dataset, never a guess. It is stored as the college's link to that
+ * row (`colleges.school_id`, one college per school), and a college that
+ * already carries the link is reused even if its domain has since changed.
  */
 export async function getOrCreateCollege(input: {
   name: string;
@@ -532,23 +537,53 @@ export async function getOrCreateCollege(input: {
   stateProvince?: string | null;
   domains?: string[] | null;
   webPages?: string[] | null;
+  schoolId?: number | null;
 }): Promise<string> {
   const db = getDb();
   const domains = input.domains ?? [];
   const webPages = input.webPages ?? [];
+  const schoolId = input.schoolId ?? null;
   const primaryDomain =
     (domains[0] ? domains[0].toLowerCase().replace(/^www\./, "") : null) ??
     (webPages[0] ? hostnameOf(webPages[0]) : null);
 
-  if (primaryDomain) {
-    const existing = (
+  /** The stored college for this school: by its directory row first, then
+      by its domain. */
+  const find = async (): Promise<{ id: string; schoolId: number | null } | null> => {
+    if (schoolId != null) {
+      const linked = (
+        await db
+          .select({ id: colleges.id, schoolId: colleges.schoolId })
+          .from(colleges)
+          .where(eq(colleges.schoolId, schoolId))
+          .limit(1)
+      )[0];
+      if (linked) return linked;
+    }
+    if (!primaryDomain) return null;
+    return (
+      (
+        await db
+          .select({ id: colleges.id, schoolId: colleges.schoolId })
+          .from(colleges)
+          .where(eq(colleges.primaryDomain, primaryDomain))
+          .limit(1)
+      )[0] ?? null
+    );
+  };
+
+  const existing = await find();
+  if (existing) {
+    // A college stored before the link existed gains it the first time its
+    // school is picked from the directory. Never overwrites a link.
+    if (schoolId != null && existing.schoolId == null) {
       await db
-        .select({ id: colleges.id })
-        .from(colleges)
-        .where(eq(colleges.primaryDomain, primaryDomain))
-        .limit(1)
-    )[0];
-    if (existing) return existing.id;
+        .update(colleges)
+        .set({ schoolId })
+        .where(and(eq(colleges.id, existing.id), isNull(colleges.schoolId)))
+        .catch(() => undefined);
+    }
+    return existing.id;
   }
 
   const id = crypto.randomUUID();
@@ -562,20 +597,13 @@ export async function getOrCreateCollege(input: {
       primaryDomain,
       domains: domains.length ? JSON.stringify(domains) : null,
       webPages: webPages.length ? JSON.stringify(webPages) : null,
+      schoolId,
     });
     return id;
   } catch (error) {
-    // Lost a race on the unique primary_domain — reuse the winner.
-    if (primaryDomain) {
-      const again = (
-        await db
-          .select({ id: colleges.id })
-          .from(colleges)
-          .where(eq(colleges.primaryDomain, primaryDomain))
-          .limit(1)
-      )[0];
-      if (again) return again.id;
-    }
+    // Lost a race on the unique primary_domain or school link — reuse the winner.
+    const again = await find();
+    if (again) return again.id;
     throw error;
   }
 }

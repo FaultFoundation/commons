@@ -22,6 +22,13 @@
       "when": 1798069316131,
       "tag": "0002_gray_eternity",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798072863182,
+      "tag": "0003_classy_next_avengers",
+      "breakpoints": true
     }
   ]
 }

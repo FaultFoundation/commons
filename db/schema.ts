@@ -4,6 +4,7 @@ import {
   integer,
   index,
   uniqueIndex,
+  primaryKey,
   check,
 } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
@@ -138,6 +139,32 @@ export const twoFactor = sqliteTable(
 // stable slugs (see lib/programs.ts + db/seed/bootstrap.sql).
 // ===========================================================================
 
+// ---------------------------------------------------------------------------
+// The shared lists (step 2 of "Database relationships: findings and plan",
+// December 2026). A foreign key cannot cross databases, so the three D1s use
+// the SAME ids for the things they all name, and this database holds the
+// MASTER list of each:
+//
+//   platforms  the short name every `provider` / `source` column already
+//              writes ('startgg', 'faceit', 'discord', ...).
+//   games      id = the scraper's key ('overwatch', 'smash-ultimate', 'cs2').
+//              `slug` is the game's public page address (?game=<slug>, what
+//              gameSlug() makes from the name) and is NOT the id: 33 of the 43
+//              differ ('smash-ultimate' is super-smash-bros-ultimate).
+//   game_aliases  what each PLATFORM calls a game (start.gg's videogame id,
+//              FACEIT's game ids, LeagueOS's activity), one row a spelling.
+//
+// cen-sql and ow-player-data hold copies (id and name) so their own foreign
+// keys can be enforced. The rows come from the scraper's game catalog, whose
+// per-platform ids were checked against the providers. A new platform or game
+// is a row here first (a migration), then in the copies.
+// ---------------------------------------------------------------------------
+
+export const platforms = sqliteTable("platforms", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+});
+
 export const games = sqliteTable("games", {
   id: text("id").primaryKey(),
   slug: text("slug").notNull().unique(),
@@ -148,6 +175,24 @@ export const games = sqliteTable("games", {
   // absolute URL; the drop-in convention is documented in db/README.md.
   logoUrl: text("logo_url"),
 });
+
+export const gameAliases = sqliteTable(
+  "game_aliases",
+  {
+    platformId: text("platform_id")
+      .notNull()
+      .references(() => platforms.id),
+    /** The platform's own id for the game ('44087', 'ow2', 'overwatch'). */
+    alias: text("alias").notNull(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id),
+  },
+  (t) => [
+    primaryKey({ columns: [t.platformId, t.alias] }),
+    index("game_aliases_game_idx").on(t.gameId),
+  ],
+);
 
 export const programs = sqliteTable("programs", {
   id: text("id").primaryKey(),
@@ -161,26 +206,37 @@ export const programs = sqliteTable("programs", {
 // ===========================================================================
 // LAYER 6 — Colleges (stable, FK-able)
 //
-// `schools` (below) stays a wholesale-reseeded directory nothing may FK to;
 // `colleges` holds only the schools we actually reference, created on demand
-// (getOrCreateCollege) so FK targets survive a schools reseed. Keyed by
-// primary_domain so re-affiliating the same school reuses the row.
+// (getOrCreateCollege). Keyed by primary_domain so re-affiliating the same
+// school reuses the row.
+//
+// `school_id` links a college to its row in the `schools` directory (below),
+// where it has one. Optional both ways: a college typed in by hand (a high
+// school, a school the dataset lacks) has no directory row, and most
+// directory rows have no college. One college per school (the unique index).
+// The link is possible because school ids are PERMANENT since December 2026
+// (see `schools`): before that a reseed renumbered them.
 // ===========================================================================
 
-export const colleges = sqliteTable("colleges", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  country: text("country"),
-  alphaTwoCode: text("alpha_two_code"),
-  stateProvince: text("state_province"),
-  primaryDomain: text("primary_domain").unique(),
-  // JSON string arrays (mirrors the schools dataset shape).
-  domains: text("domains"),
-  webPages: text("web_pages"),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
-    .notNull()
-    .$defaultFn(() => new Date()),
-});
+export const colleges = sqliteTable(
+  "colleges",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    country: text("country"),
+    alphaTwoCode: text("alpha_two_code"),
+    stateProvince: text("state_province"),
+    primaryDomain: text("primary_domain").unique(),
+    // JSON string arrays (mirrors the schools dataset shape).
+    domains: text("domains"),
+    webPages: text("web_pages"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    schoolId: integer("school_id").references(() => schools.id),
+  },
+  (t) => [uniqueIndex("colleges_school_unique").on(t.schoolId)],
+);
 
 // ===========================================================================
 // LAYER 1 — Person profile (slim, cross-program)
@@ -235,7 +291,10 @@ export const platformIdentities = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    provider: text("provider").notNull(),
+    /** platforms.id. A new provider needs its platforms row first. */
+    provider: text("provider")
+      .notNull()
+      .references(() => platforms.id),
     externalId: text("external_id"),
     handle: text("handle"),
     // Optional per-provider profile extras as one JSON blob (avatar url,
@@ -830,7 +889,10 @@ export const externalMatches = sqliteTable(
     tournamentId: text("tournament_id").references(() => tournaments.id, {
       onDelete: "set null",
     }),
-    provider: text("provider").notNull(),
+    /** platforms.id. */
+    provider: text("provider")
+      .notNull()
+      .references(() => platforms.id),
     externalId: text("external_id").notNull(),
     // The event/tournament display name for this row. Held here (rather than on
     // a joined tournaments row) because external events don't get a tournaments
@@ -863,10 +925,17 @@ export const externalMatches = sqliteTable(
 
 // ===========================================================================
 // University directory for the registration typeahead + school-email domain
-// validation. Seeded wholesale from the Hipo university-domains-list dataset
-// (MIT) via db/seed/schools.sql — reseeding DELETEs and re-inserts, so ids are
-// only stable within one seed generation and nothing may FK to them. Durable
-// school references live in `colleges` (above).
+// validation. Seeded from the Hipo university-domains-list dataset (MIT) via
+// db/seed/schools.sql.
+//
+// IDS ARE PERMANENT (December 2026). The generator keeps a registry
+// (db/seed/school-ids.json) of every id it has ever given out, so a school
+// keeps its id when the dataset reorders, renames it or changes its domain,
+// and a new school gets the next number; an id is never reused. The seed
+// UPSERTs by id and deletes nothing, so a row that `colleges.school_id` (or,
+// in cen-sql, an entrant) points at cannot vanish under it. cen-sql's
+// `school_favicons` is generated in the same run and holds the same ids:
+// `schools` here is the master list.
 // ===========================================================================
 
 export const schools = sqliteTable(

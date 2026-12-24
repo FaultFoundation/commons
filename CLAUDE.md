@@ -112,7 +112,13 @@ credentials in an address, shorteners; what the Markdown renderer does with
 each, including the description that was live; and which clicks the
 leaving-the-site warning holds), `ow-links` (the migration that declares the
 links inside ow-player-data: every row, column and index kept, a row that
-points at nothing stops it, and the order the two writers must write in), and the
+points at nothing stops it, and the order the two writers must write in),
+`shared-lists` (the migrations that add the platform and game lists to
+website-sql and ow-player-data: rows kept through the rebuilds, a value that
+is not listed stops them, and the two databases' lists agree), `school-ids`
+(an id follows its school through a reorder, a rename and a new domain, a
+number is never given out twice, and the committed registry, directory and
+seeds agree), and the
 legacy import's own
 `migrate-legacy-bot-data`. The
 `leagueos` suite also renders the Series tab (which leagues it lists under a
@@ -242,6 +248,62 @@ initiative adds one `programs` row and one `<program>_details` table FK'd 1:1 to
 `program_memberships` — the identity core is never touched. Cross-cutting
 concerns (`platform_identities`, `staff_roles`, `moderation_actions`) extend by
 row, not by column. Layer comments in the file mark the tiers.
+
+### Shared lists — the same ids in three databases
+
+A foreign key cannot cross databases (D1 can't JOIN across bindings either),
+so the three D1s use the **same ids** for the things they all name. website-sql
+holds the **master** list of each and the others hold a copy, so each
+database's own foreign keys can be enforced (step 2 of "Database
+relationships: findings and plan", December 2026; the rules, with the
+reasoning, are in [db/README.md](db/README.md), "Shared lists" and "Permanent
+school ids").
+
+- **`platforms`**: the id is the short name `provider` / `source` columns
+  always wrote (`startgg`, `faceit`, `leagueos`, `challonge`, `discord`,
+  `battlenet`, `steam`). Where a column already held that id, the column
+  itself became the foreign key (`platform_identities.provider`,
+  `external_matches.provider`, `pd_sync.provider`, `pd_teams.provider`): no
+  second copy of the value, and no code changed. **A new provider needs its
+  `platforms` row (a migration) before its first account links**, or the
+  database refuses the write.
+- **`games`**: the id is the SCRAPER's key (`overwatch`, `smash-ultimate`,
+  `cs2`), not the public slug. `games.slug` is the page address
+  (`?game=<slug>`, exactly `gameSlug(name)`), and 33 of the 43 differ from the
+  id. Never build a URL from a game id or look a game up by slug where an id
+  is meant.
+- **`game_aliases`**: what each PLATFORM calls a game (start.gg's videogame
+  id, FACEIT's game ids, LeagueOS's activity). A `game_id` beside a
+  provider's own `game` text (`pd_teams`, `pd_matches`, ow-data's
+  `faceit_matches` / `faceit_players`, the scraper's `ext_tournaments`) is
+  **looked up from this table inside the write** and is NULL when the spelling
+  is not listed. **Nothing is matched by name**, and the text column stays
+  until the plan's last step.
+- **`games` is no longer "the games a team can pick".** The team dropdown
+  (`listGames`, `isValidGameId` in [lib/games.ts](lib/games.ts)) offers the
+  games that have art (`logo_url`), which is what the table used to hold. A
+  game's name by id, pickable or not, is `getGameName`.
+- **Who writes each copy.** website-sql: a migration (the rows come from the
+  scraper's game catalog, whose platform ids were checked against the
+  providers). ow-player-data: a drizzle-ow migration. cen-sql: the scraper
+  itself, from its catalog, on every scheduled run, because the Commons never
+  writes cen-sql.
+- **School ids are permanent.** `scripts/gen-schools-seed.mjs` keeps every id
+  it has given out in `db/seed/school-ids.json` and the seeds upsert by id and
+  delete nothing, so `colleges.school_id` (optional, one college per school;
+  set by `getOrCreateCollege` when a school is picked from the directory) and
+  cen-sql's `school_favicons` (same ids) can point at a school durably. Do not
+  bring back a `DELETE FROM schools` or a position-based id.
+- **Deploy order for these: the migration first, then the code.** The new code
+  names the new columns (`colleges.school_id`, `pd_*.game_id`), so it cannot
+  run on a database without them; the code that was live before runs fine on
+  the migrated one. This is the opposite of a migration that only declares
+  links (code first: see the ow-player-data section).
+- `tournaments.source` (website-sql) is not linked to `platforms` yet: that
+  table has cascade children, and rebuilding a parent on D1 takes its children
+  with it unless they are rebuilt alongside (see the scraper's migrations 0019,
+  0022, 0023 for the pattern). A parent can not be swapped under a child even
+  with `PRAGMA defer_foreign_keys`.
 
 ### The `*-shared.ts` convention
 
@@ -1473,11 +1535,16 @@ table's key, with every stored row matching, became enforced foreign keys.
 In cen-sql that is twenty links (the league tables to `leagues`, the Discord
 intake tables to each other, organizer accounts and entries to `ext_people`).
 No column and no row changed, so nothing is mirrored and every read here
-works on a cen-sql with or without it. The plan's later steps DO change what
-the Commons reads (shared `games` / `platforms` / `schools` lists, a parent
-`tournaments` table above the per-game rows, an `ext_entrants` table in
-place of the names copied onto matches and standings): each ships with its
-Commons change.
+works on a cen-sql with or without it. **Scraper migration `0023` ("shared
+lists") is step 2**: cen-sql's copies of the platform and game lists,
+`ext_tournaments.game_id` and `league_games.game_id` beside the game labels,
+and the `source` of organizer accounts, people, platform leagues, sync state
+and runs linked to `platforms`. Again nothing the Commons reads changes (the
+labels stay), and nothing is mirrored; declare `game_id` in
+`db/cen-schema.ts` in the change that first reads it. The plan's later steps
+DO change what the Commons reads (a parent `tournaments` table above the
+per-game rows, an `ext_entrants` table in place of the names copied onto
+matches and standings): each ships with its Commons change.
 
 **The Details panel's page facts** (`ExternalTournamentDetail.facts`,
 `tournamentFacts` in lib/external-tournaments.ts) are more of `0020`, mirrored

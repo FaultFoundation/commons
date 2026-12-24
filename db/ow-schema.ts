@@ -5,6 +5,7 @@ import {
   real,
   index,
   uniqueIndex,
+  primaryKey,
   foreignKey,
 } from "drizzle-orm/sqlite-core";
 
@@ -47,6 +48,58 @@ import {
 // Migrations are owned by the COMMONS (drizzle.ow.config.ts → drizzle-ow/,
 // applied by `npm run db:ow:migrate:*`). The poller only reads/writes rows.
 // ===========================================================================
+
+// ===========================================================================
+// The shared lists, as this database holds them (migration 0003, step 2 of
+// "Database relationships: findings and plan", December 2026).
+//
+// A foreign key cannot cross databases, so the three D1s use the SAME ids for
+// platforms and games. website-sql holds the master list (db/schema.ts,
+// `platforms` / `games` / `game_aliases`); these are this database's COPIES,
+// kept so its own links can be enforced: a sync row and an external team name
+// a platform, and a team, a match and a FACEIT row name a game.
+//
+//   platforms.id        'faceit', 'startgg', 'challonge', ... (what `provider`
+//                       columns have always held)
+//   games.id            the scraper's key: 'overwatch', 'cs2', ...
+//   game_aliases.alias  the PLATFORM's own id for the game. FACEIT calls
+//                       Overwatch 'ow2', which is what `game` columns here
+//                       store; (faceit, ow2) names the game overwatch.
+//
+// The rows are written by the migration that adds them. A new platform or game
+// is a row in website-sql first, then here (a drizzle-ow migration).
+// ===========================================================================
+
+export const platforms = sqliteTable("platforms", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+});
+
+export const games = sqliteTable(
+  "games",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+  },
+  (t) => [uniqueIndex("games_name_unique").on(t.name)],
+);
+
+export const gameAliases = sqliteTable(
+  "game_aliases",
+  {
+    platformId: text("platform_id")
+      .notNull()
+      .references(() => platforms.id),
+    alias: text("alias").notNull(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id),
+  },
+  (t) => [
+    primaryKey({ columns: [t.platformId, t.alias] }),
+    index("game_aliases_game_idx").on(t.gameId),
+  ],
+);
 
 /**
  * One row per connected member: who to poll, when they were last snapshotted,
@@ -208,8 +261,11 @@ export const pdSync = sqliteTable(
     /** Deterministic `${userId}:${provider}` — stable across both writers. */
     id: text("id").primaryKey(),
     userId: text("user_id").notNull(),
-    /** 'faceit' | 'startgg' | 'challonge' (lib/player-data-shared.ts). */
-    provider: text("provider").notNull(),
+    /** platforms.id: 'faceit' | 'startgg' | 'challonge'
+        (lib/player-data-shared.ts). */
+    provider: text("provider")
+      .notNull()
+      .references(() => platforms.id),
     /** The provider's stable member id (FACEIT guid, start.gg user id, …). */
     externalId: text("external_id").notNull(),
     handle: text("handle"),
@@ -248,6 +304,7 @@ export const pdSync = sqliteTable(
   },
   (t) => [
     uniqueIndex("pd_sync_user_provider_unique").on(t.userId, t.provider),
+    index("pd_sync_provider_idx").on(t.provider),
     // The poller selects due rows by chunk; last_synced_at drives its catch-up
     // sweep and the Commons' TTL gate.
     index("pd_sync_chunk_idx").on(t.pollChunk),
@@ -266,13 +323,20 @@ export const pdTeams = sqliteTable(
     /** Deterministic `${provider}:${externalTeamId}` — also the public id the
         Teams tab links by (/teams/<percent-encoded id>/). */
     id: text("id").primaryKey(),
-    provider: text("provider").notNull(),
+    /** platforms.id. */
+    provider: text("provider")
+      .notNull()
+      .references(() => platforms.id),
     /** FACEIT team guid / start.gg GlobalTeam id (EventTeam duplicates are
         normalized to their global team at sync time). */
     externalTeamId: text("external_team_id").notNull(),
     name: text("name").notNull(),
     /** Display game name as the provider reports it ("Overwatch 2", "cs2"). */
     game: text("game"),
+    /** games.id, where the provider's `game` is one of its ids we list
+        (game_aliases): FACEIT's 'ow2' is overwatch. Null when it is not, never
+        a guess from a name. */
+    gameId: text("game_id").references(() => games.id),
     logoUrl: text("logo_url"),
     /** The team's page on the provider (out-link on the detail view). */
     url: text("url"),
@@ -291,6 +355,7 @@ export const pdTeams = sqliteTable(
       t.provider,
       t.externalTeamId,
     ),
+    index("pd_teams_game_idx").on(t.gameId),
   ],
 );
 
@@ -369,6 +434,8 @@ export const pdMatches = sqliteTable(
     externalMatchId: text("external_match_id").notNull(),
     /** Display game name/id as the provider reports it. */
     game: text("game"),
+    /** games.id, looked up the same way as pd_teams.game_id. */
+    gameId: text("game_id").references(() => games.id),
     /** Tournament / competition / league name, when known. */
     competitionName: text("competition_name"),
     /** Provider round label ("Losers Round 3"), when known. */
@@ -413,6 +480,7 @@ export const pdMatches = sqliteTable(
       t.teamExternalId,
       t.startedAt,
     ),
+    index("pd_matches_game_idx").on(t.gameId),
     // A match belongs to the member's sync row for that provider (pd_sync is
     // unique on the pair). So a match cannot outlive an unlinked provider:
     // unlinking deletes the matches first, then the sync row. `team_external_id`

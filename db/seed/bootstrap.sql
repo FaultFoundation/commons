@@ -4,13 +4,16 @@
 --   wrangler d1 execute website-sql --remote --file=db/seed/bootstrap.sql
 
 -- Games a team can pick from (the "what are you competing in" dropdown on team
--- creation) — each needs matching art under public/brand/games/. Overwatch is
--- still the program's game; the rest are here so teams and tournaments can be
--- tagged with the right mark. Add a game by adding a row here plus its SVG.
+-- creation): the games that have art. The full list of games (43, the shared
+-- list every database uses) is seeded by migration 0026; this file only gives
+-- a game its art, which is what puts it in the dropdown. Each needs a matching
+-- file under public/brand/games/. Overwatch is still the program's game. The
+-- id is the scraper's key, the slug the game's public page address and the
+-- name the label tournaments carry: keep all three as migration 0026 has them.
 INSERT INTO games (id, slug, name, logo_url) VALUES
-  ('overwatch', 'overwatch', 'Overwatch 2', '/brand/games/overwatch.svg'),
-  ('valorant', 'valorant', 'Valorant', '/brand/games/valorant.svg'),
-  ('cs2', 'cs2', 'Counter-Strike 2', '/brand/games/cs2.svg'),
+  ('overwatch', 'overwatch', 'Overwatch', '/brand/games/overwatch.svg'),
+  ('valorant', 'valorant', 'VALORANT', '/brand/games/valorant.svg'),
+  ('cs2', 'counter-strike-2', 'Counter-Strike 2', '/brand/games/cs2.svg'),
   ('league-of-legends', 'league-of-legends', 'League of Legends', '/brand/games/league-of-legends.svg'),
   ('rocket-league', 'rocket-league', 'Rocket League', '/brand/games/rocket-league.svg')
 ON CONFLICT(id) DO UPDATE SET

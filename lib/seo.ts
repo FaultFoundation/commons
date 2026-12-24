@@ -20,7 +20,7 @@ import {
   readExternalTournament,
   type ExternalTournamentDetail,
 } from "@/lib/external-tournaments";
-import { listGames } from "@/lib/games";
+import { getGameName } from "@/lib/games";
 import { isListedLink } from "@/lib/outbound-links";
 import {
   DEFAULT_OG_IMAGE,
@@ -270,7 +270,7 @@ export function externalTournamentSeo(t: ExternalTournamentDetail): TournamentSe
     a page and its metadata. */
 export const gameName = cache(async (gameId: string): Promise<string | null> => {
   try {
-    return (await listGames()).find((g) => g.id === gameId)?.name ?? null;
+    return await getGameName(gameId);
   } catch {
     return null;
   }

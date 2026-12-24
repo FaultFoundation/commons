@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import {
   pdMatches,
@@ -1048,6 +1048,16 @@ export async function staleRosterTeamIds(
 const MATCH_BATCH = 40;
 
 /**
+ * The shared game id for what a provider calls a game: `game_aliases` lists a
+ * provider's own game ids (FACEIT's 'ow2' is the game 'overwatch'). Looked up
+ * in the statement, so the id always follows the stored `game`, and a spelling
+ * that is not listed (a display name, an unlisted game) gives NULL: nothing is
+ * matched by name.
+ */
+const gameIdFor = (provider: string, game: string | null) =>
+  sql<string | null>`(select game_id from game_aliases where platform_id = ${provider} and alias = ${game})`;
+
+/**
  * Land a sync outcome in D1. Matches first (idempotent upserts, chunked), then
  * teams + links + the pd_sync bookkeeping in one final batch — so a failure
  * mid-matches leaves the cursor unadvanced and the next tick re-pulls.
@@ -1076,6 +1086,7 @@ export async function applySyncOutcome(
           provider,
           externalMatchId: m.externalMatchId,
           game: m.game,
+          gameId: gameIdFor(provider, m.game),
           competitionName: m.competitionName,
           roundText: m.roundText,
           teamExternalId: m.teamExternalId,
@@ -1094,6 +1105,7 @@ export async function applySyncOutcome(
           target: [pdMatches.userId, pdMatches.provider, pdMatches.externalMatchId],
           set: {
             game: m.game,
+            gameId: gameIdFor(provider, m.game),
             competitionName: m.competitionName,
             roundText: m.roundText,
             teamExternalId: m.teamExternalId,
@@ -1131,6 +1143,7 @@ export async function applySyncOutcome(
             externalTeamId: t.externalTeamId,
             name: t.name,
             game: t.game,
+            gameId: gameIdFor(provider, t.game),
             logoUrl: t.logoUrl,
             url: t.url,
             rosterRefreshedAt: t.roster ? now : null,
@@ -1140,6 +1153,7 @@ export async function applySyncOutcome(
             set: {
               name: t.name,
               game: t.game,
+              gameId: gameIdFor(provider, t.game),
               logoUrl: t.logoUrl,
               url: t.url,
               updatedAt: now,

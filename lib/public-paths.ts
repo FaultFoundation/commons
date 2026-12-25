@@ -33,6 +33,9 @@ export function isPublicPortalPath(pathname: string | null | undefined): boolean
   if (typeof pathname !== "string") return false;
   return (
     under(pathname, "/tournaments") ||
+    // An organizer's page (/users/<number>/): the same public page as a
+    // league's, at the organizer's own address.
+    under(pathname, "/users") ||
     pathname === "/weekly" ||
     pathname === "/weekly/" ||
     pathname === "/schedule" ||

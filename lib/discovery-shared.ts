@@ -87,6 +87,10 @@ export function discoveryId(
 ): string {
   return `${kind}:${key}`;
 }
+/** An organizer's own address: the number the scraper gave the account. */
+export function organizerUsersPath(number: number): string {
+  return `/users/${number}/`;
+}
 export function profilePath(id: string): string {
   return `/tournaments/discovery/${encodeURIComponent(id)}/`;
 }

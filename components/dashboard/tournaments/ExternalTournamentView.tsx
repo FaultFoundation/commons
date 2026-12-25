@@ -2,7 +2,7 @@ import { TournamentBannerImage } from "./TournamentBannerImage";
 import Link from "next/link";
 import { TwoRows } from "@/components/TwoRows";
 import { organizerInitials } from "@/lib/discovery-shared";
-import { LocalDateTime } from "@/components/LocalDateTime";
+import { LocalDateRange, LocalDateTime } from "@/components/LocalDateTime";
 import { DetailsPanel } from "./DetailsPanel";
 import { TOURNAMENT_FORMAT_LABELS } from "@/lib/tournaments-shared";
 import { Fragment, type ReactNode } from "react";
@@ -596,7 +596,14 @@ export function ExternalTournamentView({
   // organizer who wrote one); a lone URL becomes the "Rules" tab instead.
   const hasLayout = tournament.aboutLayout.length > 0;
   const description = tournament.description?.trim() ?? "";
-  const prose = description && !isBareUrl(description) ? description : "";
+  const ruleSections = tournament.rules ?? [];
+  // Rows the scraper wrote while it still let the rules stand in for a
+  // missing description hold the rules text as the description: that text is
+  // the Rules tab's, not an About.
+  const prose =
+    description && !isBareUrl(description) && !ruleSections.some((r) => r.text.trim() === description)
+      ? description
+      : "";
   // A description that is only an address is a rules link, unless the
   // address is a blocked one (lib/outbound-links.ts).
   const rulesUrl = description && isBareUrl(description) ? outboundLink(description) : null;
@@ -862,19 +869,22 @@ export function ExternalTournamentView({
       <div className="ff-thero__banner">
         <TournamentBannerImage url={tournament.bannerUrl} className="ff-thero__banner-img" eager />
         <div className="ff-thero__head">
-          <span
-            className={`ff-thero__status${live ? " ff-thero__status--live" : tournament.status === "cancelled" ? " ff-thero__status--cancelled" : ""}`}
-          >
-            {statusLabel(tournament.status)}
-          </span>
-          {/* The page's one h1. */}
-          {/* Tablet and desktop: the organizer beside the title, on the banner
-              art. The two share one row, so the bubble is exactly as tall as
-              the title's text, one row or two, and ends at the same right
-              edge as everything below. (On a phone it is the copy in the
-              body; CSS shows one of the two.) */}
+          {/* Tablet and desktop: the organizer on the banner art, beside the
+              status tag and the title. The row stretches it, so it runs from
+              the top of the tag to the bottom of the title (owner,
+              2026-12-25: larger and clearer than title height alone) and
+              ends at the same right edge as everything below. (On a phone it
+              is the copy in the body; CSS shows one of the two.) */}
           <div className="ff-thero__titlerow">
-            <TwoRows as="h1" className="ff-thero__title" text={tournament.name} />
+            <div className="ff-thero__titlecol">
+              <span
+                className={`ff-thero__status${live ? " ff-thero__status--live" : tournament.status === "cancelled" ? " ff-thero__status--cancelled" : ""}`}
+              >
+                {statusLabel(tournament.status)}
+              </span>
+              {/* The page's one h1. */}
+              <TwoRows as="h1" className="ff-thero__title" text={tournament.name} />
+            </div>
             {organizerBubble("banner")}
           </div>
         </div>
@@ -899,7 +909,9 @@ export function ExternalTournamentView({
             {dateRange ? (
               <div className="ff-stat">
                 <span className="ff-stat__label">Dates</span>
-                <span className="ff-stat__value">{dateRange}</span>
+                <span className="ff-stat__value">
+                  <LocalDateRange start={tournament.startAt?.getTime() ?? null} end={tournament.endAt?.getTime() ?? null} />
+                </span>
               </div>
             ) : null}
             <div className="ff-stat">
@@ -1120,10 +1132,40 @@ export function ExternalTournamentView({
 
   const rules = (
     <Bubble title="Rules" span="full">
-      {rulesUrl ? (
+      {ruleSections.length > 0 ? (
+        // The provider's own rules text. A section that is only an address
+        // is shown as a link, like a description that is one.
+        <div className="ff-ext-about ff-trules">
+          {ruleSections.map((section, i) => (
+            <section key={i} className="ff-trules__section">
+              {section.title ? <h3 className="ff-trules__title">{section.title}</h3> : null}
+              {isBareUrl(section.text) ? (
+                outboundLink(section.text) ? (
+                  <p>
+                    <a href={outboundLink(section.text) as string} target="_blank" rel="noreferrer noopener" data-ga-link="rules">
+                      View the full ruleset ↗
+                    </a>
+                  </p>
+                ) : null
+              ) : (
+                <Markdown source={section.text} />
+              )}
+            </section>
+          ))}
+        </div>
+      ) : rulesUrl ? (
         <p className="ff-ext-about">
           <a href={rulesUrl} target="_blank" rel="noreferrer noopener" data-ga-link="rules">
             View the full ruleset ↗
+          </a>
+        </p>
+      ) : tournament.source === "faceit" && tournament.url ? (
+        // FACEIT's keyed API does not return a championship's rules text
+        // (checked 2026-12-25), and only that API is read: the rules are on
+        // FACEIT's site, which is said, never "no rules".
+        <p className="ff-ext-about">
+          <a href={tournament.url} target="_blank" rel="noreferrer noopener" data-ga-link="rules">
+            Check on FACEIT ↗
           </a>
         </p>
       ) : tournament.url ? (

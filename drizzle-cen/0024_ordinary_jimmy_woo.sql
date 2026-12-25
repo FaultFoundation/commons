@@ -1,0 +1,1 @@
+ALTER TABLE `ext_organizers` ADD `number` integer;

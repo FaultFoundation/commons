@@ -531,3 +531,34 @@ test("anything but a real refresh leaves the cached view: busy, a lease, an outa
   eq(await outcome({}, "123456"), { refreshed: false, skipped: "not_configured", calls: 0 });
   eq(await outcome({}, "discord:1"), { refreshed: false, skipped: "forward_updates", calls: 0 });
 });
+
+// ---------------------------------------------------------------------------
+// Entrants per game, and rules text (pure)
+// ---------------------------------------------------------------------------
+
+const pureLib = loader({
+  react: { cache: (f) => f },
+  "@/lib/cen-db": { getCenDb: () => null },
+  "@/lib/public-schedule-cache": { cachedPublicSchedule: async (build) => build() },
+  "@/lib/discord-tournaments": { discordSupplement: async () => ({ notes: "", data: null }) },
+})("@/lib/external-tournaments");
+
+test("a start.gg game row counts its own events' entrants, not the whole tournament's attendance", () => {
+  // Midwest Battleground 2027: 71 registered, none of them in Rocket League.
+  assert.equal(pureLib.rowEntrants("startgg:956899:g14", 71, [0, 0]), 0);
+  assert.equal(pureLib.rowEntrants("startgg:956899:g1386", 71, [67, 1, 0, null]), 68);
+  // No event states a count: no number, never the tournament's.
+  assert.equal(pureLib.rowEntrants("startgg:956899:g14", 71, []), null);
+  assert.equal(pureLib.rowEntrants("startgg:956899:g14", 71, [null, "num_entrants"]), null);
+  // A row that is the whole tournament keeps the provider's count.
+  assert.equal(pureLib.rowEntrants("startgg:950129", 40, [12]), 40);
+  assert.equal(pureLib.rowEntrants("faceit:abc", 32, [16]), 32);
+});
+
+test("rules are the tournament's own text, then each event's that differs", () => {
+  eq(pureLib.tournamentRules("Be kind.", [{ name: "Singles", rules: "Be kind." }, { name: "Doubles", rules: "Teams of two." }, { name: "Crews", rules: null }]), [
+    { title: null, text: "Be kind." },
+    { title: "Doubles", text: "Teams of two." },
+  ]);
+  eq(pureLib.tournamentRules(null, []), []);
+});

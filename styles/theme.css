@@ -4763,6 +4763,10 @@ a.ff-dash__link--brand:hover {
   line-height: 1.25;
   padding-bottom: 0.06em;
 }
+/* The Rules tab: the provider's rules text, a section per event that has
+   its own. */
+.ff-trules { display: flex; flex-direction: column; gap: 22px; }
+.ff-trules__title { margin: 0 0 8px; font-size: var(--ff-dash-text-lg); color: #fff; }
 .ff-thero__body {
   display: flex;
   flex-direction: column;
@@ -4772,9 +4776,10 @@ a.ff-dash__link--brand:hover {
 /* The organizer bubble (owner, 2026-12-22). SYMMETRY decides its size: it is
    exactly as tall as the thing it sits beside, and its edges line up with
    the content around it.
-   - Tablet and desktop: on the banner art, in one row with the title, so it
-     is as tall as the title's text (one row or two) and never taller; its
-     right edge is the content's right edge.
+   - Tablet and desktop: on the banner art, in one row with the status tag
+     and the title, so it runs from the top of the tag to the bottom of the
+     title (owner, 2026-12-25; it was title height alone, which read small);
+     its right edge is the content's right edge.
    - Phone: first under the art, full width, and as tall as one stat block
      (a label over a value), which is what its own two lines are.
    The markup holds both copies and CSS shows one. */
@@ -4791,7 +4796,14 @@ a.ff-dash__link--brand:hover {
   align-items: stretch;
   gap: 24px;
 }
-.ff-thero__titlerow > .ff-thero__title { flex: 1 1 0; min-width: 0; align-self: center; }
+.ff-thero__titlecol {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
 .ff-orgcard {
   display: flex;
   align-items: center;
@@ -4810,16 +4822,16 @@ a.ff-orgcard:hover { color: #fff; filter: brightness(1.12); }
 .ff-orgcard--banner {
   flex: 0 0 auto;
   max-width: min(44%, 340px);
-  padding: 2px 10px 2px 4px;
+  padding: 6px 12px 6px 6px;
   background: rgba(6, 16, 34, 0.78);
   border-color: rgba(255, 255, 255, 0.22);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
-.ff-orgcard--banner .ff-orgcard__logo { width: 26px; height: 26px; border-radius: 7px; font-size: 11px; }
-.ff-orgcard--banner .ff-orgcard__label { font-size: 9px; line-height: 1.1; }
+.ff-orgcard--banner .ff-orgcard__logo { width: 44px; height: 44px; border-radius: 10px; font-size: 16px; }
+.ff-orgcard--banner .ff-orgcard__label { font-size: 10px; line-height: 1.2; }
 .ff-orgcard--banner .ff-orgcard__name {
-  font-size: 14px;
+  font-size: 17px;
   line-height: 1.25;
   -webkit-line-clamp: 1;
   line-clamp: 1;

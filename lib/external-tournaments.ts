@@ -14,8 +14,7 @@ import {
   max,
   min,
   or,
-  sql,
-} from "drizzle-orm";
+  sql, sum } from "drizzle-orm";
 
 import {
   extEvents,
@@ -25,9 +24,11 @@ import {
   extTournaments,
   leagues,
   leagueTournaments,
+  extRulebooks,
+  extTournamentRulebooks,
 } from "@/db/cen-schema";
 import { getCenDb } from "@/lib/cen-db";
-import { discoveryId, leagueosParent, organizerIdentity, profilePath } from "@/lib/discovery-shared";
+import { discoveryId, leagueosParent, organizerIdentity, organizerUsersPath, profilePath } from "@/lib/discovery-shared";
 import { storedLeagueProfileId } from "@/lib/stored-leagues-shared";
 import {
   outboundImage,
@@ -173,6 +174,30 @@ export function uploadedAt(row: {
   return row.sourceCreatedAt ?? row.firstSeenAt ?? null;
 }
 
+/**
+ * How many entrants a tournament row has.
+ *
+ * start.gg's `numAttendees` counts everyone registered for the whole
+ * tournament. A start.gg tournament is stored as one row PER GAME, so on a
+ * multi-game event every game's tile printed the same number (Midwest
+ * Battleground 2027: 71 on each of five games, 67 of them in a sixth). A
+ * per-game row therefore counts its own events' entrants, and has no count
+ * when none of its events states one. Every other row (one row is the whole
+ * tournament) keeps the provider's tournament count.
+ */
+export function rowEntrants(
+  id: string,
+  numAttendees: number | null,
+  eventEntrants: readonly unknown[],
+): number | null {
+  if (!/^startgg:[^:]+:g[^:]+$/.test(id)) return numAttendees;
+  let total: number | null = null;
+  for (const value of eventEntrants) {
+    if (typeof value === "number" && Number.isFinite(value)) total = (total ?? 0) + value;
+  }
+  return total;
+}
+
 /** Every external tournament, newest first — for the unified Tournaments list. */
 export const listExternalTournaments = cache(async function listExternalTournaments(strict = false): Promise<
   ExternalTournamentListItem[]
@@ -205,21 +230,33 @@ export const listExternalTournaments = cache(async function listExternalTourname
         bannerUrl: extTournaments.bannerUrl,
       })
       .from(extTournaments)
+      // Not the tiles the scraper stored from organizers' histories (its
+      // migration 0032): this list is sent whole to the browser, and those
+      // are tens of thousands of old tournaments. They are on the
+      // organizer's page (`listOrganizerHistory`). Written so a cen-sql
+      // without the column keeps every row: D1 answers a double-quoted name
+      // it has no column for as that text, and text is not 1.
+      .where(sql`"listed_only" IS NOT 1`)
       .orderBy(desc(extTournaments.startAt));
     const eventRows = rows.length
       ? await db
           .select({
             tournamentId: extEvents.tournamentId,
             state: extEvents.state,
+            entrants: sum(extEvents.numEntrants).mapWith(Number),
           })
           .from(extEvents)
           .groupBy(extEvents.tournamentId, extEvents.state)
       : [];
     const statesByTournament = new Map<string, (string | null)[]>();
+    const entrantsByTournament = new Map<string, unknown[]>();
     for (const event of eventRows) {
       const states = statesByTournament.get(event.tournamentId) ?? [];
       states.push(event.state);
       statesByTournament.set(event.tournamentId, states);
+      const counts = entrantsByTournament.get(event.tournamentId) ?? [];
+      counts.push(event.entrants);
+      entrantsByTournament.set(event.tournamentId, counts);
     }
     const latestMatchByTournament = new Map<string, Date | null>();
     const firstMatchByTournament = new Map<string, Date | null>();
@@ -266,6 +303,7 @@ export const listExternalTournaments = cache(async function listExternalTourname
     }
     return rows.map(({ updatedAt, ...r }) => ({
       ...r,
+      numAttendees: rowEntrants(r.id, r.numAttendees, entrantsByTournament.get(r.id) ?? []),
       // Every address that leaves the site goes through
       // lib/outbound-links.ts here at the read, so nothing downstream (a
       // card, the calendar, the JSON-LD) can link a blocked one.
@@ -287,6 +325,86 @@ export const listExternalTournaments = cache(async function listExternalTourname
     return [];
   }
 });
+
+/** The most history tiles one organizer page loads, newest first. The page
+    renders its list on the server, so its size has to be bounded. */
+export const ORGANIZER_HISTORY_MAX = 600;
+
+/**
+ * The tournaments the scraper stored from one organizer account's history
+ * (`listed_only`, its migration 0032): everything the account owns on its
+ * platform that had ended when it was listed, as tile data. They are not on
+ * the main list, so the organizer's page reads them here, by the account id
+ * the rows carry (indexed), newest first.
+ *
+ * Degrades to none: no binding, a cen-sql without the column (D1 then
+ * compares the column's name to 1, which matches nothing), or a failed read.
+ */
+export async function listOrganizerHistory(
+  source: string,
+  organizerId: string,
+): Promise<ExternalTournamentListItem[]> {
+  const db = getCenDb();
+  if (!db) return [];
+  try {
+    const mine = and(
+      eq(extTournaments.source, source),
+      eq(extTournaments.organizerId, organizerId),
+      sql`"listed_only" = 1`,
+    );
+    const rows = await db
+      .select({
+        id: extTournaments.id,
+        source: extTournaments.source,
+        sourceTournamentId: extTournaments.sourceTournamentId,
+        name: extTournaments.name,
+        description: extTournaments.description,
+        organizer: extTournaments.organizer,
+        organizerUrl: extTournaments.organizerUrl,
+        city: extTournaments.city,
+        country: extTournaments.country,
+        registrationClosesAt: extTournaments.registrationClosesAt,
+        prizePool: extTournaments.prizePool,
+        game: extTournaments.game,
+        startAt: extTournaments.startAt,
+        endAt: extTournaments.endAt,
+        updatedAt: extTournaments.updatedAt,
+        numAttendees: extTournaments.numAttendees,
+        url: extTournaments.url,
+        bannerUrl: extTournaments.bannerUrl,
+        sourceCreatedAt: extTournaments.sourceCreatedAt,
+      })
+      .from(extTournaments)
+      .where(mine)
+      .orderBy(desc(extTournaments.startAt))
+      .limit(ORGANIZER_HISTORY_MAX);
+    if (rows.length === 0) return [];
+    const eventRows = await db
+      .select({ tournamentId: extEvents.tournamentId, state: extEvents.state, entrants: extEvents.numEntrants })
+      .from(extEvents)
+      .where(sql`${extEvents.tournamentId} IN (SELECT ${extTournaments.id} FROM ${extTournaments} WHERE ${mine})`);
+    const states = new Map<string, (string | null)[]>();
+    const entrants = new Map<string, unknown[]>();
+    for (const event of eventRows) {
+      states.set(event.tournamentId, [...(states.get(event.tournamentId) ?? []), event.state]);
+      entrants.set(event.tournamentId, [...(entrants.get(event.tournamentId) ?? []), toNum(event.entrants)]);
+    }
+    return rows.map(({ updatedAt, sourceCreatedAt, ...r }) => ({
+      ...r,
+      numAttendees: rowEntrants(r.id, r.numAttendees, entrants.get(r.id) ?? []),
+      url: outboundLink(r.url),
+      organizerUrl: outboundLink(r.organizerUrl),
+      firstMatchAt: null,
+      // When the platform says it was created; the scraper's own first
+      // sighting of an old tournament says nothing about when it was posted.
+      addedAt: sourceCreatedAt ?? null,
+      status: deriveStatus(r.startAt, r.endAt, states.get(r.id), updatedAt, null),
+    }));
+  } catch (error) {
+    console.error("listOrganizerHistory failed:", error);
+    return [];
+  }
+}
 
 export type ExternalTournamentMatch = {
   id: string;
@@ -409,7 +527,7 @@ export type ExternalTournamentDetail = {
   /** The organizer bubble in the banner: the organizer's stored logo (null
       when the platform gave none; never a stand-in) and how many stored
       tournaments and games carry this organizer. Null with no organizer. */
-  organizerCard?: { logoUrl: string | null } | null;
+  organizerCard?: { logoUrl: string | null; number?: number | null } | null;
   /** The organizer's page on THIS site (a path), keyed on the organizer's
       account on the platform, never its name. Null when the tournament
       stores no organizer account: the bubble is then not a link, as before. */
@@ -431,6 +549,10 @@ export type ExternalTournamentDetail = {
       website and its API does not return it. Null = not known to be anything:
       never to be shown as "free". */
   entryRequirement?: string | null;
+  /** The rules as the provider's rules fields hold them (markdown): the
+      tournament's own, then each event's that has some. Empty when the
+      provider gave none; the Rules tab then links to the provider's page. */
+  rules?: { title: string | null; text: string }[];
   /** More of what the provider's page says, for the Details panel. Every one
       is null when the provider gave nothing: an unknown fee is never "free". */
   facts?: {
@@ -852,6 +974,8 @@ const PRE_0019_TOURNAMENT_COLUMNS = withoutColumns(
   "entrantCap",
   "entryFee",
   "currency",
+  "rules",
+  "listedOnly",
 );
 const PRE_0019_EVENT_COLUMNS = withoutColumns(
   getTableColumns(extEvents),
@@ -859,6 +983,7 @@ const PRE_0019_EVENT_COLUMNS = withoutColumns(
   "teamSizeMin",
   "teamSizeMax",
   "prizes",
+  "rules",
 );
 const PRE_0019_MATCH_COLUMNS = withoutColumns(
   getTableColumns(extMatches),
@@ -888,9 +1013,9 @@ type Pre0019<Row, Added extends keyof Row> = Omit<Row, Added> &
 type TournamentSnapshot = {
   tournaments: Pre0019<
     TournamentRow,
-    "refreshedAt" | "refreshAttemptedAt" | "entryRequirement" | "forfeits" | "organizerId" | "isOnline" | "venueName" | "venueAddress" | "registrationOpensAt" | "checkinStartsAt" | "entrantCap" | "entryFee" | "currency"
+    "refreshedAt" | "refreshAttemptedAt" | "entryRequirement" | "forfeits" | "organizerId" | "isOnline" | "venueName" | "venueAddress" | "registrationOpensAt" | "checkinStartsAt" | "entrantCap" | "entryFee" | "currency" | "rules" | "listedOnly"
   >[];
-  events: Pre0019<typeof extEvents.$inferSelect, "entryFee" | "teamSizeMin" | "teamSizeMax" | "prizes">[];
+  events: Pre0019<typeof extEvents.$inferSelect, "entryFee" | "teamSizeMin" | "teamSizeMax" | "prizes" | "rules">[];
   standings: Pre0019<
     StandingRow,
     | "wins"
@@ -998,6 +1123,30 @@ function addedText(value: unknown, column: string): string | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
   return text && text !== column ? text : null;
+}
+
+/**
+ * The rules a tournament's page shows: the tournament's own rules text, then
+ * each event's own where it has some and it is not the same text again
+ * (start.gg lets an organizer write rules on the tournament and on each
+ * event; many paste one text into both).
+ */
+export function tournamentRules(
+  own: string | null,
+  events: { name: string | null; rules: string | null }[],
+): { title: string | null; text: string }[] {
+  const out: { title: string | null; text: string }[] = [];
+  const seen = new Set<string>();
+  if (own) {
+    out.push({ title: null, text: own });
+    seen.add(own);
+  }
+  for (const event of events) {
+    if (!event.rules || seen.has(event.rules)) continue;
+    seen.add(event.rules);
+    out.push({ title: event.name?.trim() || null, text: event.rules });
+  }
+  return out;
 }
 
 /** A stored instant in milliseconds as a date, or null for anything else. */
@@ -1118,6 +1267,29 @@ export function organizerPagePath(
   return identity ? profilePath(discoveryId("organization", identity)) : null;
 }
 
+/** The rulebooks a tournament points at (a LeagueOS season's rulebook), as
+    Rules tab sections titled with the rulebook's own name. Its own read:
+    none on a cen-sql without the scraper's migration 0033. */
+async function tournamentRulebooks(
+  db: NonNullable<ReturnType<typeof getCenDb>>,
+  tournamentId: string,
+): Promise<{ title: string | null; text: string }[]> {
+  try {
+    const rows = await db
+      .select({ name: extRulebooks.name, body: extRulebooks.body })
+      .from(extTournamentRulebooks)
+      .innerJoin(extRulebooks, eq(extRulebooks.id, extTournamentRulebooks.rulebookId))
+      .where(eq(extTournamentRulebooks.tournamentId, tournamentId));
+    return rows.flatMap((row) => {
+      const text = typeof row.body === "string" ? row.body.trim() : "";
+      return text ? [{ title: typeof row.name === "string" && row.name.trim() ? row.name.trim() : null, text }] : [];
+    });
+  } catch {
+    // Expected until the scraper's migration 0033 is applied.
+    return [];
+  }
+}
+
 async function tournamentLeague(
   db: NonNullable<ReturnType<typeof getCenDb>>,
   t: { id: string; source: string; sourceTournamentId: string; organizer: string | null },
@@ -1174,15 +1346,25 @@ async function tournamentOrganizer(
   try {
     const site = t.source === "leagueos" ? t.sourceTournamentId.split(":")[0] : null;
     const organizerId = site ?? addedText(t.organizerId, "organizer_id");
-    const profile = organizerId
-      ? await db.select({ logoUrl: extOrganizers.logoUrl }).from(extOrganizers).where(eq(extOrganizers.id, `${t.source}:${organizerId}`)).limit(1)
+    let profile = organizerId
+      ? await db.select({ logoUrl: extOrganizers.logoUrl, number: extOrganizers.number }).from(extOrganizers).where(eq(extOrganizers.id, `${t.source}:${organizerId}`)).limit(1)
       : [];
+    // A row not read since the scraper began storing the account id still
+    // carries the address of the account's page: the same account, found by
+    // its own address, never by name.
+    const accountUrl = typeof t.organizerUrl === "string" ? t.organizerUrl.trim() : "";
+    if (!profile.length && !site && accountUrl) {
+      profile = await db.select({ logoUrl: extOrganizers.logoUrl, number: extOrganizers.number }).from(extOrganizers).where(and(eq(extOrganizers.source, t.source), eq(extOrganizers.url, accountUrl))).limit(1);
+    }
     const logo = profile[0]?.logoUrl;
+    const number = profile[0]?.number;
     return {
       logoUrl: typeof logo === "string" && /^https:\/\//i.test(logo.trim()) ? logo.trim() : null,
+      // D1 answers a column the database lacks with its name, not a number.
+      number: typeof number === "number" && Number.isInteger(number) && number > 0 ? number : null,
     };
   } catch {
-    return { logoUrl: null };
+    return { logoUrl: null, number: null };
   }
 }
 
@@ -1361,10 +1543,11 @@ export const readExternalTournament = cache(async function readExternalTournamen
     }
     for (const list of matchesByEvent.values()) list.sort(compareMatches);
 
-    const [supplement, league, organizerCard] = await Promise.all([
+    const [supplement, league, organizerCard, rulebooks] = await Promise.all([
       t.source === "discord" ? {notes:"",data:null} : discordSupplement(id),
       tournamentLeague(db, t),
       tournamentOrganizer(db, t),
+      tournamentRulebooks(db, t.id),
     ]);
     const extra = supplement.data;
     const layout = parseAboutLayout(t.aboutLayout);
@@ -1390,7 +1573,7 @@ export const readExternalTournament = cache(async function readExternalTournamen
       ),
       startAt: t.startAt,
       endAt: t.endAt,
-      numAttendees: t.numAttendees,
+      numAttendees: rowEntrants(t.id, t.numAttendees, events.map((e) => toNum(e.numEntrants))),
       city: t.city,
       country: t.country,
       url: outboundLink(t.url),
@@ -1408,13 +1591,22 @@ export const readExternalTournament = cache(async function readExternalTournamen
       // different pages.
       organizer: t.organizer,
       organizerUrl: outboundLink(t.organizerUrl),
-      organizerPage: organizerPagePath(t.source, outboundLink(t.organizerUrl), league?.profileId ?? null),
+      // /users/<our number>/ once the scraper has numbered the account; the
+      // address built from the platform's page until then (it redirects).
+      organizerPage:
+        t.source !== "leagueos" && organizerCard?.number != null
+          ? organizerUsersPath(organizerCard.number)
+          : organizerPagePath(t.source, outboundLink(t.organizerUrl), league?.profileId ?? null),
       organizerCard,
       league,
       links: [...parseLinkList(t.links), ...extraLinks],
       images: parseImageList(t.images),
       aboutLayout: layout,
       entryRequirement: addedText(t.entryRequirement, "entry_requirement"),
+      rules: [
+        ...tournamentRules(addedText(t.rules, "rules"), events.map((e) => ({ name: e.name, rules: addedText(e.rules, "rules") }))),
+        ...rulebooks,
+      ],
       facts: tournamentFacts(t, events),
       forfeits: addedText(t.forfeits, "forfeits"),
       // Text in the column (a cen-sql without it: see PRE_0019_TOURNAMENT_COLUMNS)

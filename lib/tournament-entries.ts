@@ -6,7 +6,7 @@ import { and, eq, isNull, lt, or } from "drizzle-orm";
 import type { TournamentListEntry } from "@/components/dashboard/tournaments/TournamentList";
 import { tournamentListCache } from "@/db/schema";
 import { getDb } from "@/lib/db";
-import { listExternalTournaments } from "@/lib/external-tournaments";
+import { listExternalTournaments, listOrganizerHistory, type ExternalTournamentListItem } from "@/lib/external-tournaments";
 import { enrichDiscovery } from "@/lib/discovery";
 import { readStoredLeagues } from "@/lib/stored-leagues";
 import { applyStoredLeagues } from "@/lib/stored-leagues-shared";
@@ -23,6 +23,56 @@ const LIST_CACHE_TTL_MS = 10 * 60 * 1000;
  *  longer than a build (~0.5s of D1 + classification), short enough that a
  *  Worker killed mid-build doesn't freeze the cache. */
 const LIST_CACHE_LEASE_MS = 60 * 1000;
+
+/** An external (scraped) tournament as the entry a list card renders. */
+function externalEntry(t: ExternalTournamentListItem): TournamentListEntry {
+  return {
+    id: t.id,
+    name: t.name,
+    format: "",
+    status: t.status,
+    entrantCount: t.numAttendees ?? 0,
+    maxParticipants: null,
+    // Prefer the first round's scheduled time when the projection has match
+    // times; fall back to the tournament-level start. Drives both the displayed
+    // date+time and the list sort.
+    startsAt: (t.firstMatchAt ?? t.startAt)?.getTime() ?? null,
+    bannerUrl: t.bannerUrl,
+    featured: false,
+    endsAt: t.endAt?.getTime() ?? null,
+    sourceStartsAt: t.startAt?.getTime() ?? null,
+    description: t.description,
+    organizer: t.organizer,
+    organizerUrl: t.organizerUrl,
+    country: t.country,
+    city: t.city,
+    registrationClosesAt: t.registrationClosesAt?.getTime() ?? null,
+    prizePool: t.prizePool,
+    source: t.source,
+    sourceTournamentId: t.sourceTournamentId,
+    externalUrl: t.url,
+    game: t.game,
+    gameLogoUrl: null,
+    addedAt: t.addedAt?.getTime() ?? null,
+  };
+}
+
+/**
+ * The entries for one organizer account's history tiles (cen-sql rows the
+ * scraper stored from the account's list of owned tournaments, which the
+ * main list leaves out: `listOrganizerHistory`). Classified like any entry,
+ * so the organizer page's filters count them. Read per page view, for one
+ * account, and never cached with the main list.
+ */
+export async function loadOrganizerHistoryEntries(
+  source: string,
+  organizerId: string,
+): Promise<TournamentListEntry[]> {
+  const rows = await listOrganizerHistory(source, organizerId);
+  if (rows.length === 0) return [];
+  const entries = await enrichDiscovery(rows.map(externalEntry));
+  return entries.map(({ description: _description, ...entry }) => entry);
+}
 
 /**
  * Build the unified tournament list from source: internal (Challonge-backed,
@@ -64,35 +114,7 @@ async function buildTournamentEntries(): Promise<TournamentListEntry[]> {
     addedAt: t.createdAt.getTime(),
   }));
 
-  const externalEntries: TournamentListEntry[] = external.map((t) => ({
-    id: t.id,
-    name: t.name,
-    format: "",
-    status: t.status,
-    entrantCount: t.numAttendees ?? 0,
-    maxParticipants: null,
-    // Prefer the first round's scheduled time when the projection has match
-    // times; fall back to the tournament-level start. Drives both the displayed
-    // date+time and the list sort.
-    startsAt: (t.firstMatchAt ?? t.startAt)?.getTime() ?? null,
-    bannerUrl: t.bannerUrl,
-    featured: false,
-    endsAt: t.endAt?.getTime() ?? null,
-    sourceStartsAt: t.startAt?.getTime() ?? null,
-    description: t.description,
-    organizer: t.organizer,
-    organizerUrl: t.organizerUrl,
-    country: t.country,
-    city: t.city,
-    registrationClosesAt: t.registrationClosesAt?.getTime() ?? null,
-    prizePool: t.prizePool,
-    source: t.source,
-    sourceTournamentId: t.sourceTournamentId,
-    externalUrl: t.url,
-    game: t.game,
-    gameLogoUrl: null,
-    addedAt: t.addedAt?.getTime() ?? null,
-  }));
+  const externalEntries: TournamentListEntry[] = external.map(externalEntry);
 
   const entries = applyStoredLeagues(
     await enrichDiscovery([...internalEntries, ...externalEntries]),

@@ -1482,7 +1482,7 @@ normalized model.
 
 **The live cen-sql schema is owned by the SCRAPER, not this repo.** Production
 cen-sql is migrated by `cen-news-notifications/migrations/` (its
-`db:migrate:remote`, latest `0030_pause`); the Commons
+`db:migrate:remote`, latest `0033_rulebooks`); the Commons
 `drizzle-cen/` (`npm run db:cen:*`) is a **read-side mirror** — it shapes the
 LOCAL dev DB and lets the Drizzle schema in `db/cen-schema.ts` typecheck, nothing
 more. The two histories share only `0000`/`0001` then diverge, so **never run
@@ -1536,6 +1536,77 @@ any other new column. **`ext_people` and `ext_participants` are personal data
 completeness and never show (2026-12-22): never declare them in the mirror,
 read them, or return them from a route.** What a page may show about an
 organizer is on `ext_organizers`; the person behind a start.gg account is not.
+
+**Round of 2026-12-25 (owner), reads of what the scraper already stores:**
+
+- **An organizer's page is `/users/<number>/`** (owner: "we should use
+  /users/OURID as a URL for organizers, not this random string"). The number
+  is the scraper's (`ext_organizers.number`, its migration `0031`, mirrored in
+  drizzle-cen `0024`): given once to an organizer ACCOUNT, in cen-sql beside
+  the row tournaments already link to, because a table in website-sql could
+  not be linked to it. `app/(dashboard)/users/[id]/` resolves the number to
+  the profile id the page always had (`organizerProfileId`, lib/league.ts)
+  and renders the same page (components/dashboard/series/ProfilePage.tsx,
+  shared with the league route). The old address redirects to the number
+  when the account has one and keeps working when it has none: only accounts
+  the scraper has profiled have a row, so until the full rescrape about half
+  of the start.gg organizers stay at the old address. A tournament finds its
+  organizer's row by `organizer_id`, else by the account's page address
+  (`ext_organizers.url` = `organizer_url`: the same key, never the name).
+  When one organizer's accounts are linked across platforms later, each
+  account keeps its number and the others redirect. `/users` is a public
+  portal path (lib/public-paths.ts), noindex like a league page.
+- **A start.gg tile's entrants are its own game's** (`rowEntrants`,
+  lib/external-tournaments.ts). `num_attendees` is everyone registered for
+  the whole tournament, and a start.gg tournament is one row per game, so
+  every game's tile printed the same number (Midwest Battleground 2027: 71
+  on five games, 67 of them in a sixth). A per-game row (`startgg:<id>:g<n>`)
+  adds up its events' `num_entrants` and has no count when no event states
+  one; every other row keeps the provider's tournament count.
+- **The hero's dates are the visitor's days** (`LocalDateRange`,
+  components/LocalDateTime.tsx), like the tiles and the Details times. It
+  was `toLocaleDateString` in a server component, which on a Worker is UTC.
+- **The organizer bubble runs from the top of the status tag to the bottom
+  of the title** on tablet and desktop (it was title height). The tag and
+  the title share a column (`.ff-thero__titlecol`) and the row stretches the
+  bubble beside it.
+- **The Rules tab shows the provider's rules text** (`tournamentRules`):
+  `ext_tournaments.rules`, then each event's `ext_events.rules` that is not
+  the same text again (drizzle-cen `0025`), through the Markdown renderer.
+  A section that is only an address is a link. With no text the tab links
+  to the provider's page as before. Rows the scraper wrote while rules stood
+  in for a missing description hold the rules as the description; that text
+  is kept out of About.
+- **An organizer's page also lists the account's history**
+  (`loadOrganizerHistoryEntries`, lib/tournament-entries.ts). The scraper's
+  history pass (its migration `0032`) stores every tournament a start.gg
+  account owns as a tile: name, dates, place, banner, each event's entrants,
+  no bracket. A tile for a tournament that had ended is marked
+  `ext_tournaments.listed_only = 1` (drizzle-cen `0026`). **Those rows are
+  kept off the main list** (`listExternalTournaments` filters them): the list
+  is sent whole to the browser and built every ten minutes, and the accounts
+  stored on 2026-12-25 own about 73,000 tournaments against the list's 7,000.
+  So they are not on `/tournaments/`, in search, the roundup, the calendar or
+  the sitemap. The organizer's page reads its own account's tiles per view
+  (by `organizer_id`, indexed; newest `ORGANIZER_HISTORY_MAX`), and a tile
+  opens the tournament's ordinary page, whose on-open refresh then reads the
+  bracket for the first time. Both filters are written `"listed_only" IS NOT
+  1` / `= 1`, unqualified and double-quoted, so a cen-sql without the column
+  keeps every row on the list and finds no history (checked on live D1).
+- **A LeagueOS season's rules are its league's rulebook** (scraper migration
+  `0033`: `ext_rulebooks`, one row per rulebook, and
+  `ext_tournament_rulebooks`, which tournaments use it; mirrored as far as
+  read in drizzle-cen `0027`). `tournamentRulebooks` reads them outside the
+  detail batch and adds them to the Rules tab under the rulebook's own name.
+  `league.rules` on LeagueOS is a conduct notice, not rules, and is not
+  shown. The Markdown renderer flattens nested lists and has no tables yet;
+  a few long rulebooks use both.
+- **The Rules tab on a FACEIT tournament says "Check on FACEIT"**: its keyed
+  API returns no rules text for a championship (`/rules/{rules_id}` is 404;
+  checked 2026-12-25), and only that API is read.
+- **A prize pool is never read from a title or a description.** "$1000 Pot
+  Bonus" in a name is not start.gg's prize field (which that organizer left
+  off), and a title's "$5 entry" would read as a prize.
 
 **Scraper migration `0021` ("leagues", December 2026) is the scraper's stored
 leagues**, and four of its nine tables are mirrored: `leagues`,

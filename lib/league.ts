@@ -1,9 +1,9 @@
 import { cache } from "react";
-import { eq, inArray, max, min, sql } from "drizzle-orm";
+import { and, eq, inArray, max, min, sql } from "drizzle-orm";
 
 import { extEvents, extOrganizers, extTournaments } from "@/db/cen-schema";
 import { getCenDb } from "@/lib/cen-db";
-import { leagueRecordId } from "@/lib/discovery-shared";
+import { discoveryId, leagueRecordId, organizerIdentity } from "@/lib/discovery-shared";
 import { outboundLink } from "@/lib/outbound-links";
 
 /**
@@ -26,6 +26,11 @@ export type LeagueRecord = {
   /** The league's own page on its platform. */
   url: string | null;
   links: { label: string; url: string }[];
+  /** An organizer account's own number (`/users/<number>/`), when the
+      scraper has given it one. */
+  number?: number | null;
+  /** The organizer account itself: its platform and its id there. */
+  account?: { source: string; id: string };
 };
 
 const text = (value: unknown): string | null =>
@@ -112,21 +117,36 @@ export const getOrganizerRecord = cache(
     if (!db) return null;
     try {
       const [t] = await db
-        .select({ source: extTournaments.source, organizerId: extTournaments.organizerId })
+        .select({ source: extTournaments.source, organizerId: extTournaments.organizerId, organizerUrl: extTournaments.organizerUrl })
         .from(extTournaments)
         .where(eq(extTournaments.id, tournamentRowId))
         .limit(1);
       const organizerId = text(t?.organizerId);
       // On a cen-sql without the column D1 answers with the column's own
       // name; that finds no profile, which is the right answer.
-      if (!t || !organizerId) return null;
-      const [row] = await db
-        .select()
-        .from(extOrganizers)
-        .where(eq(extOrganizers.id, `${t.source}:${organizerId}`))
-        .limit(1);
+      if (!t) return null;
+      let [row] = organizerId
+        ? await db
+            .select()
+            .from(extOrganizers)
+            .where(eq(extOrganizers.id, `${t.source}:${organizerId}`))
+            .limit(1)
+        : [];
+      // A tournament not read since the scraper began storing the account id
+      // still carries the address of the account's page, which is the same
+      // key: the same account, found by its own address, never by name.
+      const accountUrl = text(t.organizerUrl);
+      if (!row && accountUrl) {
+        [row] = await db
+          .select()
+          .from(extOrganizers)
+          .where(and(eq(extOrganizers.source, t.source), eq(extOrganizers.url, accountUrl)))
+          .limit(1);
+      }
       if (!row) return null;
       return {
+        number: wholeNumber(row.number),
+        account: { source: row.source, id: row.sourceOrganizerId },
         name: text(row.name),
         bannerUrl: art(row.bannerUrl),
         logoUrl: art(row.logoUrl),
@@ -160,6 +180,40 @@ export type LeagueMoney = {
 
 const num = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : null;
+
+/** A stored organizer number, or null: D1 answers a column the database
+    lacks with the column's name, which is not a number. */
+function wholeNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null;
+}
+
+/**
+ * The profile an organizer number names (`/users/<number>/`), or null.
+ *
+ * The number is the scraper's (cen-sql `ext_organizers.number`): given once
+ * to an organizer account and never reused. It resolves to the same profile
+ * id the organizer page has always had, the address of the account's page on
+ * its platform, so the page's tournaments are found exactly as before. On
+ * LeagueOS the organizer is the league, so the number opens the league.
+ */
+export const organizerProfileId = cache(async (number: number): Promise<string | null> => {
+  const db = getCenDb();
+  if (!db) return null;
+  try {
+    const [row] = await db
+      .select({ source: extOrganizers.source, sourceOrganizerId: extOrganizers.sourceOrganizerId, url: extOrganizers.url, number: extOrganizers.number })
+      .from(extOrganizers)
+      .where(eq(extOrganizers.number, number))
+      .limit(1);
+    if (!row || wholeNumber(row.number) !== number) return null;
+    if (row.source === "leagueos") return `series:leagueos:${row.sourceOrganizerId}`;
+    const identity = organizerIdentity({ source: row.source, organizerUrl: outboundLink(text(row.url)) } as Parameters<typeof organizerIdentity>[0]);
+    return identity ? discoveryId("organization", identity) : null;
+  } catch {
+    // Expected until the scraper's migration 0031 is applied.
+    return null;
+  }
+});
 
 export async function getLeagueMoney(rowIds: string[]): Promise<LeagueMoney | null> {
   const db = getCenDb();

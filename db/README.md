@@ -97,7 +97,7 @@ far as a page reads it.** Two columns, `ext_tournaments.entry_requirement` and
 
 | Mirrored table | Columns declared | Read for |
 | --- | --- | --- |
-| `ext_organizers` | `id` (`<source>:<the provider's organizer id>`), `source`, `source_organizer_id`, `name`, `url`, `logo_url`, `banner_url`, `description`, `links_json`, `updated_at` | A LeagueOS league's own name, art, About text and links (on LeagueOS the organizer account IS the league: `leagueos:<league id>`). **`person_id` is left out on purpose**: it points into `ext_people` |
+| `ext_organizers` | `id` (`<source>:<the provider's organizer id>`), `source`, `source_organizer_id`, `name`, `url`, `logo_url`, `banner_url`, `description`, `links_json`, `updated_at`, `number` (scraper migration `0031`: our own permanent number for the account, the id in `/users/<number>/`; unique, given once by a trigger on insert) | A LeagueOS league's own name, art, About text and links (on LeagueOS the organizer account IS the league: `leagueos:<league id>`). **`person_id` is left out on purpose**: it points into `ext_people` |
 
 A cen-sql without the table (it is read in its own `try`) costs only the
 league's own text, never the list or a tournament page. `ext_leagues` and
@@ -143,6 +143,8 @@ change, coerced on read):
 | Table | Added by `0020` |
 | --- | --- |
 | `ext_tournaments` | `organizer_id` (the account id at the provider: with `source`, the key of `ext_organizers`), `is_online`, `venue_name`, `venue_address`, `addr_state`, `postal_code`, `lat`, `lng`, `timezone`, `registration_opens_at`, `checkin_starts_at`, `checkin_ends_at`, `entrant_cap` (FACEIT slots, never a head count), `entry_fee` + `currency` (a fee for the whole tournament: LeagueOS team fee), `entry_requirement` and `forfeits` (mirrored, above), `rules`, `streams_json` (every channel), `prizes_json`, `details_json` (the rest of what the provider returns, kept as sent) |
+| `ext_rulebooks`, `ext_tournament_rulebooks` (0033) | A platform's rules document with an id of its own (a LeagueOS rulebook: `id` `<source>:<rulebook id>`, `name`, `body` markdown; also `source`, `organizer_id`, `game_id`, `revisions_json`, not mirrored) and the link table saying which tournament rows use it (`id`, `tournament_id`, `rulebook_id`). Every link table-level. Mirrored as far as the Rules tab reads |
+| `ext_tournaments` (0032) | `listed_only`: 1 on a row the scraper's history pass stored from an organizer's list of owned tournaments, for one that had already ended (tile data only). Mirrored: the main list leaves these rows out and the organizer's page reads them |
 | `ext_events` | `start_at`, `is_online`, `entry_fee` (start.gg charges per event), `team_size_min`, `team_size_max`, `rules`, `prizes_json` (start.gg's per-place payouts), `details_json` |
 | `ext_matches` | `started_at`, `finished_at` (the match's own stamps; `scheduled_at` stays where the calendar puts it), `best_of`, `games_json` (`[{n,winner,s1,s2,map}]`: FACEIT and LeagueOS maps; start.gg games are not collected, see the scraper's startgg.ts) |
 | `ext_standings` | `seed` (start.gg) |

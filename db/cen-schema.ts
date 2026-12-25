@@ -174,6 +174,17 @@ export const extTournaments = sqliteTable(
     // the page shows a "Check on FACEIT" link, never either of those.
     entryRequirement: text("entry_requirement"),
     forfeits: text("forfeits"),
+    // The tournament's rules as the provider's own rules field holds them
+    // (start.gg `rules`: markdown, sometimes only an address). Shown in the
+    // Rules tab. NULL when the provider gave none.
+    rules: text("rules"),
+    // Scraper migration 0032: 1 on a row its history pass stored from an
+    // organizer's list of owned tournaments, for a tournament that had
+    // already ended. Tile data only (no bracket until someone opens the
+    // page). Kept OFF the main list, which is sent whole to the browser and
+    // cannot hold every tournament every organizer ever ran; shown on the
+    // organizer's page.
+    listedOnly: integer("listed_only"),
     // More of 0020, read for the Details panel. Each is what the provider
     // returned for that exact thing, NULL when it returned nothing.
     // is_online: 1 online, 0 in person, NULL not said.
@@ -229,6 +240,8 @@ export const extEvents = sqliteTable(
     // `[{ placement, amount, percent, unit }]`: the event's payout by place.
     // amount is NULL where the provider gives only the share.
     prizes: text("prizes_json"),
+    // The event's own rules (start.gg `rulesMarkdown`), where it has some.
+    rules: text("rules"),
   },
   (t) => [index("ext_events_tournament_idx").on(t.tournamentId)],
 );
@@ -371,7 +384,29 @@ export const extOrganizers = sqliteTable("ext_organizers", {
   // `[{ label, url, handle }]`: a link may have a handle and no address (a
   // LeagueOS league's Discord server is a name, not an invite).
   linksJson: text("links_json"),
+  // Scraper migration 0031: our own permanent number for the account, the
+  // id in its page's address (/users/<number>/). Null on a cen-sql without
+  // the migration (read through a number check: D1 answers a missing column
+  // with its name).
+  number: integer("number"),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+// --- Rulebooks (scraper migration 0033) --------------------------------------
+// A platform's rules document that has an id of its own (a LeagueOS rulebook,
+// shared by the seasons that point at it), and which tournament rows use it.
+// Read for the Rules tab only, outside the detail batch, so a cen-sql without
+// the tables costs nothing but the text. Mirrored as far as it is read.
+export const extRulebooks = sqliteTable("ext_rulebooks", {
+  id: text("id").primaryKey(), // `<source>:<the platform's rulebook id>`
+  name: text("name"),
+  // Markdown, as the platform holds it.
+  body: text("body"),
+});
+export const extTournamentRulebooks = sqliteTable("ext_tournament_rulebooks", {
+  id: text("id").primaryKey(),
+  tournamentId: text("tournament_id").notNull(),
+  rulebookId: text("rulebook_id").notNull(),
 });
 
 // --- Stored leagues (scraper migration 0021) ---------------------------------

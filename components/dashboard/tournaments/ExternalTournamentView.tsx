@@ -44,7 +44,7 @@ import { resolveExternalFormat, externalFormatStages } from "@/lib/tournament-fo
 import { readRegion, storedRegionLabel } from "@/lib/regions-shared";
 import { profilePath } from "@/lib/discovery-shared";
 import { outboundLink } from "@/lib/outbound-links";
-import { tournamentListPath, type Crumb } from "@/lib/seo-shared";
+import { placeText, tournamentListPath, type Crumb } from "@/lib/seo-shared";
 import { StageTabs, type StageTab } from "@/components/dashboard/tournaments/StageTabs";
 import {
   computeRRStandings,
@@ -620,7 +620,9 @@ export function ExternalTournamentView({
   const location =
     tournament.city || placeName ? (
       <>
-        {tournament.city}
+        {/* "Troy, MO", not "Troy": the state is shown wherever the platform
+            gave one (owner, 2026-12-26). */}
+        {tournament.city ? placeText(tournament.city, tournament.state) : null}
         {tournament.city && placeName ? ", " : null}
         {placeName && placeKey ? (
           <Link href={tournamentListPath({ region: placeKey })} prefetch={false}>
@@ -792,20 +794,8 @@ export function ExternalTournamentView({
   }
   // The banner drops facts that do not fit its one line; each is here too.
   details.push({ label: "Source", node: sourceLabel });
-  if (tournament.organizer) {
-    details.push({
-      label: "Organized by",
-      // Our own organizer page (owner, 2026-12-22). The platform's page is
-      // one click further, on that page ("View on start.gg").
-      node: tournament.organizerPage ? (
-        <Link href={tournament.organizerPage} prefetch={false}>
-          {tournament.organizer}
-        </Link>
-      ) : (
-        tournament.organizer
-      ),
-    });
-  }
+  // No "Organized by" line (owner, 2026-12-26): the organizer bubble in the
+  // banner says who runs it, on every page that has an organizer at all.
   if (tournament.links.length) {
     details.push({
       label: "Links",
@@ -827,7 +817,7 @@ export function ExternalTournamentView({
   // The organizer bubble (owner-approved drawing C, 2026-12-22): a raised
   // card in the banner's free space on the right; on a phone it sits right
   // under the banner art, above the facts. It links to the organizer's page
-  // on this site (OrganizerView), as "Organized by" does; with no organizer
+  // on this site (OrganizerView); with no organizer
   // account stored it is not a link. With no stored
   // logo it is the name-only version: no logo is invented.
   const card = tournament.organizerCard;

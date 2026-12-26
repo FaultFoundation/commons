@@ -321,7 +321,7 @@ test("the main list shows one tile per stored league, with its counts, and a sea
     // The league's current tournament (the soonest still running) carries the tile.
     // It counts the league's CURRENT tournaments: two still open (in two
     // regions and two games), not the one that is over.
-    ["startgg:2", "Bay State Beatdown", { id: "league:lg_bsb", tournaments: 2, regions: 2, games: 2 }],
+    ["startgg:2", "Bay State Beatdown", { id: "league:lg_bsb", tournaments: 2, regions: 2, games: 2, organizers: 0 }],
     ["startgg:5", "A One-Off", null],
     // One listed tournament of a league stays that tournament's own tile.
     ["faceit:9", "Owner Pro League Week 1", null],
@@ -334,6 +334,52 @@ test("the main list shows one tile per stored league, with its counts, and a sea
   });
   assert.equal(view("").pageItems.length, 3);
   eq(view("club league").pageItems.map((t) => t.id).sort(), ["startgg:1:g1", "startgg:1:g2", "startgg:2", "startgg:3"]);
+});
+
+test("an organizer's page: a shared league is one tile with the whole league's counts, even for one tournament of it", () => {
+  const list = loader()("@/lib/tournament-list-shared");
+  const row = (id, sid, organizerUrl, over = {}) => ({
+    id, name: `River Valley ${sid}`, source: "startgg", sourceTournamentId: sid, format: "", status: "registration", entrantCount: 8,
+    maxParticipants: null, startsAt: 5000 + Number(sid), bannerUrl: null, featured: false, game: "Rocket League", country: "US",
+    organizer: "x", organizerUrl, discovery: facts(), ...over,
+  });
+  const a = "https://www.start.gg/user/aaa", b = "https://www.start.gg/user/bbb";
+  const whole = shared.applyStoredLeagues(
+    [
+      row("startgg:1", "1", a), row("startgg:2", "2", a, { game: "Overwatch" }),
+      // The same account written with a trailing slash is one organizer.
+      row("startgg:3", "3", `${b}/`), row("startgg:4", "4", b, { status: "completed" }),
+      // No account stored: not counted as an organizer, never matched by name.
+      row("startgg:5", "5", null, { organizer: "Somebody" }),
+      row("startgg:9", "9", b, { name: "A One-Off" }),
+    ],
+    { ...stored(), tournaments: new Map(["1", "2", "3", "4", "5"].map((sid) => [`startgg:${sid}`, "lg_bsb"])), stops: new Map() },
+  );
+  const totals = list.leagueTotalsOf(whole);
+  // Four tournaments still open (in two games), five in all, two organizer accounts.
+  eq(totals, { "league:lg_bsb": { tournaments: 4, regions: 1, games: 2, organizers: 2, size: 5 } });
+
+  // Organizer B's page lists only B's tournaments: one open one of the
+  // league, one that is over, and a one-off.
+  const mine = whole.filter((t) => ["startgg:3", "startgg:4", "startgg:9"].includes(t.id));
+  const tiles = list.collapseLeagues(mine, mine, totals);
+  eq(tiles.map((t) => [t.id, t.name, t.league ?? null]), [
+    ["startgg:3", "Bay State Beatdown", { id: "league:lg_bsb", tournaments: 4, regions: 1, games: 2, organizers: 2 }],
+    ["startgg:9", "A One-Off", null],
+  ]);
+  // One tournament of the league is enough there: the league itself has five.
+  eq(list.collapseLeagues(mine.slice(0, 1), mine, totals).map((t) => t.league?.organizers ?? null), [2]);
+  // Without the whole league's totals (the main list's rule) one listed
+  // tournament stays its own tile.
+  eq(list.collapseLeagues(mine.slice(0, 1)).map((t) => t.league ?? null), [null]);
+  // A league that is one tournament in all is not folded anywhere.
+  eq(list.collapseLeagues(mine.slice(0, 1), mine, { "league:lg_bsb": { ...totals["league:lg_bsb"], size: 1 } }).map((t) => t.league ?? null), [null]);
+  // The view passes the totals through.
+  const view = list.deriveListView({
+    tournaments: mine, layout: "cards", follows: [], now: 1, today: 0, hero: false, leagueTotals: totals,
+    query: { ...list.fallbackListState(null), view: "all" },
+  });
+  eq(view.pageItems.map((t) => t.league?.organizers ?? null).sort(), [2, null]);
 });
 
 test("a league's regions: the stored place, else the region its title names", () => {

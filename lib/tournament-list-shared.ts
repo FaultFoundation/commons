@@ -19,6 +19,7 @@ import {
   discoveryScore,
   matchesDiscovery,
   type DiscoveryFilters,
+  organizerIdentity,
 } from "@/lib/discovery-shared";
 import { regionsOf } from "@/lib/regions-shared";
 import type { TournamentLayout } from "@/lib/tournaments-shared";
@@ -269,7 +270,7 @@ export type ListView = {
 /** The stored league a list entry is shown under, or null. Only a league the
     scraper stored (`leagueTag`): a group the Commons inferred from titles is
     never folded, since those are the ones that were wrong. */
-function leagueOf(t: TournamentListEntry): { id: string; name: string } | null {
+export function storedLeagueOf(t: TournamentListEntry): { id: string; name: string } | null {
   const facts = t.discovery;
   if (!facts?.leagueTag) return null;
   if (t.source === "leagueos") {
@@ -280,38 +281,92 @@ function leagueOf(t: TournamentListEntry): { id: string; name: string } | null {
   return facts.seriesId && facts.seriesName ? { id: facts.seriesId, name: facts.seriesName } : null;
 }
 
+/** One tournament, whatever number of games (rows) it runs. */
+const tournamentKey = (t: TournamentListEntry) => `${t.source}:${t.sourceTournamentId ?? t.id}`;
+
+/**
+ * What a league's tile says about the league, counted over the WHOLE league.
+ *
+ * `tournaments`, `regions` and `games` are of its CURRENT tournaments (those
+ * not over), so the tile says the same thing under every filter and matches
+ * the open cards on the league's page; a league with nothing open counts
+ * everything it has run. `organizers` and `size` are of everything it has
+ * run: who runs a league does not change when a season ends.
+ */
+export type LeagueTotals = {
+  tournaments: number;
+  regions: number;
+  games: number;
+  /** Organizer ACCOUNTS that created one of its tournaments, each counted
+      once by its page address (never by name). 0 when no tournament names
+      an account. */
+  organizers: number;
+  /** Every tournament the league has, over or not. */
+  size: number;
+};
+
+/** The totals of every stored league in `all`, by league id. */
+export function leagueTotalsOf(all: readonly TournamentListEntry[]): Record<string, LeagueTotals> {
+  const whole = new Map<string, TournamentListEntry[]>();
+  for (const t of all) {
+    const league = storedLeagueOf(t);
+    if (!league) continue;
+    const list = whole.get(league.id);
+    if (list) list.push(t);
+    else whole.set(league.id, [t]);
+  }
+  const totals: Record<string, LeagueTotals> = {};
+  for (const [id, league] of whole) {
+    const current = league.filter((t) => !isConcluded(t.status));
+    const counted = current.length > 0 ? current : league;
+    totals[id] = {
+      tournaments: new Set(counted.map(tournamentKey)).size,
+      // The stored place, else the region the title names (an online
+      // league's regional editions store none).
+      regions: regionsOf(counted).names.length,
+      games: new Set(counted.map((t) => t.game?.trim()).filter(Boolean)).size,
+      organizers: new Set(league.map((t) => organizerIdentity(t)).filter(Boolean)).size,
+      size: new Set(league.map(tournamentKey)).size,
+    };
+  }
+  return totals;
+}
+
 /**
  * Fold the listed tournaments of each stored league into ONE tile (owner,
  * 2026-12-22: "if something is in a league, we should be showing those as one
  * tile with the game logo replaced with a region count and game count").
  *
  * The tile is the league's current tournament (one still running, the
- * soonest first; else its newest), so its banner, date and status are real,
- * under the league's name, and it opens the league's page. Its counts are of
- * the tournaments that passed the filters, in tournaments, not per-game rows.
- * A league with one listed tournament left stays that tournament's own tile.
- * The tile keeps the place its first member had in the list.
+ * soonest first; else the newest), carrying the league's name and `league`,
+ * which the card reads to show the counts and to open the league page. A
+ * league shared by several organizer accounts also says how many
+ * (`league.organizers`). The tile keeps the place its first member had in
+ * the list.
+ *
+ * Two callers, two rules for when a league folds:
+ *
+ * - **The main list** (no `totals`): the counts are worked out from `all`,
+ *   the whole list, and a league with ONE listed tournament left stays that
+ *   tournament's own tile.
+ * - **An organizer's page** (`totals` given): the list is one organizer's
+ *   tournaments, which is only their part of a shared league, so the server
+ *   passes the totals of the whole league (`leagueTotalsOf` over the whole
+ *   list). There a league folds even when the organizer ran ONE of its
+ *   tournaments (owner-approved drawing, 2026-12-26: "Organizer who ran one
+ *   part of a shared league"), as long as the league itself has two.
  */
 export function collapseLeagues(
   entries: TournamentListEntry[],
   /** The whole list, for the tile's counts. Defaults to `entries`. */
   all: readonly TournamentListEntry[] = entries,
+  /** The whole leagues' totals, where `all` is not the whole list. */
+  totals?: Readonly<Record<string, LeagueTotals>>,
 ): TournamentListEntry[] {
-  // What a tile counts: the league's CURRENT tournaments (those not over),
-  // out of the whole league and not only the rows a filter left, so the tile
-  // says the same thing under every filter and matches the open cards on the
-  // league's page. A league with nothing open counts everything it has run.
-  const whole = new Map<string, TournamentListEntry[]>();
-  for (const t of all) {
-    const league = leagueOf(t);
-    if (!league) continue;
-    const list = whole.get(league.id);
-    if (list) list.push(t);
-    else whole.set(league.id, [t]);
-  }
+  const counts = totals ?? leagueTotalsOf(all);
   const groups = new Map<string, { name: string; members: TournamentListEntry[] }>();
   for (const t of entries) {
-    const league = leagueOf(t);
+    const league = storedLeagueOf(t);
     if (!league) continue;
     const group = groups.get(league.id) ?? { name: league.name, members: [] };
     group.members.push(t);
@@ -319,13 +374,14 @@ export function collapseLeagues(
   }
   const tiles = new Map<string, TournamentListEntry>();
   for (const [id, { name, members }] of groups) {
-    const keys = new Set(members.map((t) => `${t.source}:${t.sourceTournamentId ?? t.id}`));
-    if (keys.size < 2) continue;
+    const total = counts[id];
+    const listed = new Set(members.map(tournamentKey)).size;
+    // One tournament is not a league: two listed here, or (on an organizer's
+    // page) two in the league as a whole.
+    if (totals ? !total || total.size < 2 : listed < 2) continue;
+    if (!total) continue;
     const open = members.filter((t) => !isConcluded(t.status)).sort(byStartAsc);
     const lead = open[0] ?? [...members].sort(byStartDesc)[0];
-    const league = whole.get(id) ?? members;
-    const current = league.filter((t) => !isConcluded(t.status));
-    const counted = current.length > 0 ? current : league;
     tiles.set(id, {
       ...lead,
       name,
@@ -333,18 +389,17 @@ export function collapseLeagues(
       entrantCount: 0,
       league: {
         id,
-        tournaments: new Set(counted.map((t) => `${t.source}:${t.sourceTournamentId ?? t.id}`)).size,
-        // The stored place, else the region the title names (an online
-        // league's regional editions store none).
-        regions: regionsOf(counted).names.length,
-        games: new Set(counted.map((t) => t.game?.trim()).filter(Boolean)).size,
+        tournaments: total.tournaments,
+        regions: total.regions,
+        games: total.games,
+        organizers: total.organizers,
       },
     });
   }
   if (tiles.size === 0) return entries;
   const placed = new Set<string>();
   return entries.flatMap((t) => {
-    const league = leagueOf(t);
+    const league = storedLeagueOf(t);
     const tile = league ? tiles.get(league.id) : undefined;
     if (!league || !tile) return [t];
     if (placed.has(league.id)) return [];
@@ -361,6 +416,7 @@ export function deriveListView({
   now,
   today,
   hero: withHero = true,
+  leagueTotals,
 }: {
   tournaments: readonly TournamentListEntry[];
   query: ListQuery;
@@ -368,6 +424,9 @@ export function deriveListView({
   follows: string[];
   now: number;
   today: number;
+  /** The whole leagues' totals, where `tournaments` is one organizer's part
+      of the list (`collapseLeagues`). */
+  leagueTotals?: Readonly<Record<string, LeagueTotals>>;
   hero?: boolean;
 }): ListView {
   const games = new Set(query.games);
@@ -376,7 +435,7 @@ export function deriveListView({
   );
   // One tile per league. A search is looking for a tournament by name, so it
   // lists them one by one.
-  const visible = query.filters.query.trim() ? matched : collapseLeagues(matched, tournaments);
+  const visible = query.filters.query.trim() ? matched : collapseLeagues(matched, tournaments, leagueTotals);
   const active = visible.filter((t) => !isConcluded(t.status));
   const viewCounts = {
     all: visible.length,

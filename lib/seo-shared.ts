@@ -408,27 +408,40 @@ export function tournamentTitle(name: string, game: string | null): string {
  * no city is left as just that — not claimed as either.
  */
 export type TournamentVenue =
-  | { kind: "in-person"; city: string; country: string | null }
+  | { kind: "in-person"; city: string; state: string | null; country: string | null }
   | { kind: "country"; country: string }
   | { kind: "online" };
 
 export function tournamentVenue(t: {
   source: string;
   city: string | null;
+  /** The venue's state or province where the platform gave one ("MO"). */
+  state?: string | null;
   country: string | null;
 }): TournamentVenue {
-  if (t.city) return { kind: "in-person", city: t.city, country: t.country };
+  if (t.city) return { kind: "in-person", city: t.city, state: t.state?.trim() || null, country: t.country };
   if (t.source === "faceit" || t.source === "commons" || t.source === "leagueos") {
     return { kind: "online" };
   }
   return t.country ? { kind: "country", country: t.country } : { kind: "online" };
 }
 
+/**
+ * A city with its state or province: "Troy, MO". A city alone names dozens
+ * of places (there are Troys in Missouri, Michigan, Ohio, New York and
+ * Alabama), so the state is shown wherever the platform gave one. It is the
+ * platform's own text and is never worked out from the city.
+ */
+export function placeText(city: string, state: string | null | undefined): string {
+  const region = state?.trim();
+  return region && region.toLowerCase() !== city.trim().toLowerCase() ? `${city}, ${region}` : city;
+}
+
 function venueText(venue: TournamentVenue): string {
   if (venue.kind === "online") return "online";
   // A venue's country comes from a source that writes countries.
   if (venue.kind === "country") return `in ${countryLabel(venue.country)}`;
-  return `in ${venue.city}${venue.country ? `, ${countryLabel(venue.country)}` : ""}`;
+  return `in ${placeText(venue.city, venue.state)}${venue.country ? `, ${countryLabel(venue.country)}` : ""}`;
 }
 
 /**

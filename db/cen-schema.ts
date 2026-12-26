@@ -203,6 +203,9 @@ export const extTournaments = sqliteTable(
     isOnline: integer("is_online"),
     venueName: text("venue_name"),
     venueAddress: text("venue_address"),
+    // The state or province of the venue, as the platform writes it ("MO").
+    // start.gg only, and only on rows read since 2026-12-23.
+    addrState: text("addr_state"),
     registrationOpensAt: integer("registration_opens_at"),
     checkinStartsAt: integer("checkin_starts_at"),
     entrantCap: integer("entrant_cap"),

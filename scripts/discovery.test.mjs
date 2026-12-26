@@ -1076,6 +1076,31 @@ test("only a LeagueOS league has a record of its own, and a platform's league li
   assert.equal(e[0].discovery.providerParentId, e[1].discovery.providerParentId);
   assert.doesNotMatch(e[0].discovery.seriesId ?? "", /league:startgg/);
 });
+test("a league's organizers are the accounts its tournaments name, the one that runs most of it first", () => {
+  const f = fixture();
+  const { leagueOrganizers } = f.load("@/lib/league-shared");
+  const t = (id, sid, organizer, organizerUrl, startsAt = 1) => ({ id, source: "startgg", sourceTournamentId: sid, organizer, organizerUrl, startsAt });
+  const a = "https://www.start.gg/user/aaa", b = "https://www.start.gg/user/bbb";
+  const found = leagueOrganizers([
+    t("startgg:1", "1", "Harbor Smash", b, 10),
+    // One tournament in two games is one tournament.
+    t("startgg:2:g1", "2", "Northgate Gaming", a, 20), t("startgg:2:g2", "2", "Northgate Gaming", a, 20),
+    // The same account under a newer name: one organizer, named as most of its tournaments name it.
+    t("startgg:3", "3", "Northgate Gaming", `${a}/`, 30), t("startgg:4", "4", "Northgate", a, 40),
+    // The same NAME on another account is another organizer.
+    t("faceit:9", "9", "Harbor Smash", null, 50),
+    { ...t("faceit:8", "8", "Harbor Smash", "https://www.faceit.com/en/organizers/abc/Harbor", 5), source: "faceit" },
+    // No name or no account: nobody to list.
+    t("startgg:7", "7", null, b), t("startgg:6", "6", "Somebody", null),
+  ]);
+  // Through JSON: the module is loaded in its own realm.
+  assert.deepEqual(JSON.parse(JSON.stringify(found.map((o) => [o.name, o.source, o.tournaments, o.tournamentId]))), [
+    ["Northgate Gaming", "startgg", 3, "startgg:4"],
+    ["Harbor Smash", "faceit", 1, "faceit:8"],
+    ["Harbor Smash", "startgg", 1, "startgg:1"],
+  ]);
+  assert.equal(leagueOrganizers([]).length, 0);
+});
 test("a league page has the tournament list's three views, and opens on what is running", () => {
   const f = fixture();
   const { leagueViews, defaultLeagueView, orderLeagueCards } = f.load("@/lib/league-shared");

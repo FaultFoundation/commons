@@ -204,6 +204,13 @@
       "when": 1798242160905,
       "tag": "0028_young_crusher_hogan",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1798245358993,
+      "tag": "0029_motionless_grandmaster",
+      "breakpoints": true
     }
   ]
 }

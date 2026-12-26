@@ -66,6 +66,21 @@ function toAccount(row: { id: string; source: string; sourceOrganizerId: string;
   };
 }
 
+/**
+ * What every organizer number gained when the numbers became seven digits
+ * (scraper migration 0035, owner 2026-12-26): 1492 is now 1001492. Numbers
+ * given out before that were all below this, and none are now.
+ */
+export const ORGANIZER_NUMBER_SHIFT = 1_000_000;
+
+/** The number an address written before the change names now, or null when
+    the address is not one of the old ones. */
+export function movedOrganizerNumber(number: number): number | null {
+  return Number.isInteger(number) && number > 0 && number < ORGANIZER_NUMBER_SHIFT
+    ? number + ORGANIZER_NUMBER_SHIFT
+    : null;
+}
+
 /** How many merges a number is followed through before giving up. */
 const MERGE_HOPS = 5;
 
@@ -132,6 +147,21 @@ export const resolveOrganizer = cache(async (number: number): Promise<ResolvedOr
     return null;
   }
 });
+
+/**
+ * The organizer an ADDRESS names: the number itself, else the number an old
+ * four-digit address became (`redirectedFrom` is then set, so the page moves
+ * the visitor to the address that will last). The number itself is tried
+ * first, so this is right on a cen-sql from before the change too, where the
+ * four-digit numbers are still the stored ones.
+ */
+export async function resolveOrganizerAddress(number: number): Promise<ResolvedOrganizer | null> {
+  const found = await resolveOrganizer(number);
+  if (found) return found;
+  const moved = movedOrganizerNumber(number);
+  const now = moved == null ? null : await resolveOrganizer(moved);
+  return now ? { ...now, redirectedFrom: number } : null;
+}
 
 /**
  * The number of the organizer an account belongs to, or null.

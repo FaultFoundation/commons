@@ -29,6 +29,7 @@ import {
 import {
   cachedTournamentList,
   fetchTournamentList,
+  heldTournamentList,
   type LoadedTournamentList,
 } from "@/lib/tournament-list-client";
 import {
@@ -42,6 +43,7 @@ import {
   reviveListState,
   sameListQuery,
   withPreset,
+  type LeagueTotals,
   type ListPresetFilters,
   type ListState,
   type ListView,
@@ -51,6 +53,7 @@ import { usePhone } from "@/lib/use-phone";
 import { readViewState, usePersistentState } from "@/lib/view-state";
 
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { TournamentTilesSkeleton } from "@/components/dashboard/DashboardLoading";
 import { CardRow } from "@/components/dashboard/series/CardRow";
 import { GameLogo } from "@/components/brand/GameLogo";
 import { SourceLogo, sourceKey } from "@/components/brand/SourceLogo";
@@ -82,7 +85,15 @@ export type TournamentListEntry = {
       lib/tournament-list-shared.ts). The entry is otherwise the league's
       current tournament (its banner, date and status), named for the league,
       and it opens the league's page. */
-  league?: { id: string; tournaments: number; regions: number; games: number };
+  league?: {
+    id: string;
+    tournaments: number;
+    regions: number;
+    games: number;
+    /** Organizer accounts that run it; the tile says so when there are two
+        or more (a shared league). */
+    organizers: number;
+  };
   id: string;
   name: string;
   format: string;
@@ -297,6 +308,7 @@ export function TournamentList({
   stateKey = LIST_STATE_KEY,
   startState,
   noHero = false,
+  leagueTotals,
 }: TournamentListSource & {
   initialLayout: TournamentLayout;
   follows?: string[];
@@ -325,6 +337,11 @@ export function TournamentList({
   /** No featured tile: every tournament is an ordinary tile (an organizer's
       page, where the page's own header is the hero). */
   noHero?: boolean;
+  /** The totals of the whole leagues this list's tournaments are in, where
+      the list is only one organizer's part of them (an organizer's page).
+      With it a shared league is one tile even when this organizer ran one
+      of its tournaments (lib/tournament-list-shared.ts `collapseLeagues`). */
+  leagueTotals?: Readonly<Record<string, LeagueTotals>>;
 }) {
   // The head bar's whole state, restored from the member's last visit (see
   // lib/view-state.ts). Filtering stays a plain .filter() over the list in the
@@ -333,10 +350,17 @@ export function TournamentList({
   // With a URL filter the fallback is that filter, so the server renders the
   // filtered list — the HTML a search engine reads for /tournaments/?game=….
   const fallback = useMemo(() => startState ?? fallbackListState(preset), [preset, startState]);
+  // A URL filter is laid over what was remembered inside the restore itself,
+  // so the state is right in the same render that reads it (a click to
+  // /tournaments/?game=… from another tab of the portal reads it on the
+  // first render: lib/view-state.ts).
   const [state, setState, restored] = usePersistentState<ListState>(
     stateKey,
     fallback,
-    reviveListState,
+    (stored) => {
+      const remembered = reviveListState(stored);
+      return preset ? withPreset(remembered ?? DEFAULT_LIST_STATE, preset) : remembered;
+    },
   );
 
   // An explicit URL wins over memory (CLAUDE.md "Remembered view state"):
@@ -410,8 +434,11 @@ export function TournamentList({
   // empty on both sides, so this matches the server's HTML.
   const fetches = tournaments === undefined;
   const wantedVersion = listVersion ?? 0;
+  // A list from an older build stands in while the newer one is fetched
+  // (the effect below), so a visitor coming back to the tab sees their own
+  // filtered list at once, never the server's unfiltered first page.
   const [loaded, setLoaded] = useState<LoadedTournamentList | null>(() =>
-    fetches ? cachedTournamentList(wantedVersion) : null,
+    fetches ? (cachedTournamentList(wantedVersion) ?? heldTournamentList()) : null,
   );
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -522,8 +549,9 @@ export function TournamentList({
       today: startOfTodayMs(),
       // No hero on a phone, so its tournament keeps its place in the list.
       hero: !phone && !noHero,
+      leagueTotals,
     });
-  }, [all, initial, view, filters, state.games, pageSize, page, shownLayout, follows, phone, noHero]);
+  }, [all, initial, view, filters, state.games, pageSize, page, shownLayout, follows, phone, noHero, leagueTotals]);
   const waiting =
     !all &&
     !(
@@ -638,7 +666,7 @@ export function TournamentList({
               : "Loading tournaments…"
             : phone
               ? `${formatCount(list.matching)} of ${formatCount(list.catalog)} tournaments`
-              : `${list.matching} matching tournaments`}
+              : `${list.matching} matching ${list.matching === 1 ? "tournament" : "tournaments"}`}
         </span>
       </div>
       {waiting && loadFailed ? (
@@ -654,14 +682,21 @@ export function TournamentList({
           </button>
         </p>
       ) : null}
-      {/* While `waiting`, what's below is the server's first view standing in
-          for the one being asked for: dimmed and marked busy, so nobody takes
-          it for the answer, and still there, so the page doesn't jump. */}
+      {/* While `waiting`, the list being asked for is not here yet. The
+          server's first view is NOT shown in its place (owner, 2026-12-26):
+          it is the unfiltered list, and showing it for a moment before a
+          remembered filter applied read as the filter being lost. Empty
+          tiles of the same shape hold the page still instead. Only a failed
+          load keeps the first page on screen, dimmed, beside its retry. */}
       <div
-        className={waiting ? "ff-list-results ff-list-results--waiting" : "ff-list-results"}
+        className={waiting && loadFailed ? "ff-list-results ff-list-results--waiting" : "ff-list-results"}
         aria-busy={waiting || undefined}
       >
-        {isEmpty ? (
+        {waiting && !loadFailed ? (
+          <div aria-hidden="true">
+            <TournamentTilesSkeleton hero={!phone && !noHero} />
+          </div>
+        ) : isEmpty ? (
           <p className="ff-ticket-empty">
             {activeFilterCount(filters) > 0 || filters.query || selectedGames.size
               ? "No tournaments match these filters. Try clearing a filter or choosing All."
@@ -866,7 +901,11 @@ function TournamentLink({
 }
 
 function metaFor(t: TournamentListEntry): string {
-  if (t.league) return `${t.league.tournaments} ${t.league.tournaments === 1 ? "tournament" : "tournaments"}`;
+  if (t.league) {
+    const count = `${t.league.tournaments} ${t.league.tournaments === 1 ? "tournament" : "tournaments"}`;
+    // A league several organizers run together says how many.
+    return t.league.organizers > 1 ? `${count} · ${t.league.organizers} organizers` : count;
+  }
   if (t.source) {
     return t.entrantCount ? `${t.entrantCount} entrants` : "";
   }

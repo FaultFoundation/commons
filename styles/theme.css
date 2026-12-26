@@ -4228,9 +4228,11 @@ a.ff-dash__link--brand:hover {
 }
 /* The /tournaments/ page arrives with its first view and fetches the rest of
    the list. Between a visitor asking for a different view (a filter, a page,
-   their remembered state) and that list landing, the first view stays where it
-   is, dimmed and inert: still there so the page doesn't jump, visibly not the
-   answer. Its links are off because they are the wrong tournaments. */
+   their remembered state) and that list landing, empty tiles stand in
+   (TournamentTilesSkeleton), never the first view: it is the unfiltered list.
+   Only when the fetch FAILED does the first view stay, dimmed and inert,
+   beside the retry: visibly not the answer, and its links are off because
+   they are the wrong tournaments. */
 .ff-list-results--waiting {
   opacity: 0.45;
   pointer-events: none;
@@ -4838,6 +4840,75 @@ a.ff-orgcard:hover { color: #fff; filter: brightness(1.12); }
 }
 .ff-orgcard--banner .ff-orgcard__text { gap: 0; margin-right: 4px; }
 .ff-orgcard--body { display: none; }
+/* A league several organizers run: the bubble is a button that opens the
+   list of them (OrganizerMenu). It reads like the plain bubble, with "+N"
+   beside the first name and a chevron that turns when the list is open. */
+button.ff-orgcard {
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.ff-orgcard:hover { filter: brightness(1.12); }
+.ff-orgcard__names {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ff-orgcard__names .ff-orgcard__name { flex: 0 1 auto; min-width: 0; }
+.ff-orgcard__names .ff-tcard__leaguecount { flex: none; }
+.ff-orgcard__chevron { flex: none; transition: transform 0.15s; }
+.ff-orgcard__chevron--open { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .ff-orgcard__chevron { transition: none; }
+}
+/* The list itself, fixed under the bubble (it is drawn outside the banner,
+   which would clip it). One row per organizer: logo, name, and the arrow of
+   a link to that organizer's page. */
+.ff-orgmenu {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 18px;
+  background: #001d3d;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+}
+.ff-orgmenu__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 12px 0 10px;
+  border-radius: 12px;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+}
+a.ff-orgmenu__item:hover,
+a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 0.1); }
+.ff-orgmenu__logo {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: #0a1322;
+  object-fit: cover;
+  font-size: 13px;
+}
+.ff-orgmenu__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ff-orgmenu__item svg { flex: none; opacity: 0.7; }
 .ff-orgcard__logo {
   flex: none;
   width: 34px;

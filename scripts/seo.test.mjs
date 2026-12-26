@@ -233,8 +233,27 @@ test("tournament titles and descriptions use only structured facts", () => {
   assert.equal(seo.tournamentTitle("ECG Summerfest - Overwatch", "Overwatch"), "Esports Commons | ECG Summerfest - Overwatch Results and Bracket");
   assert.equal(seo.tournamentTitle("Open Queue", null), "Esports Commons | Open Queue Results and Bracket");
 
-  const venue = (source, city, country) => plain(seo.tournamentVenue({ source, city, country }));
-  assert.deepEqual(venue("startgg", "Pessac", "FR"), { kind: "in-person", city: "Pessac", country: "FR" });
+  const venue = (source, city, country, state) => plain(seo.tournamentVenue({ source, city, country, state }));
+  assert.deepEqual(venue("startgg", "Pessac", "FR"), { kind: "in-person", city: "Pessac", state: null, country: "FR" });
+  // The state is the platform's own text, kept beside the city: there is a
+  // Troy in Missouri, Michigan, Ohio, New York and Alabama.
+  assert.deepEqual(venue("startgg", "Troy", "US", " MO "), { kind: "in-person", city: "Troy", state: "MO", country: "US" });
+  assert.equal(seo.placeText("Troy", "MO"), "Troy, MO");
+  assert.equal(seo.placeText("Troy", null), "Troy");
+  assert.equal(seo.placeText("Troy", "  "), "Troy");
+  // A city-state written twice by the platform is said once.
+  assert.equal(seo.placeText("Singapore", "Singapore"), "Singapore");
+  assert.equal(
+    seo.tournamentDescription({
+      game: "Super Smash Bros. Ultimate",
+      startAt: new Date("2026-12-20T23:00:00Z"),
+      venue: { kind: "in-person", city: "Troy", state: "MO", country: "US" },
+      organizer: null,
+      platform: "start.gg",
+      entrants: 0,
+    }).includes("in Troy, MO, United States."),
+    true,
+  );
   assert.deepEqual(venue("faceit", null, "EU"), { kind: "online" });
   assert.deepEqual(venue("startgg", null, "BR"), { kind: "country", country: "BR" });
   assert.deepEqual(venue("startgg", null, null), { kind: "online" });
@@ -243,7 +262,7 @@ test("tournament titles and descriptions use only structured facts", () => {
     seo.tournamentDescription({
       game: "Overwatch",
       startAt: new Date("2026-12-20T23:00:00Z"),
-      venue: { kind: "in-person", city: "Pessac", country: "FR" },
+      venue: { kind: "in-person", city: "Pessac", state: null, country: "FR" },
       organizer: "ECG",
       platform: "start.gg",
       entrants: 6,

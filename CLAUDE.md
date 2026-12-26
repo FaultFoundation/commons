@@ -377,10 +377,24 @@ mounted, so it stays out of the cookie jar: cookies ride along on *every* reques
 to the Worker (assets, the bracket poll route, Better Auth) forever, and the
 per-tournament keys are unbounded.
 
-The cost is one frame: the first client render must reproduce the server's HTML,
-so a stored value is applied in an effect right after hydration. Pass the same
-`fallback` the server rendered, and never persist anything a page's *content*
-depends on.
+The cost is one frame, and only on a page LOAD: the render that hydrates the
+server's HTML must reproduce it, so there a stored value is applied in an
+effect right after hydration. Pass the same `fallback` the server rendered, and
+never persist anything a page's *content* depends on.
+
+**A component mounted in the browser reads its stored value in its first
+render** (a click on a rail tab, any client-side navigation: there is no
+server HTML to match). `usePersistentState` tells the two apart with
+`useSyncExternalStore`, whose server snapshot React uses exactly while it is
+hydrating that component, however late its part of the page streams in. Until
+2026-12-26 both cases waited for the effect, so coming back to the
+Tournaments tab showed the unfiltered list for a moment before the remembered
+filters applied (owner: "make sure this visual glitch doesn't occur"). Do not
+replace it with a module-level "has hydrated" flag: a late-streamed part of
+the page hydrates after other components' effects have run. A full page
+reload still shows the server's unfiltered HTML until the script starts: the
+server cannot see `localStorage`, and that is the rule above, not a bug to
+patch with a cookie.
 
 Two things every caller owes:
 
@@ -459,15 +473,24 @@ of the catalog.**
   that means a different build could hand a later page an older list than its
   HTML. `/api/` is disallowed in robots.txt, so a crawler renders the first
   view and never downloads the list.
-- **Until the list arrives the server's view stands in.** While the state is
-  still the fallback (a first-time or signed-out visitor, a crawler) that view
-  is exactly right and nothing shows a loading state. When the state differs
-  (a remembered filter restored, a control used before the fetch lands), the
-  first view stays in place dimmed and `aria-busy` (`.ff-list-results--waiting`)
-  rather than vanishing, and the Filter popover says its options are loading
-  instead of counting over nothing. A failed fetch is silent on the fallback
-  state (the page is a healthy first page); otherwise it shows one line with a
-  retry, and any new action retries by itself.
+- **Until the list arrives the server's view stands in, but only for the
+  state it was rendered for.** While the state is still the fallback (a
+  first-time or signed-out visitor, a crawler) that view is exactly right and
+  nothing shows a loading state. When the state differs (a remembered filter
+  restored, a control used before the fetch lands), **empty tiles of the same
+  shape stand in** (`TournamentTilesSkeleton`, `aria-busy`), never the first
+  view: it is the unfiltered list, and showing it for a moment read as the
+  filter being lost (owner, 2026-12-26; it used to stay in place, dimmed).
+  The Filter popover says its options are loading instead of counting over
+  nothing. A failed fetch is silent on the fallback state (the page is a
+  healthy first page); otherwise the first page stays, dimmed
+  (`.ff-list-results--waiting`), under one line with a retry, and any new
+  action retries by itself.
+- **A list already in memory is shown while a newer build is fetched**
+  (`heldTournamentList`, lib/tournament-list-client.ts). The list is rebuilt
+  every ten minutes, so a visitor coming back to the tab often holds an older
+  build than the page was rendered from; their own filtered list, a few
+  minutes old, shows at once and is swapped when the new one lands.
 - **Two sources, one component** (`TournamentListSource`). The Home board's
   pinned tile and the Series tab still get the whole list from their server
   render (`tournaments`): they are member-only pages nothing crawls. Moving
@@ -1539,6 +1562,23 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
 
 **Round of 2026-12-25 (owner), reads of what the scraper already stores:**
 
+- **Organizer numbers are seven digits** (owner, 2026-12-26; scraper
+  migration `0035`). Every number given out before then gained 1,000,000
+  (1492 is 1001492) and new ones carry on from the highest. An old four-digit
+  address opens the new one: `resolveOrganizerAddress` (lib/organizers.ts)
+  tries the number as written first, then the number plus 1,000,000, so the
+  Commons is right on a cen-sql from before the migration and after it. Push
+  the Commons before the migration is applied, or the old addresses are 404s
+  in between.
+- **A location names its state** (owner, 2026-12-26: "Troy, US ... isn't
+  helpful, we should be showing the state"). `ext_tournaments.addr_state`
+  (drizzle-cen `0029`) is start.gg's own text ("MO"), read through
+  `addedText`, and `placeText` (lib/seo-shared.ts) joins it to the city in
+  the Details panel's Location line, the page's description and its Event
+  JSON-LD (`addressRegion`). Never worked out from the city. It is null on a
+  tournament not read whole since 2026-12-23 and on tiles stored from a
+  listing before 2026-12-26 (the scraper's listings did not ask for it);
+  opening the tournament's page reads it. Tiles on the list show no place.
 - **An organizer's page is `/users/<number>/`** (owner: "we should use
   /users/OURID as a URL for organizers, not this random string"). The number
   is the scraper's, kept in cen-sql beside the rows tournaments already link
@@ -1758,8 +1798,12 @@ stat is just how many tournaments state one.
   tall as the title's text, one row or two, and its right edge is the
   content's right edge. On a phone it is the first thing under the art, edge
   to edge with the button below, and exactly as tall as one stat block. The
-  markup holds both copies and CSS shows one. It links to the organizer's page on this site (next bullet), as the
-  Details panel's "Organized by" line does. The logo is the platform's upload on the
+  markup holds both copies and CSS shows one. It links to the organizer's page on this site (next bullet). **It is the
+  only place a page says who runs it**: the Details panel's "Organized by"
+  line, and a league page's "Organizer" fact, were removed (owner,
+  2026-12-26: "We don't need to 'organized by' in the details anymore"). The
+  bubble shows on every page that has an organizer at all, so nothing is
+  lost. The logo is the platform's upload on the
   organizer's profile (`ext_organizers.logo_url`, found by
   `ext_tournaments.organizer_id`, drizzle-cen `0023`); with none stored it is
   the organizer page design's default, the name's initials on the brand
@@ -1798,7 +1842,9 @@ stat is just how many tournaments state one.
     and 32 of 669 ran past a line, under the owner's "more than half" bar.
   - **Its tournaments are the main list itself** (`TournamentList` with
     `stateKey={null}` and `noHero`: the tiles, search bar, view pills and
-    Filter, no featured tile), so a league of theirs is one tile. The state
+    Filter, no featured tile), so a league of theirs is one tile, with the
+    whole league's counts and how many organizers run it (`leagueTotals`;
+    "A league several organizers run", under "Series grouping"). The state
     is not remembered and not shared with the main list; with nothing
     running it opens on All.
   - The logo, banner, description and social links are the platform's record
@@ -2942,6 +2988,38 @@ the entries after `enrichDiscovery`:
   stored leagues fold, never a group inferred from titles; a league with one
   listed tournament stays that tournament's tile; and a search lists
   tournaments one by one. The list's counts are then of tiles.
+- **A league several organizers run says so, and they are found through
+  it** (owner-approved drawing "Organizer page", 2026-12-26; owner: people
+  who run events together show through the leagues they share, with no
+  separate group pages or links).
+  - **The tile**: "N tournaments · N organizers" when two or more organizer
+    ACCOUNTS created the league's tournaments (`LeagueTotals.organizers`,
+    counted by account page address through `organizerIdentity`, never by
+    name; a tournament that names no account counts nobody).
+  - **An organizer's page** lists only that organizer's part of a shared
+    league, so the server gives the list the totals of the WHOLE league
+    (`leagueTotalsOf(await loadTournamentEntries())` in ProfilePage, passed
+    as `leagueTotals`). With them `collapseLeagues` folds the league into one
+    tile even when this organizer ran ONE of its tournaments, as long as the
+    league itself has two; the tile carries the league's own counts and
+    opens the league page. On the main list the rule is unchanged (two
+    listed). Both of an organizer's lists, Organized and Helped run, fold
+    the same way. History tiles (`listed_only`) carry no league and stay
+    their own tiles.
+  - **The league's page**: when two or more accounts run it, the organizer
+    bubble is a button, "Organized by {the one that runs most of it} +N",
+    that opens the list of all of them
+    ([OrganizerMenu](components/dashboard/tournaments/OrganizerMenu.tsx)),
+    each a link to that organizer's page. The Details panel says nothing
+    about organizers, not even a count: the bubble is the one place (the
+    drawing had an "Organizers N" line; it was taken out the same day).
+    `leagueOrganizers` (lib/league-shared.ts) is the one grouping. The stored profile (logo, number) is read for the first 8
+    (`ORGANIZER_PROFILES_READ`: each is a few cen-sql reads); the rest show
+    the default logo and the address that moves to their number. The list
+    is drawn in a portal, fixed under the bubble, because the banner clips
+    what hangs out of it. One organizer keeps the plain bubble.
+  - Circuits are not tiles on an organizer's page: a circuit's stops stay in
+    their own league, so the league is what folds.
 - **A league's regions are the stored place, else the region its titles
   name** (`regionsOf` / `titleRegion`, [lib/regions-shared.ts](lib/regions-shared.ts)).
   An online league's regional editions store no place ("Club Championship -
@@ -3096,9 +3174,11 @@ addresses 308 to the tournament in middleware (`legacySeriesTournamentPath`).
   ([OrganizerBubble](components/dashboard/tournaments/OrganizerBubble.tsx),
   the one a tournament page has; owner, 2026-12-25: "organizers aren't
   appearing on the league page"). The organizer was only a line in the
-  Details panel, linking out to the platform. The bubble and that line now
-  link to the organizer's page on this site, found through one of the
-  league's own tournaments that names the account (`getOrganizerRecord`). A
+  Details panel, linking out to the platform. The bubble links to the
+  organizer's page on this site, found through one of the league's own
+  tournaments that names the account (`getOrganizerRecord`); the Details
+  line is gone (2026-12-26), and a league several accounts run has the
+  bubble open the list of them (above, "A league several organizers run"). A
   league that is its own organizer (LeagueOS) and a circuit have none.
 - **About does not repeat the banner's social icons.** The share bar already
   shows one icon per platform it knows (`socialLinks`); About lists only the

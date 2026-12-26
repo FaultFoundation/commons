@@ -6,7 +6,7 @@ import { and, eq, isNull, lt, or } from "drizzle-orm";
 import type { TournamentListEntry } from "@/components/dashboard/tournaments/TournamentList";
 import { tournamentListCache } from "@/db/schema";
 import { getDb } from "@/lib/db";
-import { listExternalTournaments, listOrganizerHistory, type ExternalTournamentListItem } from "@/lib/external-tournaments";
+import { listExternalTournaments, listOrganizerHelped, listOrganizerHistory, type ExternalTournamentListItem } from "@/lib/external-tournaments";
 import { enrichDiscovery } from "@/lib/discovery";
 import { readStoredLeagues } from "@/lib/stored-leagues";
 import { applyStoredLeagues } from "@/lib/stored-leagues-shared";
@@ -69,6 +69,19 @@ export async function loadOrganizerHistoryEntries(
   organizerId: string,
 ): Promise<TournamentListEntry[]> {
   const rows = await listOrganizerHistory(source, organizerId);
+  if (rows.length === 0) return [];
+  const entries = await enrichDiscovery(rows.map(externalEntry));
+  return entries.map(({ description: _description, ...entry }) => entry);
+}
+
+/**
+ * The entries for the tournaments an organizer's accounts HELP run (the
+ * scraper's `tournament_helpers`: `listOrganizerHelped`), for the "Helped
+ * run" list on the organizer's page. Read per page view, never cached with
+ * the main list.
+ */
+export async function loadOrganizerHelpedEntries(accountIds: string[]): Promise<TournamentListEntry[]> {
+  const rows = await listOrganizerHelped(accountIds);
   if (rows.length === 0) return [];
   const entries = await enrichDiscovery(rows.map(externalEntry));
   return entries.map(({ description: _description, ...entry }) => entry);

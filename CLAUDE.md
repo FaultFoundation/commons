@@ -91,7 +91,7 @@ install scripts may run — bump it with them, or npm 11 skips the native instal
 **There is no working linter.** Focused regression tests live in `scripts/` and
 run with `node --test scripts/*.test.mjs` (Node 22.13+ for `node:sqlite`); they
 execute the real Drizzle queries against real SQLite with mocked provider I/O —
-`server-efficiency`, `discovery` (and with it the league page's seasons and card order), `statistics-formats`, `faceit-scouting`,
+`server-efficiency`, `discovery` (and with it the league page's three views and card order), `statistics-formats`, `faceit-scouting`,
 `signup-forms`, `swiss` (the Swiss view's records, byes, forfeits in both the
 forms the projection stores them, draws and layout), `external-tournaments`
 (what a forfeit prints as, loser feeds kept off the bracket connectors, the
@@ -1482,7 +1482,7 @@ normalized model.
 
 **The live cen-sql schema is owned by the SCRAPER, not this repo.** Production
 cen-sql is migrated by `cen-news-notifications/migrations/` (its
-`db:migrate:remote`, latest `0033_rulebooks`); the Commons
+`db:migrate:remote`, latest `0034_organizers`); the Commons
 `drizzle-cen/` (`npm run db:cen:*`) is a **read-side mirror** — it shapes the
 LOCAL dev DB and lets the Drizzle schema in `db/cen-schema.ts` typecheck, nothing
 more. The two histories share only `0000`/`0001` then diverge, so **never run
@@ -1541,12 +1541,12 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
 
 - **An organizer's page is `/users/<number>/`** (owner: "we should use
   /users/OURID as a URL for organizers, not this random string"). The number
-  is the scraper's (`ext_organizers.number`, its migration `0031`, mirrored in
-  drizzle-cen `0024`): given once to an organizer ACCOUNT, in cen-sql beside
-  the row tournaments already link to, because a table in website-sql could
-  not be linked to it. `app/(dashboard)/users/[id]/` resolves the number to
-  the profile id the page always had (`organizerProfileId`, lib/league.ts)
-  and renders the same page (components/dashboard/series/ProfilePage.tsx,
+  is the scraper's, kept in cen-sql beside the rows tournaments already link
+  to, because a table in website-sql could not be linked to them. It was
+  first on the account (`ext_organizers.number`, migration `0031`) and now
+  belongs to the organizer above it (next bullet). `app/(dashboard)/users/[id]/`
+  resolves the number to its accounts' profile ids (`resolveOrganizer`,
+  lib/organizers.ts) and renders the same page (components/dashboard/series/ProfilePage.tsx,
   shared with the league route). The old address redirects to the number
   when the account has one and keeps working when it has none: only accounts
   the scraper has profiled have a row, so until the full rescrape about half
@@ -1556,6 +1556,37 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   When one organizer's accounts are linked across platforms later, each
   account keeps its number and the others redirect. `/users` is a public
   portal path (lib/public-paths.ts), noindex like a league page.
+- **The number names the ORGANIZER, above its accounts**
+  ([lib/organizers.ts](lib/organizers.ts); scraper migration `0034`, mirrored
+  in drizzle-cen `0028`). `ext_organizers` is one row per platform account;
+  `organizers` is the real-world organizer those accounts belong to, its id
+  is the /users/ number, and `organizer_accounts` says which organizer each
+  account is under. Every account starts as its own organizer. When the
+  scraper's matching finds two accounts to be one organizer, the account
+  moves under the older number and the other number points at it
+  (`merged_into`): `resolveOrganizer` follows that and the page redirects, so
+  no address stops working. A page then gathers every account's tournaments.
+  **The creator and the helpers of a tournament point at accounts, never at
+  organizers**, so a merge rewrites no tournament. Reads degrade: without
+  the tables the number is the copy still on the account
+  (`ext_organizers.number`), as before; `organizerNumberOf` is the one place
+  that decides. Only a Confirmed match joins accounts on the site (the
+  scraper applies it; the Commons shows what `organizer_accounts` holds).
+- **An organizer's page has two lists and refreshes itself**
+  ([OrganizerView](components/dashboard/series/OrganizerView.tsx)).
+  "Organized" is what its accounts created; "Helped run" is what another
+  account created where the platform lists it as staff (`tournament_helpers`,
+  read by `listOrganizerHelped`), shown only when there is any. On open,
+  [OrganizerRefresh](components/dashboard/series/OrganizerRefresh.tsx) POSTs
+  `/api/organizers/<number>/refresh` for each start.gg account, the scraper
+  checks that account on start.gg (profile, created and helped tournaments,
+  a bounded amount per round) and the page re-renders after a round that
+  changed something, up to four rounds a visit. This is how an organizer's
+  history and helper roles fill in: there is no pull of every organizer
+  (owner, 2026-12-25). A helper shows only once the HELPER's own page has
+  been opened, because start.gg does not return a tournament's staff list.
+  The route is session-less like the tournament refresh and checked the same
+  way (`refreshRequestCheck`); see "Security across the seams".
 - **A start.gg tile's entrants are its own game's** (`rowEntrants`,
   lib/external-tournaments.ts). `num_attendees` is everyone registered for
   the whole tournament, and a start.gg tournament is one row per game, so
@@ -2745,7 +2776,7 @@ capability re-read from D1 plus a fresh 2FA unlock (above). Every action
 re-derives authorization server-side; nothing trusts a client claim. The public
 tournament pages and the Weekly Roundup render with no session at all; they are
 read-only, and every
-write behind them still requires one. Two API routes behind them are
+write behind them still requires one. Three API routes behind them are
 session-less. `GET /api/tournaments/list` returns the same list the public
 page shows (it used to be embedded in that page), takes no input but a cache
 version, and reads only the cached row. `POST
@@ -2754,7 +2785,12 @@ tournament it already holds: it writes nothing in the Commons, takes no input
 but the id, returns only whether anything changed, accepts only a same-origin
 request from a client that is not a crawler, and is bounded by the scraper's
 per-tournament lease and hourly cap whoever calls it (see "On-demand top-up
-refresh"). Every other refresh route still requires a session. The site → Google Analytics
+refresh"). `POST /api/organizers/<number>/refresh` is the same thing for one
+organizer account: same-origin, no crawlers, the account must belong to the
+numbered organizer, it answers only whether anything changed, and the scraper
+bounds it (an account with everything stored is left for six hours, one round
+at a time across all organizers, a cap per hour). Every other refresh route
+still requires a session. The site → Google Analytics
 flow carries only allowlisted public paths, validated campaign tags and the
 events lib/analytics-shared.ts builds, and never anything that identifies a
 member (see "Public tournament pages, indexing and analytics").
@@ -3042,19 +3078,31 @@ addresses 308 to the tournament in middleware (`legacySeriesTournamentPath`).
   it has no About. (Its NAME is the scraper's, copied from a record or from
   the words its titles share, never made up: the scraper's README.) A claimed profile's own description comes first. The banner
   falls back to the newest tournament's, as the Series tab's card does.
-- **Seasons** ([lib/league-shared.ts](lib/league-shared.ts)). A profile that
-  gathers years of tournaments (a LeagueOS league, an organizer's catalogue)
-  is shown a season at a time, as a row of pills over the cards, opening on
-  the season that holds what is live or next. **A season is a school year by
-  START DATE** ("2026–27", August through July). Titles were tried first and
-  do not work: on the first league checked, one running season was titled
-  "2026-27 | …", "Fall 2026 | …" and "2026 | …" by turns and a whole earlier
-  season named no year, so the current season came apart into three pills and
-  twenty tournaments had none. A stored league or series from start.gg or FACEIT, and an inferred series,
-  is one season by construction and is never cut at August. The open season is
-  not remembered between visits (seasons roll over, like the roundup's weeks).
-- **Card order** within a season: live, then open for sign-ups soonest first,
-  then finished newest first, then called off.
+- **Three views, not seasons** ([lib/league-shared.ts](lib/league-shared.ts)
+  `leagueViews`). Over the cards are the tournament list's own pills, All,
+  Active and Concluded (owner, 2026-12-25: "3 buttons instead of by year for
+  leagues, the same as for tournaments"), on every league, series and
+  circuit. A tournament is over by the one reading the Series tab uses
+  (`eventConcluded`); everything else is Active, one still to come included.
+  The page opens on Active while anything is running and on All for a league
+  that is over, works the views out on the server so "now" is read once, and
+  does not remember the choice. They replaced a row of school-year pills
+  (a season by start date, "2026–27"), which said nothing about what was
+  running.
+- **Card order** within a view: live, then open for sign-ups soonest first,
+  then finished newest first, then called off. A scraped row still marked
+  running whose end date has passed is ordered with what is over.
+- **Who runs it is the organizer bubble in the banner**
+  ([OrganizerBubble](components/dashboard/tournaments/OrganizerBubble.tsx),
+  the one a tournament page has; owner, 2026-12-25: "organizers aren't
+  appearing on the league page"). The organizer was only a line in the
+  Details panel, linking out to the platform. The bubble and that line now
+  link to the organizer's page on this site, found through one of the
+  league's own tournaments that names the account (`getOrganizerRecord`). A
+  league that is its own organizer (LeagueOS) and a circuit have none.
+- **About does not repeat the banner's social icons.** The share bar already
+  shows one icon per platform it knows (`socialLinks`); About lists only the
+  links it does not, and is left out when nothing remains.
 - **Public, noindex, and the same for every viewer.** A session adds the
   follow state, the edit rights (`canEdit` is `userId !== null && ownerId ===
   userId`; the profile crosses to the client without `ownerId`) and the cards'
@@ -3073,7 +3121,7 @@ POST even before hydration so a premature native submission does not place
 credentials in a query string.
 
 A LeagueOS league profile is a league page like any other: its tournaments are
-the cards, a season at a time. (The season/program → game accordions
+the cards, under the same All, Active and Concluded views. (The season/program → game accordions
 `LeagueCompetitions` / `leagueosSections` used to render went long ago;
 `leagueosGroup` still scopes a league by provider identity.) Formats and
 Club/JV/Varsity tiers are presentation subgroups, not new top-level cards;

@@ -9,20 +9,22 @@ import { Bubble } from "@/components/dashboard/bubbles/Bubble";
 import { DetailsPanel } from "@/components/dashboard/tournaments/DetailsPanel";
 import { Count } from "@/components/dashboard/tournaments/DiscoveryFilters";
 import { Markdown } from "@/components/dashboard/tournaments/Markdown";
-import { ShareBar } from "@/components/dashboard/tournaments/ShareBar";
+import { ShareBar, socialLinks } from "@/components/dashboard/tournaments/ShareBar";
 import { TournamentBannerImage } from "@/components/dashboard/tournaments/TournamentBannerImage";
 import {
   TournamentCardRows,
   type TournamentListEntry,
 } from "@/components/dashboard/tournaments/TournamentList";
-import type { LeagueSeason } from "@/lib/league-shared";
+import { OrganizerBubble } from "@/components/dashboard/tournaments/OrganizerBubble";
+import type { LeagueViewGroup, LeagueViewKey } from "@/lib/league-shared";
 import { outboundRel } from "@/lib/outbound-links";
 import type { Crumb } from "@/lib/seo-shared";
 
 export type LeagueStat = {
   label: string;
   value: string;
-  /** An address already through `outboundLink` (the page builds these). */
+  /** A page of this site (starts with "/"), or an outside address already
+      through `outboundLink`. The page builds these. */
   href?: string | null;
 };
 
@@ -46,20 +48,25 @@ export type LeagueStat = {
  *   the other way round, a tournament page framed by its series with a strip
  *   to switch on; that is the idea the owner turned down.)
  * - **About** is what the league says about itself, once: its description,
- *   then who runs it and its links.
+ *   then any link the banner does not already show as a social icon (owner,
+ *   2026-12-25: the same buttons twice were redundant).
+ *
+ * Who runs it is the organizer bubble in the banner, the one a tournament
+ * page has, linking to the organizer's page on this site. A league that is
+ * its own organizer (LeagueOS) and a circuit, which lists many organizers'
+ * tournaments, have none.
  *
  * A circuit is the same page with leagues underneath it: a row of links to
  * the leagues it holds stands over its stops' cards, and a league that is
  * part of a circuit links back the same way.
  *
- * A league that runs for years (LeagueOS) is still one page: its seasons
- * (school years by start date, lib/league-shared.ts) are a row of pills over
- * the cards, opening on the season that is running now. The choice is not
- * remembered between visits, for the reason the Weekly Roundup's open week is
- * not: seasons roll over, and a remembered one would reopen last year's.
+ * Over the cards are the tournament list's three views, All, Active and
+ * Concluded (lib/league-shared.ts `leagueViews`), opening on Active while
+ * anything is running. They replaced a row of school-year pills. The choice
+ * is not remembered between visits.
  *
  * Client only for that switch and the track's arrows. Everything it shows is
- * in the server's HTML for the season it opens on.
+ * in the server's HTML for the view it opens on.
  */
 export function LeagueView({
   signedIn,
@@ -72,8 +79,9 @@ export function LeagueView({
   description,
   links,
   related,
-  seasons,
-  defaultSeason,
+  organizer = null,
+  views,
+  defaultView,
   emptyLabel,
   shareUrl,
   crumbs,
@@ -96,15 +104,24 @@ export function LeagueView({
       with how many of the circuit's tournaments it holds), or the circuits a
       league is part of. */
   related: { label: string; href: string; count?: number }[];
-  seasons: LeagueSeason<TournamentListEntry>[];
-  defaultSeason: string | null;
+  /** Who runs the league, for the banner's organizer bubble. `href` is the
+      organizer's page on this site. */
+  organizer?: { name: string; logoUrl: string | null; href: string | null } | null;
+  /** All, Active and Concluded, worked out on the server. */
+  views: LeagueViewGroup<TournamentListEntry>[];
+  defaultView: LeagueViewKey;
   /** What the page calls itself when it has no tournaments ("league"). */
   emptyLabel: string;
   shareUrl: string;
   crumbs: Crumb[];
 }) {
-  const [seasonKey, setSeasonKey] = useState(defaultSeason);
-  const season = seasons.find((s) => s.key === seasonKey) ?? seasons[0] ?? null;
+  const [viewKey, setViewKey] = useState<LeagueViewKey>(defaultView);
+  const view = views.find((v) => v.key === viewKey) ?? views[0] ?? null;
+  const total = views.find((v) => v.key === "all")?.tournaments.length ?? 0;
+  // The banner's share bar already shows one icon for each social platform
+  // it knows; About keeps only the links it does not.
+  const inBanner = new Set(socialLinks(links).map((account) => account.url));
+  const aboutLinks = links.filter((link) => !inBanner.has(link.url));
 
   return (
     <>
@@ -118,15 +135,22 @@ export function LeagueView({
               eager
             />
             <div className="ff-thero__head">
-              <span
-                className={`ff-thero__status${statusLive ? " ff-thero__status--live" : ""}`}
-              >
-                {statusLabel}
-              </span>
-              <TwoRows as="h1" className="ff-thero__title" text={title} />
+              <div className="ff-thero__titlerow">
+                <div className="ff-thero__titlecol">
+                  <span
+                    className={`ff-thero__status${statusLive ? " ff-thero__status--live" : ""}`}
+                  >
+                    {statusLabel}
+                  </span>
+                  <TwoRows as="h1" className="ff-thero__title" text={title} />
+                </div>
+                {organizer ? <OrganizerBubble place="banner" {...organizer} /> : null}
+              </div>
             </div>
           </div>
           <div className="ff-thero__body">
+            <div className="ff-thero__row">
+            <div className="ff-thero__left">
             <div className="ff-thero__actions">
               {platform ? (
                 <a
@@ -139,6 +163,9 @@ export function LeagueView({
                 </a>
               ) : null}
               <ShareBar url={shareUrl} title={title} message={title} socials={links} />
+            </div>
+            </div>
+            {organizer ? <OrganizerBubble place="body" {...organizer} /> : null}
             </div>
           </div>
         </section>
@@ -161,49 +188,53 @@ export function LeagueView({
           </div>
         ) : null}
 
-        {seasons.length > 1 ? (
+        {total > 0 ? (
           <div className="ff-ticket-views ff-league__seasons">
             <div className="ff-ticket-views__list">
-              {seasons.map((s) => (
+              {views.map((v) => (
                 <button
-                  key={s.key}
+                  key={v.key}
                   className="ff-ticket-view"
                   type="button"
-                  aria-current={s.key === season?.key ? "page" : undefined}
-                  onClick={() => setSeasonKey(s.key)}
+                  aria-current={v.key === view?.key ? "page" : undefined}
+                  onClick={() => setViewKey(v.key)}
                 >
-                  {s.label}
-                  <Count n={s.tournaments.length} />
+                  {v.label}
+                  <Count n={v.tournaments.length} />
                 </button>
               ))}
             </div>
           </div>
         ) : null}
 
-        {season && season.tournaments.length > 0 ? (
-          // Keyed on the season: a new season starts its track at the left.
+        {view && view.tournaments.length > 0 ? (
+          // Keyed on the view: a new view starts its track at the left.
           <TournamentCardRows
-            key={season.key}
-            tournaments={season.tournaments}
+            key={view.key}
+            tournaments={view.tournaments}
             signedIn={signedIn}
             label={`${title} tournaments`}
           />
+        ) : total > 0 ? (
+          <p className="ff-ticket-empty">
+            {view?.key === "concluded" ? "Nothing has finished yet." : "Nothing is running right now."}
+          </p>
         ) : (
           <p className="ff-ticket-empty">
             No tournaments have been recorded for this {emptyLabel} yet.
           </p>
         )}
 
-        {description || links.length > 0 ? (
+        {description || aboutLinks.length > 0 ? (
           <Bubble title="About" span="full">
             {description ? (
               <div className="ff-about-md">
                 <Markdown source={description} />
               </div>
             ) : null}
-            {links.length > 0 ? (
+            {aboutLinks.length > 0 ? (
               <div className="ff-league__links">
-                {links.map((link) => (
+                {aboutLinks.map((link) => (
                   <a
                     key={link.url}
                     className="ff-btn ff-btn--outline ff-btn--sm"
@@ -223,7 +254,13 @@ export function LeagueView({
           className="ff-league__details"
           details={stats.map((stat) => ({
             label: stat.label,
-            node: stat.href ? (
+            // An address on this site (the organizer's page) stays in the
+            // tab; anything else opens the platform's page.
+            node: stat.href?.startsWith("/") ? (
+              <Link href={stat.href} prefetch={false}>
+                {stat.value}
+              </Link>
+            ) : stat.href ? (
               <a href={stat.href} target="_blank" rel={outboundRel(stat.href)}>
                 {stat.value}
               </a>

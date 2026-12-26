@@ -99,3 +99,64 @@ export async function requestExternalRefresh(
     clearTimeout(timer);
   }
 }
+
+/** A round of an organizer's refresh takes about eight seconds at the
+    scraper's pace; wait long enough to see its answer. */
+const ORGANIZER_REFRESH_TIMEOUT_MS = 20000;
+
+export type OrganizerRefreshOutcome = {
+  /** Something the page shows changed: re-render it. */
+  changed: boolean;
+  /** Listed tournaments are still not stored: ask again, passing `skip`. */
+  more: boolean;
+  skip: number;
+  skipped?: string;
+};
+
+/**
+ * Ask the scraper to check one organizer account on its platform (its
+ * `POST /refresh-organizer`): the Commons' side of the refresh an organizer's
+ * page starts when it is opened. Best-effort like the tournament refresh
+ * above: no configuration, a timeout, an error, or the scraper answering
+ * that the account was checked recently or that it is busy all mean
+ * "nothing changed", and the stored page stands.
+ */
+export async function requestOrganizerRefresh(
+  accountId: string,
+  skip: number,
+): Promise<OrganizerRefreshOutcome> {
+  const idle = (skipped: string): OrganizerRefreshOutcome => ({ changed: false, more: false, skip: 0, skipped });
+  const { env } = getCloudflareContext();
+  const rawBase = env.CEN_SCRAPER_URL?.trim();
+  const secret = env.CEN_REFRESH_SECRET?.trim();
+  if (!rawBase || !secret) return idle("not_configured");
+  const base = (/^https?:\/\//i.test(rawBase) ? rawBase : `https://${rawBase}`).replace(/\/$/, "");
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ORGANIZER_REFRESH_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${base}/refresh-organizer`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ id: accountId, skip }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return idle(`status_${res.status}`);
+    const data = (await res.json().catch(() => ({}))) as {
+      status?: string;
+      changed?: boolean;
+      more?: boolean;
+      skip?: number;
+    };
+    if (data.status !== "refreshed") return idle(data.status ?? "unknown");
+    return {
+      changed: data.changed === true,
+      more: data.more === true,
+      skip: typeof data.skip === "number" && Number.isFinite(data.skip) ? Math.max(0, Math.trunc(data.skip)) : 0,
+    };
+  } catch {
+    return idle("error");
+  } finally {
+    clearTimeout(timer);
+  }
+}

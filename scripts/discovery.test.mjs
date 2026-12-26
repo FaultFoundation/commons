@@ -1076,48 +1076,41 @@ test("only a LeagueOS league has a record of its own, and a platform's league li
   assert.equal(e[0].discovery.providerParentId, e[1].discovery.providerParentId);
   assert.doesNotMatch(e[0].discovery.seriesId ?? "", /league:startgg/);
 });
-test("a league's seasons are school years by start date, newest first, and its cards open on what is running", () => {
+test("a league page has the tournament list's three views, and opens on what is running", () => {
   const f = fixture();
-  const { leagueSeasons, orderLeagueCards, defaultSeasonKey } = f.load("@/lib/league-shared");
+  const { leagueViews, defaultLeagueView, orderLeagueCards } = f.load("@/lib/league-shared");
   const day = 86_400_000, now = Date.UTC(2026, 11, 22);
-  const t = (id, name, status, startsAt) => ({ id, name, status, startsAt });
+  const t = (id, name, status, startsAt, more = {}) => ({ id, name, status, startsAt, ...more });
   const rows = [
     t("old-a", "2025-26 | Overwatch | Varsity", "completed", Date.UTC(2025, 8, 20)),
-    // A title that names no year belongs to the season it was played in.
     t("old-b", "IHSEN Club Valorant", "completed", Date.UTC(2026, 1, 3)),
-    // July is still the season that began the August before.
-    t("old-c", "State Finals", "completed", Date.UTC(2026, 6, 31)),
-    // One running season, titled three ways by the organizer.
     t("done", "2026-27 | Rocket League | Club", "completed", Date.UTC(2026, 7, 1)),
     t("soon", "2026 | Smash | IUEN", "registration", now + 20 * day),
     t("sooner", "Fall 2026 | Marvel Rivals | Varsity", "registration", now + 5 * day),
     t("live", "2026-27 | Marvel Rivals | Club", "active", now - 2 * day),
     t("off", "2026-27 | Smash | Club", "cancelled", now - 10 * day),
     t("undated", "2026-27 | Apex | Club", "registration", null),
+    // A scraped row still marked running whose end date has passed is over.
+    t("stale", "Summer Open", "active", now - 40 * day, { source: "startgg", endsAt: now - 39 * day }),
   ];
   // Array.from: the modules run in their own context, so their arrays are not this file's Array.
   const ids = (list) => Array.from(list, (x) => x.id);
-  const seasons = leagueSeasons(rows, { split: true });
-  assert.deepEqual(Array.from(seasons, (s) => [s.key, s.label]), [["2026", "2026–27"], ["2025", "2025–26"]]);
-  // Live, then sign-ups soonest first (undated last, in the newest season),
-  // then finished, then called off.
-  assert.deepEqual(ids(seasons[0].tournaments), ["live", "sooner", "soon", "undated", "done", "off"]);
-  // Finished tournaments read newest first.
-  assert.deepEqual(ids(seasons[1].tournaments), ["old-c", "old-b", "old-a"]);
-  assert.deepEqual(ids(orderLeagueCards(rows)).slice(0, 2), ["live", "sooner"]);
-  // The page opens on the season holding what is running, else the newest.
-  assert.equal(defaultSeasonKey(seasons, "old-a"), "2025");
-  assert.equal(defaultSeasonKey(seasons, "nowhere"), "2026");
-  assert.equal(defaultSeasonKey([], null), null);
-  // A platform's own league or an inferred series is one season: never cut
-  // at August, and the page shows no switch.
-  const whole = leagueSeasons(rows, { split: false });
-  assert.equal(whole.length, 1);
-  assert.equal(whole[0].tournaments.length, rows.length);
-  // No dated tournament at all is still one group, and none is none.
-  assert.deepEqual(Array.from(leagueSeasons([t("x", "TBD Cup", "registration", null)], { split: true }), (s) => s.key), ["undated"]);
-  assert.equal(leagueSeasons([], { split: true }).length, 0);
-  assert.equal(leagueSeasons([], { split: false }).length, 0);
-  // The century turns over in the label, not into three digits.
-  assert.equal(leagueSeasons([t("y", "Y", "completed", Date.UTC(2099, 8, 1))], { split: true })[0].label, "2099–00");
+  const views = leagueViews(rows, now);
+  assert.deepEqual(Array.from(views, (v) => [v.key, v.label, v.tournaments.length]), [
+    ["all", "All", 9],
+    ["active", "Active", 4],
+    ["concluded", "Concluded", 5],
+  ]);
+  // Live, then sign-ups soonest first, undated last.
+  assert.deepEqual(ids(views[1].tournaments), ["live", "sooner", "soon", "undated"]);
+  // What is over: finished newest first, then called off. Every row is in
+  // exactly one of the two.
+  assert.deepEqual(ids(views[2].tournaments), ["stale", "done", "old-b", "old-a", "off"]);
+  assert.deepEqual(ids(views[0].tournaments), ["live", "sooner", "soon", "undated", "stale", "done", "old-b", "old-a", "off"]);
+  assert.deepEqual(ids(orderLeagueCards(rows, now)).slice(0, 2), ["live", "sooner"]);
+  // The page opens on Active while anything is running or still to come,
+  // and on All for a league that is over or empty.
+  assert.equal(defaultLeagueView(views), "active");
+  assert.equal(defaultLeagueView(leagueViews(rows.filter((r) => r.status === "completed"), now)), "all");
+  assert.equal(defaultLeagueView(leagueViews([], now)), "all");
 });

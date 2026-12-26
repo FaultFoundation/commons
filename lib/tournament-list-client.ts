@@ -36,6 +36,17 @@ export function cachedTournamentList(version: number): LoadedTournamentList | nu
   return version > 0 && latest && latest.version >= version ? latest : null;
 }
 
+/**
+ * Whatever list is in memory, however old. It stands in while a newer build
+ * is fetched: a list at most a few minutes behind, filtered the way the
+ * visitor left it, is a better thing to look at than the server's unfiltered
+ * first page (which is what showed, dimmed, every time the list had been
+ * rebuilt between two visits to the tab).
+ */
+export function heldTournamentList(): LoadedTournamentList | null {
+  return latest;
+}
+
 async function request(version: number): Promise<LoadedTournamentList> {
   const response = await fetch(`${TOURNAMENT_LIST_API}?v=${version}`, {
     // Long enough for a slow connection to finish 1 MB; short enough that a

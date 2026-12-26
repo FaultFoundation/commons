@@ -16,6 +16,7 @@ import {
   type TournamentListEntry,
 } from "@/components/dashboard/tournaments/TournamentList";
 import { OrganizerBubble } from "@/components/dashboard/tournaments/OrganizerBubble";
+import { OrganizerMenu, type OrganizerEntry } from "@/components/dashboard/tournaments/OrganizerMenu";
 import type { LeagueViewGroup, LeagueViewKey } from "@/lib/league-shared";
 import { outboundRel } from "@/lib/outbound-links";
 import type { Crumb } from "@/lib/seo-shared";
@@ -80,6 +81,7 @@ export function LeagueView({
   links,
   related,
   organizer = null,
+  organizers = [],
   views,
   defaultView,
   emptyLabel,
@@ -107,6 +109,10 @@ export function LeagueView({
   /** Who runs the league, for the banner's organizer bubble. `href` is the
       organizer's page on this site. */
   organizer?: { name: string; logoUrl: string | null; href: string | null } | null;
+  /** Everyone who runs it, when two or more organizer accounts do (a shared
+      league): the bubble then opens this list (OrganizerMenu), each name a
+      link to that organizer's page. Empty for one organizer. */
+  organizers?: OrganizerEntry[];
   /** All, Active and Concluded, worked out on the server. */
   views: LeagueViewGroup<TournamentListEntry>[];
   defaultView: LeagueViewKey;
@@ -122,6 +128,14 @@ export function LeagueView({
   // it knows; About keeps only the links it does not.
   const inBanner = new Set(socialLinks(links).map((account) => account.url));
   const aboutLinks = links.filter((link) => !inBanner.has(link.url));
+  // Who runs it: one organizer is a link to its page; several open the list
+  // of all of them (a league shared by its organizers).
+  const organizerBubble = (place: "banner" | "body") =>
+    organizers.length > 1 ? (
+      <OrganizerMenu place={place} organizers={organizers} />
+    ) : organizer ? (
+      <OrganizerBubble place={place} {...organizer} />
+    ) : null;
 
   return (
     <>
@@ -144,7 +158,7 @@ export function LeagueView({
                   </span>
                   <TwoRows as="h1" className="ff-thero__title" text={title} />
                 </div>
-                {organizer ? <OrganizerBubble place="banner" {...organizer} /> : null}
+                {organizerBubble("banner")}
               </div>
             </div>
           </div>
@@ -165,7 +179,7 @@ export function LeagueView({
               <ShareBar url={shareUrl} title={title} message={title} socials={links} />
             </div>
             </div>
-            {organizer ? <OrganizerBubble place="body" {...organizer} /> : null}
+            {organizerBubble("body")}
             </div>
           </div>
         </section>

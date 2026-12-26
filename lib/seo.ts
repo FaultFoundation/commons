@@ -26,6 +26,7 @@ import {
   DEFAULT_OG_IMAGE,
   SITE_NAME,
   SITE_ORIGIN,
+  placeText,
   previewMetadata,
   tournamentCrumbs,
   tournamentDescription,
@@ -112,17 +113,20 @@ function eventLocation(venue: TournamentVenue, onlineUrl: string): JsonLdObject 
   if (venue.kind === "online") return { "@type": "VirtualLocation", url: onlineUrl };
   const country = venue.country;
   const address: JsonLdObject = { "@type": "PostalAddress" };
-  if (venue.kind === "in-person") address.addressLocality = venue.city;
+  if (venue.kind === "in-person") {
+    address.addressLocality = venue.city;
+    if (venue.state) address.addressRegion = venue.state;
+  }
   // A venue's country comes from a source that writes ISO countries (FACEIT,
   // whose "NA" and "SA" are server regions, is always online), so two letters
   // here are a country code whatever FACEIT uses them for.
   if (country) {
     if (/^[A-Z]{2}$/.test(country)) address.addressCountry = country;
-    else address.addressRegion = countryLabel(country);
+    else if (!address.addressRegion) address.addressRegion = countryLabel(country);
   }
   return {
     "@type": "Place",
-    name: venue.kind === "in-person" ? venue.city : countryLabel(venue.country),
+    name: venue.kind === "in-person" ? placeText(venue.city, venue.state) : countryLabel(venue.country),
     address,
   };
 }

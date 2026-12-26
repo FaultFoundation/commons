@@ -364,10 +364,13 @@ request to the Worker (assets, poll routes, auth) forever, for state it never
 reads. The
 per-tournament tab keys are unbounded on top of that.
 
-The cost is one frame: the first client render has to reproduce the server's
-HTML, so a stored value lands in an effect right after hydration. Pass the same
-`fallback` the server rendered with, and never persist anything the page's
-*content* depends on — only which slice of it is shown.
+The cost is one frame, on a page load only: the render that hydrates the
+server's HTML has to reproduce it, so there a stored value lands in an effect
+right after hydration. A component mounted in the browser (a click on a rail
+tab) reads its stored value in its first render, so coming back to a tab never
+shows the fallback first. Pass the same `fallback` the server rendered with,
+and never persist anything the page's *content* depends on — only which slice
+of it is shown.
 
 ### Using it
 
@@ -1736,8 +1739,9 @@ still slip through: when one is found, add its class to the shared clamp.
 #### Organizer pages
 
 An organizer's page is `/tournaments/discovery/organization:<source>:<account page>/`
-(`OrganizerView`). A tournament's organizer bubble and its "Organized by"
-line link to it. One page per organizer account on a platform, keyed on the
+(`OrganizerView`). A tournament's organizer bubble links to it (the Details
+panel no longer repeats the organizer: the bubble is the one place a page
+says who runs it). One page per organizer account on a platform, keyed on the
 account and never the name. It follows the approved
 "Organizer page" drawing: one header bubble with a banner (the organizer's
 own, else the default wave art), the logo overlapping the banner's lower left
@@ -1746,8 +1750,14 @@ description as a tagline of at most two rows ("Read more" opens a long one in
 place), and the share button with the organizer's own social icons, the last
 of which is the account's page on its platform. Under it the main list's own
 component lists that organizer's tournaments, with its search bar and filters,
-no featured tile, and one tile per league. No Follow, Claim or Details panel,
-and nothing about the person behind the account.
+no featured tile, and one tile per league. A league tile carries the whole
+league's counts, and one that several organizers run says how many ("5
+tournaments · 4 organizers"); it is one tile even when this organizer ran a
+single tournament of it. On that league's page the organizer bubble becomes a
+button ("Organized by Northgate Gaming +3") that opens the list of everyone
+who runs it, each name a link to that organizer's page. That list is the only
+place organizers are shown together: there are no group pages. No Follow,
+Claim or Details panel, and nothing about the person behind the account.
 
 #### Symmetry
 

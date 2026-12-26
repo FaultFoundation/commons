@@ -16,7 +16,7 @@ import {
 import { organizerInitials } from "@/lib/discovery-shared";
 import type { Crumb } from "@/lib/seo-shared";
 import { tournamentCount } from "@/lib/series-status";
-import { DEFAULT_LIST_STATE } from "@/lib/tournament-list-shared";
+import { DEFAULT_LIST_STATE, type LeagueTotals } from "@/lib/tournament-list-shared";
 import type { TournamentLayout } from "@/lib/tournaments-shared";
 
 /** A description longer than this is shown as two rows with "Read more". */
@@ -61,9 +61,13 @@ export function OrganizerDefaultBanner() {
  *   profiles have any description, and few are longer than a line.)
  * - **The tournaments are the main list itself** (`TournamentList`): its
  *   tiles, search bar, view pills and Filter, over this organizer's
- *   tournaments only, with no featured tile. A league of theirs is ONE tile,
- *   as on the main list. Its state is not remembered and not shared with the
- *   main list (`stateKey={null}`).
+ *   tournaments only, with no featured tile. A league or series of theirs
+ *   is ONE tile, as on the main list, with the WHOLE league's counts
+ *   (`leagueTotals`), and a league they share with other organizers says
+ *   how many run it and is one tile even when this organizer ran a single
+ *   tournament of it (owner-approved drawing, 2026-12-26). A tournament in
+ *   no league keeps its own tile. Its state is not remembered and not
+ *   shared with the main list (`stateKey={null}`).
  * - **Two lists when it has both** (owner, 2026-12-25): "Organized" is what
  *   its accounts created, "Helped run" is what another account created where
  *   the platform lists it as staff. With nothing helped there is one list
@@ -84,6 +88,7 @@ export function OrganizerView({
   links,
   tournaments,
   helped = [],
+  leagueTotals,
   refresh = null,
   initialLayout,
   shareUrl,
@@ -101,6 +106,9 @@ export function OrganizerView({
   tournaments: TournamentListEntry[];
   /** Tournaments another account created where this organizer is staff. */
   helped?: TournamentListEntry[];
+  /** The whole leagues these tournaments are in, so a league shared with
+      other organizers is one tile with the league's own counts. */
+  leagueTotals?: Readonly<Record<string, LeagueTotals>>;
   /** The accounts to check on their platform when the page opens, or null
       when there is nothing to check (OrganizerRefresh). */
   refresh?: { number: number; accounts: string[] } | null;
@@ -198,6 +206,7 @@ export function OrganizerView({
           stateKey={null}
           startState={shown === helped ? helpedStart : startState}
           noHero
+          leagueTotals={leagueTotals}
           frame={(body) => (
             <Bubble title={shown === helped ? "Helped run" : "Tournaments"} titleHidden span="full">
               {body}

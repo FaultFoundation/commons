@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 /**
  * Remembered view state — which tab, view, filter set or page a member last had
@@ -114,6 +114,12 @@ export function clearViewState(): void {
   }
 }
 
+// For `useSyncExternalStore`: nothing to subscribe to, only the two answers
+// to "is this render a hydration of the server's HTML?".
+const neverChanges = () => () => {};
+const inBrowser = () => false;
+const onServer = () => true;
+
 /**
  * `useState` that remembers itself across visits.
  *
@@ -130,22 +136,52 @@ export function clearViewState(): void {
  * The third element says whether the restore has happened yet. Gate anything
  * EXPENSIVE that the restored value decides — a fetch, a poll — on it, so the
  * fallback's first frame doesn't kick off work for a panel the member isn't
- * about to see. It's false on the server and on the first client render, so it
- * can't cause a hydration mismatch.
+ * about to see.
+ *
+ * WHEN the restore happens depends on how the component came to be on screen:
+ *
+ * - **Hydrating the server's HTML** (a page load): the first render has to
+ *   reproduce that HTML exactly and the server can't see localStorage, so the
+ *   value is the fallback and the stored one is applied in an effect right
+ *   after. `restored` is false for that first render.
+ * - **Mounted in the browser** (a click on a rail tab, any client-side
+ *   navigation): there is no server HTML to match, so the stored value is
+ *   read during the first render and `restored` is true from the start.
+ *   Until 2026-12-26 this case waited for the effect too, which is what made
+ *   coming back to the Tournaments tab show the unfiltered list for a moment
+ *   before the remembered filters applied.
+ *
+ * `useSyncExternalStore` is what tells the two apart: React gives it the
+ * server snapshot while it is hydrating a component (however late that
+ * component's part of the page arrives) and the client snapshot otherwise.
+ * A module-level "has the document hydrated yet" flag would not do: a part of
+ * the page that streams in late hydrates after other components' effects ran.
  */
 export function usePersistentState<T>(
   key: string | null,
   fallback: T,
   revive: (stored: unknown) => T | undefined,
 ): [T, (next: T) => void, boolean] {
-  const [value, setValue] = useState<T>(fallback);
-  const [restored, setRestored] = useState(false);
+  const hydrating = useSyncExternalStore(neverChanges, inBrowser, onServer);
   const reviveRef = useRef(revive);
   reviveRef.current = revive;
+  // Read once, on the first render, and only when that render is not a
+  // hydration. `null` = nothing was read here (the effect below will).
+  const [atMount] = useState<{ key: string | null; value: T } | null>(() => {
+    if (hydrating) return null;
+    const stored = key ? revive(readViewState(key)) : undefined;
+    return { key, value: stored !== undefined ? stored : fallback };
+  });
+  const [value, setValue] = useState<T>(atMount ? atMount.value : fallback);
+  const [restored, setRestored] = useState(atMount != null);
+  /** The key whose stored value has been applied (`undefined`: none yet). */
+  const applied = useRef<string | null | undefined>(atMount ? atMount.key : undefined);
 
-  // Restore AFTER hydration, never during the first render: that render has to
-  // reproduce the server's HTML exactly, and the server can't see localStorage.
+  // Restore AFTER hydration, never during the hydrating render (above). A
+  // component mounted in the browser has already read its key and skips this.
   useEffect(() => {
+    if (applied.current === key) return;
+    applied.current = key;
     const stored = key ? reviveRef.current(readViewState(key)) : undefined;
     if (stored !== undefined) setValue(stored);
     setRestored(true);

@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { ProfilePage, profileMetadata } from "@/components/dashboard/series/ProfilePage";
 import { organizerUsersPath } from "@/lib/discovery-shared";
-import { resolveOrganizer, type ResolvedOrganizer } from "@/lib/organizers";
+import { resolveOrganizerAddress, type ResolvedOrganizer } from "@/lib/organizers";
 
 export const dynamic = "force-dynamic";
 
@@ -11,10 +11,12 @@ export const dynamic = "force-dynamic";
 // the scraper's migration 0034; lib/organizers.ts). Public and noindex, like
 // the league pages: it is the same page
 // (components/dashboard/series/ProfilePage.tsx). A number that was merged
-// into another moves the visitor to the one that will last.
+// into another moves the visitor to the one that will last, and so does a
+// four-digit number from before the numbers became seven digits
+// (/users/1492/ opens /users/1001492/).
 async function resolve(param: string): Promise<ResolvedOrganizer | null> {
   if (!/^[1-9]\d{0,9}$/.test(param)) return null;
-  const found = await resolveOrganizer(Number(param));
+  const found = await resolveOrganizerAddress(Number(param));
   // The page is gathered under its accounts' profile ids; one with no page
   // address stored on any account has nothing to show.
   return found && found.accounts.some((account) => account.profileId) ? found : null;

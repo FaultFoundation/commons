@@ -540,6 +540,10 @@ export type ExternalTournamentDetail = {
   endAt: Date | null;
   numAttendees: number | null;
   city: string | null;
+  /** The venue's state or province as the platform writes it ("MO"), so a
+      location reads "Troy, MO" and not just "Troy". Null where the platform
+      gave none, and on a tournament not read whole since 2026-12-23. */
+  state?: string | null;
   country: string | null;
   url: string | null;
   /** Cover/banner artwork (FACEIT cover_image, start.gg banner); null if none. */
@@ -1005,6 +1009,7 @@ const PRE_0019_TOURNAMENT_COLUMNS = withoutColumns(
   "isOnline",
   "venueName",
   "venueAddress",
+  "addrState",
   "registrationOpensAt",
   "checkinStartsAt",
   "entrantCap",
@@ -1050,7 +1055,7 @@ type Pre0019<Row, Added extends keyof Row> = Omit<Row, Added> &
 type TournamentSnapshot = {
   tournaments: Pre0019<
     TournamentRow,
-    "refreshedAt" | "refreshAttemptedAt" | "entryRequirement" | "forfeits" | "organizerId" | "isOnline" | "venueName" | "venueAddress" | "registrationOpensAt" | "checkinStartsAt" | "entrantCap" | "entryFee" | "currency" | "rules" | "listedOnly" | "tournamentId"
+    "refreshedAt" | "refreshAttemptedAt" | "entryRequirement" | "forfeits" | "organizerId" | "isOnline" | "venueName" | "venueAddress" | "addrState" | "registrationOpensAt" | "checkinStartsAt" | "entrantCap" | "entryFee" | "currency" | "rules" | "listedOnly" | "tournamentId"
   >[];
   events: Pre0019<typeof extEvents.$inferSelect, "entryFee" | "teamSizeMin" | "teamSizeMax" | "prizes" | "rules">[];
   standings: Pre0019<
@@ -1612,6 +1617,7 @@ export const readExternalTournament = cache(async function readExternalTournamen
       endAt: t.endAt,
       numAttendees: rowEntrants(t.id, t.numAttendees, events.map((e) => toNum(e.numEntrants))),
       city: t.city,
+      state: addedText(t.addrState, "addr_state"),
       country: t.country,
       url: outboundLink(t.url),
       bannerUrl: t.bannerUrl,

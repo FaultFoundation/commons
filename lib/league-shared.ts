@@ -3,7 +3,75 @@
 // and client-safe (the page's view is a client component); the reads are in
 // lib/league.ts.
 
+import { organizerIdentity } from "@/lib/discovery-shared";
 import { eventConcluded } from "@/lib/series-status";
+
+/** One organizer ACCOUNT among a league's tournaments. */
+export type LeagueOrganizerAccount = {
+  /** The account's page address with its platform: the key an organizer's
+      page is found by (lib/discovery-shared.ts `organizerIdentity`). */
+  key: string;
+  /** The name its tournaments carry (the one most of them use). */
+  name: string;
+  source: string;
+  organizerUrl: string;
+  /** One of its tournaments in the league, the newest: where its stored
+      profile (logo, number) is read from. */
+  tournamentId: string;
+  /** How many of the league's tournaments it created. */
+  tournaments: number;
+};
+
+/**
+ * Everyone who runs a league: the organizer accounts its tournaments name,
+ * the one that runs the most of it first.
+ *
+ * Accounts, never names: two tournaments are the same organizer's when they
+ * carry the same account page on the same platform, and a tournament that
+ * names no account is not counted (nothing is matched by name). People who
+ * run tournaments together are shown through the leagues they share, and
+ * only that way: there are no group pages (owner, 2026-12-26).
+ */
+export function leagueOrganizers(
+  tournaments: {
+    id: string;
+    source?: string | null;
+    sourceTournamentId?: string | null;
+    organizer?: string | null;
+    organizerUrl?: string | null;
+    startsAt: number | null;
+  }[],
+): LeagueOrganizerAccount[] {
+  const accounts = new Map<
+    string,
+    { source: string; organizerUrl: string; names: Map<string, number>; newest: { id: string; at: number }; held: Set<string> }
+  >();
+  for (const t of tournaments) {
+    const name = t.organizer?.trim();
+    if (!name || !t.source || !t.organizerUrl) continue;
+    const key = organizerIdentity({ source: t.source, organizerUrl: t.organizerUrl } as Parameters<typeof organizerIdentity>[0]);
+    if (!key) continue;
+    const at = t.startsAt ?? -Infinity;
+    const account =
+      accounts.get(key) ??
+      { source: t.source, organizerUrl: t.organizerUrl, names: new Map(), newest: { id: t.id, at }, held: new Set<string>() };
+    account.names.set(name, (account.names.get(name) ?? 0) + 1);
+    if (at > account.newest.at) account.newest = { id: t.id, at };
+    // A tournament that runs several games is several rows and one tournament.
+    account.held.add(`${t.source}:${t.sourceTournamentId ?? t.id}`);
+    accounts.set(key, account);
+  }
+  return [...accounts.entries()]
+    .map(([key, account]) => ({
+      key,
+      name: [...account.names.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0],
+      source: account.source,
+      organizerUrl: account.organizerUrl,
+      tournamentId: account.newest.id,
+      tournaments: account.held.size,
+    }))
+    .sort((a, b) => b.tournaments - a.tournaments || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+}
 
 /** What the season grouping and the card order read off a tournament. */
 type LeagueTournament = {

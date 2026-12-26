@@ -14,7 +14,7 @@ import { getLeagueMoney, getLeagueRecord, getOrganizerRecord } from "@/lib/leagu
 import { organizerUsersPath } from "@/lib/discovery-shared";
 import { TOURNAMENT_LAYOUT_COOKIE, asTournamentLayout } from "@/lib/tournaments-shared";
 import { regionsOf } from "@/lib/regions-shared";
-import { defaultLeagueView, leagueViews } from "@/lib/league-shared";
+import { defaultLeagueView, leagueOrganizers, leagueViews } from "@/lib/league-shared";
 import { organizerPagePath } from "@/lib/external-tournaments";
 import { outboundLink } from "@/lib/outbound-links";
 import { SITE_NAME, leagueCrumbs } from "@/lib/seo-shared";
@@ -22,7 +22,12 @@ import { getSeriesProfile } from "@/lib/series-profile";
 import { tournamentCount } from "@/lib/series-status";
 import { getSessionCached } from "@/lib/session";
 import type { OrganizerAccount } from "@/lib/organizers";
-import { loadOrganizerHelpedEntries, loadOrganizerHistoryEntries } from "@/lib/tournament-entries";
+import {
+  loadOrganizerHelpedEntries,
+  loadOrganizerHistoryEntries,
+  loadTournamentEntries,
+} from "@/lib/tournament-entries";
+import { leagueTotalsOf, storedLeagueOf } from "@/lib/tournament-list-shared";
 
 // Public (lib/public-paths.ts) but not indexed. Most of these groupings are
 // inferred, revisable suggestions, not verified identity, and every tournament
@@ -41,6 +46,12 @@ export async function profileMetadata(id: string): Promise<Metadata> {
 }
 
 /** The value most of `values` share, with the first seen winning a tie. */
+/** How many of a shared league's organizers its bubble lists, and for how
+    many of those the stored profile (logo, number) is read: each is a few
+    reads of cen-sql, on a page that is already several. */
+const ORGANIZERS_LISTED = 24;
+const ORGANIZER_PROFILES_READ = 8;
+
 function mostCommon(values: (string | null | undefined)[]): string | null {
   const counts = new Map<string, number>();
   for (const value of values) {
@@ -164,6 +175,17 @@ export async function ProfilePage({
       .sort(newestFirst);
     // A tournament one of its accounts created is never also "helped".
     const helpedOnly = helped.filter((t) => !held.has(t.id)).sort(newestFirst);
+    // The leagues these tournaments are in, counted over the WHOLE league
+    // (this list holds only this organizer's part of a shared one): what
+    // the league tiles say, and how many organizers run each. From the
+    // cached list, already read for this request.
+    const inLeagues = new Set(
+      [...all, ...helpedOnly].flatMap((t) => storedLeagueOf(t)?.id ?? []),
+    );
+    const everyLeague = inLeagues.size > 0 ? leagueTotalsOf(await loadTournamentEntries()) : {};
+    const leagueTotals = Object.fromEntries(
+      [...inLeagues].flatMap((id) => (everyLeague[id] ? [[id, everyLeague[id]] as const] : [])),
+    );
     // Only an account with a row can be checked on its platform, and only
     // start.gg is checked today (the scraper's organizer refresh).
     const refreshable = organizer
@@ -184,6 +206,7 @@ export async function ProfilePage({
         links={account?.links ?? []}
         tournaments={all}
         helped={helpedOnly}
+        leagueTotals={leagueTotals}
         refresh={organizer && refreshable.length > 0 ? { number: organizer.number, accounts: refreshable } : null}
         initialLayout={asTournamentLayout(cookieJar.get(TOURNAMENT_LAYOUT_COOKIE)?.value)}
         shareUrl={`https://${host}${path}`}
@@ -208,6 +231,29 @@ export async function ProfilePage({
         ? organizerUsersPath(organizerAccount.number)
         : organizerPagePath(organizerRow.source, outboundLink(organizerRow.organizerUrl), null);
 
+  // A league several organizer accounts run together: the bubble opens the
+  // list of all of them, each linking to its own page (owner-approved
+  // drawing, 2026-12-26). Accounts, never names (lib/league-shared.ts). The
+  // stored profile (logo, number) is read for the first few; the rest show
+  // the default logo and the address that moves to their number.
+  const runBy = showOrganizer && !isCircuit ? leagueOrganizers(tournaments) : [];
+  const sharedBy =
+    runBy.length > 1
+      ? await Promise.all(
+          runBy.slice(0, ORGANIZERS_LISTED).map(async (account, index) => {
+            const stored = index < ORGANIZER_PROFILES_READ ? await getOrganizerRecord(account.tournamentId) : null;
+            return {
+              name: account.name,
+              logoUrl: stored?.logoUrl ?? null,
+              href:
+                stored?.number != null && account.source !== "leagueos"
+                  ? organizerUsersPath(stored.number)
+                  : organizerPagePath(account.source, outboundLink(account.organizerUrl), null),
+            };
+          }),
+        )
+      : [];
+
   // Cost and prizes, as far as the platform states them. A figure that does
   // not cover every tournament says how many it covers; amounts in different
   // units are never added up, and no stated fee is never "Free".
@@ -229,9 +275,12 @@ export async function ProfilePage({
   }
   const stats: LeagueStat[] = [
     { label: "Type", value: kindLabel },
-    ...(showOrganizer && !isCircuit
-      ? [{ label: "Organizer", value: organizerName, href: organizerHref ?? organizerUrl }]
-      : []),
+    // Who runs it is the organizer bubble in the banner and nowhere else
+    // (owner, 2026-12-26: "We don't need to 'organized by' in the details
+    // anymore"). The bubble is shown on exactly the pages this line was,
+    // and on a shared league it says "+N" and opens the list, so Details
+    // carries no organizer count either (the drawing had an "Organizers"
+    // line; taken out the same day to keep the organizer in one place).
     ...(isCircuit && circuitLeagues.length > 0
       ? [{ label: circuitLeagues.length === 1 ? "League" : "Leagues", value: String(circuitLeagues.length) }]
       : []),
@@ -300,6 +349,7 @@ export async function ProfilePage({
           ? { name: organizerName, logoUrl: organizerAccount?.logoUrl ?? null, href: organizerHref }
           : null
       }
+      organizers={sharedBy}
       views={views}
       defaultView={defaultLeagueView(views)}
       emptyLabel={(isLeague ? "League" : kindLabel).toLowerCase()}

@@ -1,20 +1,23 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { ProfilePage, profileMetadata } from "@/components/dashboard/series/ProfilePage";
 import { organizerUsersPath } from "@/lib/discovery-shared";
-import { organizerProfileId } from "@/lib/league";
+import { resolveOrganizer, type ResolvedOrganizer } from "@/lib/organizers";
 
 export const dynamic = "force-dynamic";
 
-// An organizer's page, at the number the scraper gave the account
-// (cen-sql `ext_organizers.number`). Public and noindex, like the league
-// pages: it is the same page (components/dashboard/series/ProfilePage.tsx).
-async function resolve(param: string): Promise<{ number: number; profileId: string } | null> {
+// An organizer's page, at the organizer's own number (cen-sql `organizers`,
+// the scraper's migration 0034; lib/organizers.ts). Public and noindex, like
+// the league pages: it is the same page
+// (components/dashboard/series/ProfilePage.tsx). A number that was merged
+// into another moves the visitor to the one that will last.
+async function resolve(param: string): Promise<ResolvedOrganizer | null> {
   if (!/^[1-9]\d{0,9}$/.test(param)) return null;
-  const number = Number(param);
-  const profileId = await organizerProfileId(number);
-  return profileId ? { number, profileId } : null;
+  const found = await resolveOrganizer(Number(param));
+  // The page is gathered under its accounts' profile ids; one with no page
+  // address stored on any account has nothing to show.
+  return found && found.accounts.some((account) => account.profileId) ? found : null;
 }
 
 export async function generateMetadata({
@@ -23,7 +26,8 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const found = await resolve((await params).id);
-  return found ? profileMetadata(found.profileId) : { title: "Organizer", robots: { index: false } };
+  const first = found?.accounts.find((account) => account.profileId)?.profileId;
+  return first ? profileMetadata(first) : { title: "Organizer", robots: { index: false } };
 }
 
 export default async function OrganizerPage({
@@ -33,5 +37,13 @@ export default async function OrganizerPage({
 }) {
   const found = await resolve((await params).id);
   if (!found) notFound();
-  return <ProfilePage routeId={found.profileId} usersPath={organizerUsersPath(found.number)} />;
+  if (found.redirectedFrom != null) redirect(organizerUsersPath(found.number));
+  const profiles = found.accounts.flatMap((account) => (account.profileId ? [account.profileId] : []));
+  return (
+    <ProfilePage
+      routeId={profiles[0]}
+      usersPath={organizerUsersPath(found.number)}
+      organizer={{ number: found.number, accounts: found.accounts }}
+    />
+  );
 }

@@ -1666,8 +1666,8 @@ is the leagues the current view would list with it picked. View changes reset
 the scroller to the beginning.
 
 LeagueOS uses one top-level card per provider league identity, spanning its
-seasons and programs. Opening it shows the league page, a season at a time
-(next section). Roster sizes (2v2/3v3) and Club/JV/Varsity tiers do not create
+seasons and programs. Opening it shows the league page, with All, Active and
+Concluded views (next section). Roster sizes (2v2/3v3) and Club/JV/Varsity tiers do not create
 separate section headings; the original tournament names and division selectors
 remain available underneath. IHSEN/IMSEN, named cups and different seasons stay
 distinguishable inside the league. Existing season profile links still work.
@@ -1801,9 +1801,10 @@ pick another tournament a visitor goes back to the league page.
 | Breadcrumb | `Esports Commons › Tournaments › {League}`, the same bar every page under `/tournaments/` has |
 | Header | The tournament hero (`.ff-thero`) for the league: banner, name (`<h1>`), status, and the stat row (Type, Organizer when it differs from the name, Leagues on a circuit, Tournaments, Games, Dates, Source) with View on {platform}, Share and Follow. Tournaments are counted once each, however many games (and so cards) one has |
 | Related | Small outline links, only when there are any: on a circuit the leagues it holds, each with its number of stops; on a league the circuits it is part of |
-| Seasons | Pills (`.ff-ticket-view`, the list's own), only for a profile that gathers years of tournaments. A season is a school year by start date, "2026–27" |
+| Views | Pills (`.ff-ticket-view`, the list's own): All, Active and Concluded, each with its count. Opens on Active while anything is running, else All |
+| Organizer | The organizer bubble in the banner, the one a tournament page has, linking to the organizer's page on this site. None on a LeagueOS league (it is its own organizer) or a circuit |
 | Tournaments | The tournament list's own cards in a swipeable track (`TournamentCardRows`), two rows deep from five cards, half a card showing at the edge, the Series row's arrows |
-| About | One bubble: the league's own description, then its links as small outline buttons |
+| About | One bubble: the league's own description, then any link the banner's share bar does not already show as a social icon |
 
 Rules that came with the plan and should not drift:
 
@@ -1821,10 +1822,11 @@ Rules that came with the plan and should not drift:
   platform's own record of the league (`lib/league.ts`), never from one of its
   tournaments. With no record there is no About bubble. The banner is the
   league's own art, else its newest tournament's.
-- **Seasons are by start date, not by title.** Organizers title one season
-  several ways and some seasons not at all, so title seasons scattered a
-  running season across pills (CLAUDE.md has the case). The season that opens
-  is the one holding what is live or next, and it is not remembered.
+- **Three views, the tournament list's own.** All, Active and Concluded
+  replaced a row of school-year pills (owner, 2026-12-25): a visitor comes
+  for what is running, and a year says nothing about that. The view that
+  opens is Active while anything is running or still to come, and it is not
+  remembered.
 
 The older page, a tournament view framed by its series with a strip to switch
 tournaments, is gone with its `embedded` mode on the two tournament views, and

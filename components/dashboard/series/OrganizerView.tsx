@@ -6,13 +6,16 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { TwoRows } from "@/components/TwoRows";
 import { Bubble } from "@/components/dashboard/bubbles/Bubble";
 import { Markdown } from "@/components/dashboard/tournaments/Markdown";
+import { Count } from "@/components/dashboard/tournaments/DiscoveryFilters";
 import { ShareBar } from "@/components/dashboard/tournaments/ShareBar";
+import { OrganizerRefresh } from "@/components/dashboard/series/OrganizerRefresh";
 import {
   TournamentList,
   type TournamentListEntry,
 } from "@/components/dashboard/tournaments/TournamentList";
 import { organizerInitials } from "@/lib/discovery-shared";
 import type { Crumb } from "@/lib/seo-shared";
+import { tournamentCount } from "@/lib/series-status";
 import { DEFAULT_LIST_STATE } from "@/lib/tournament-list-shared";
 import type { TournamentLayout } from "@/lib/tournaments-shared";
 
@@ -61,6 +64,13 @@ export function OrganizerDefaultBanner() {
  *   tournaments only, with no featured tile. A league of theirs is ONE tile,
  *   as on the main list. Its state is not remembered and not shared with the
  *   main list (`stateKey={null}`).
+ * - **Two lists when it has both** (owner, 2026-12-25): "Organized" is what
+ *   its accounts created, "Helped run" is what another account created where
+ *   the platform lists it as staff. With nothing helped there is one list
+ *   and no switch.
+ * - **It refreshes itself when opened** (`OrganizerRefresh`): what is stored
+ *   shows at once, the account is checked on its platform, and the page
+ *   updates if anything changed, as a tournament page does.
  * - No Follow, no Claim, no Details panel, and nothing about the person
  *   behind the account.
  */
@@ -73,6 +83,8 @@ export function OrganizerView({
   description,
   links,
   tournaments,
+  helped = [],
+  refresh = null,
   initialLayout,
   shareUrl,
   crumbs,
@@ -87,6 +99,11 @@ export function OrganizerView({
   description: string | null;
   links: { label: string; url: string }[];
   tournaments: TournamentListEntry[];
+  /** Tournaments another account created where this organizer is staff. */
+  helped?: TournamentListEntry[];
+  /** The accounts to check on their platform when the page opens, or null
+      when there is nothing to check (OrganizerRefresh). */
+  refresh?: { number: number; accounts: string[] } | null;
   initialLayout: TournamentLayout;
   shareUrl: string;
   crumbs: Crumb[];
@@ -98,6 +115,10 @@ export function OrganizerView({
     return open ? DEFAULT_LIST_STATE : { ...DEFAULT_LIST_STATE, view: "all" as const };
   }, [tournaments]);
   const [expanded, setExpanded] = useState(false);
+  // Which of the two lists is shown. Not remembered between visits.
+  const [list, setList] = useState<"organized" | "helped">("organized");
+  const shown = list === "helped" && helped.length > 0 ? helped : tournaments;
+  const helpedStart = useMemo(() => ({ ...DEFAULT_LIST_STATE, view: "all" as const }), []);
   const long = description != null && (description.length > TAGLINE_FOLD || description.includes("\n"));
 
   return (
@@ -145,20 +166,40 @@ export function OrganizerView({
               ) : null}
             </div>
             <div className="ff-orghero__actions">
+              {refresh ? <OrganizerRefresh number={refresh.number} accounts={refresh.accounts} /> : null}
               <ShareBar url={shareUrl} title={name} message={name} socials={links} platform={platform} />
             </div>
           </div>
         </section>
 
+        {helped.length > 0 ? (
+          // What it created, and what it helps run on another organizer's
+          // tournaments: the platform's own two lists, never mixed.
+          <div className="ff-ticket-views ff-organizer__lists">
+            <div className="ff-ticket-views__list">
+              <button className="ff-ticket-view" type="button" aria-current={list === "organized" ? "page" : undefined} onClick={() => setList("organized")}>
+                Organized
+                <Count n={tournamentCount(tournaments)} />
+              </button>
+              <button className="ff-ticket-view" type="button" aria-current={list === "helped" ? "page" : undefined} onClick={() => setList("helped")}>
+                Helped run
+                <Count n={tournamentCount(helped)} />
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         <TournamentList
-          tournaments={tournaments}
+          // Keyed on the list: each starts from its own first view.
+          key={shown === helped ? "helped" : "organized"}
+          tournaments={shown}
           initialLayout={initialLayout}
           signedIn={signedIn}
           stateKey={null}
-          startState={startState}
+          startState={shown === helped ? helpedStart : startState}
           noHero
           frame={(body) => (
-            <Bubble title="Tournaments" titleHidden span="full">
+            <Bubble title={shown === helped ? "Helped run" : "Tournaments"} titleHidden span="full">
               {body}
             </Bubble>
           )}

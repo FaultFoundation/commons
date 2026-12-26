@@ -14,13 +14,15 @@ import { getLeagueMoney, getLeagueRecord, getOrganizerRecord } from "@/lib/leagu
 import { organizerUsersPath } from "@/lib/discovery-shared";
 import { TOURNAMENT_LAYOUT_COOKIE, asTournamentLayout } from "@/lib/tournaments-shared";
 import { regionsOf } from "@/lib/regions-shared";
-import { defaultSeasonKey, leagueSeasons } from "@/lib/league-shared";
+import { defaultLeagueView, leagueViews } from "@/lib/league-shared";
+import { organizerPagePath } from "@/lib/external-tournaments";
 import { outboundLink } from "@/lib/outbound-links";
 import { SITE_NAME, leagueCrumbs } from "@/lib/seo-shared";
-import { getSeriesProfile, preferredTournament } from "@/lib/series-profile";
+import { getSeriesProfile } from "@/lib/series-profile";
 import { tournamentCount } from "@/lib/series-status";
 import { getSessionCached } from "@/lib/session";
-import { loadOrganizerHistoryEntries } from "@/lib/tournament-entries";
+import type { OrganizerAccount } from "@/lib/organizers";
+import { loadOrganizerHelpedEntries, loadOrganizerHistoryEntries } from "@/lib/tournament-entries";
 
 // Public (lib/public-paths.ts) but not indexed. Most of these groupings are
 // inferred, revisable suggestions, not verified identity, and every tournament
@@ -67,10 +69,13 @@ function mostCommon(values: (string | null | undefined)[]): string | null {
 export async function ProfilePage({
   routeId,
   usersPath = null,
+  organizer = null,
 }: {
   routeId: string;
   /** Set by `/users/<number>/`: the page is already at its own address. */
   usersPath?: string | null;
+  /** Set by `/users/<number>/`: the organizer and every account it has. */
+  organizer?: { number: number; accounts: OrganizerAccount[] } | null;
 }) {
   const session = await getSessionCached();
   const userId = session?.user.id ?? null;
@@ -133,17 +138,37 @@ export async function ProfilePage({
     const numbered = account?.number != null ? organizerUsersPath(account.number) : null;
     if (numbered && usersPath !== numbered) redirect(numbered);
     const path = usersPath ?? profilePath(profile.id);
-    // Everything else the account owns on its platform, as the scraper's
-    // history pass stored it: old tournaments the main list leaves out.
-    const history = account?.account
-      ? await loadOrganizerHistoryEntries(account.account.source, account.account.id)
+    // The organizer's accounts: all of them when the page was reached by its
+    // number (lib/organizers.ts), else the one account these tournaments
+    // name. Today every organizer has one; when two accounts are found to be
+    // one organizer, this page gathers both.
+    const accounts: OrganizerAccount[] =
+      organizer?.accounts ??
+      (account?.account
+        ? [{ rowId: account.account.rowId, source: account.account.source, sourceOrganizerId: account.account.id, profileId: profile.id }]
+        : []);
+    const otherProfiles = accounts.flatMap((a) => (a.profileId && a.profileId !== profile.id ? [a.profileId] : []));
+    const [others, histories, helped] = await Promise.all([
+      Promise.all(otherProfiles.map((id) => getSeriesProfile(id))),
+      // Everything else each account created on its platform, as the scraper
+      // stored it: old tournaments the main list leaves out.
+      Promise.all(accounts.map((a) => loadOrganizerHistoryEntries(a.source, a.sourceOrganizerId))),
+      // What the accounts help run: tournaments another account created.
+      loadOrganizerHelpedEntries(accounts.map((a) => a.rowId)),
+    ]);
+    const newestFirst = (a: (typeof tournaments)[number], b: (typeof tournaments)[number]) =>
+      (b.startsAt ?? -Infinity) - (a.startsAt ?? -Infinity) || a.name.localeCompare(b.name);
+    const held = new Set<string>();
+    const all = [...tournaments, ...others.flatMap((other) => other?.tournaments ?? []), ...histories.flat()]
+      .filter((t) => (held.has(t.id) ? false : (held.add(t.id), true)))
+      .sort(newestFirst);
+    // A tournament one of its accounts created is never also "helped".
+    const helpedOnly = helped.filter((t) => !held.has(t.id)).sort(newestFirst);
+    // Only an account with a row can be checked on its platform, and only
+    // start.gg is checked today (the scraper's organizer refresh).
+    const refreshable = organizer
+      ? accounts.filter((a) => a.source === "startgg").map((a) => a.rowId)
       : [];
-    const held = new Set(tournaments.map((t) => t.id));
-    const all = history.length
-      ? [...tournaments, ...history.filter((t) => !held.has(t.id))].sort(
-          (a, b) => (b.startsAt ?? -Infinity) - (a.startsAt ?? -Infinity) || a.name.localeCompare(b.name),
-        )
-      : tournaments;
     return (
       <OrganizerView
         signedIn={userId !== null}
@@ -158,12 +183,30 @@ export async function ProfilePage({
         description={profile.description.trim() || account?.description || null}
         links={account?.links ?? []}
         tournaments={all}
+        helped={helpedOnly}
+        refresh={organizer && refreshable.length > 0 ? { number: organizer.number, accounts: refreshable } : null}
         initialLayout={asTournamentLayout(cookieJar.get(TOURNAMENT_LAYOUT_COOKIE)?.value)}
         shareUrl={`https://${host}${path}`}
         crumbs={leagueCrumbs(profile.name, path)}
       />
     );
   }
+
+  // Who runs it, for the banner's organizer bubble and the Details line:
+  // the organizer's page on this site, found through one of the league's own
+  // tournaments that names that account. A league that is its own organizer
+  // (LeagueOS) and a circuit have none.
+  const organizerRow =
+    showOrganizer && !isCircuit
+      ? (tournaments.find((t) => t.source && t.organizerUrl && t.organizer?.trim() === organizerName) ?? null)
+      : null;
+  const organizerAccount = organizerRow ? await getOrganizerRecord(organizerRow.id) : null;
+  const organizerHref =
+    organizerRow?.source == null
+      ? null
+      : organizerAccount?.number != null && organizerRow.source !== "leagueos"
+        ? organizerUsersPath(organizerAccount.number)
+        : organizerPagePath(organizerRow.source, outboundLink(organizerRow.organizerUrl), null);
 
   // Cost and prizes, as far as the platform states them. A figure that does
   // not cover every tournament says how many it covers; amounts in different
@@ -187,7 +230,7 @@ export async function ProfilePage({
   const stats: LeagueStat[] = [
     { label: "Type", value: kindLabel },
     ...(showOrganizer && !isCircuit
-      ? [{ label: "Organizer", value: organizerName, href: organizerUrl }]
+      ? [{ label: "Organizer", value: organizerName, href: organizerHref ?? organizerUrl }]
       : []),
     ...(isCircuit && circuitLeagues.length > 0
       ? [{ label: circuitLeagues.length === 1 ? "League" : "Leagues", value: String(circuitLeagues.length) }]
@@ -221,12 +264,9 @@ export async function ProfilePage({
     links.push({ label: "Website", url: website });
   }
 
-  // A profile that gathers years of tournaments (a LeagueOS league, an
-  // organizer's catalogue) is shown a season at a time; a platform's own
-  // league or an inferred series is one season already.
-  const seasons = leagueSeasons(tournaments, {
-    split: profile.kind === "organization" || profile.id.startsWith("series:leagueos:"),
-  });
+  // All, Active and Concluded, worked out here so "now" is read once and
+  // the view's first render matches this HTML.
+  const views = leagueViews(tournaments, Date.now());
   const path = profilePath(profile.id);
 
   return (
@@ -255,8 +295,13 @@ export async function ProfilePage({
           ? circuitLeagues.map((league) => ({ label: league.name, href: profilePath(league.id), count: league.stops }))
           : circuits.map((circuit) => ({ label: `Circuit: ${circuit.name}`, href: profilePath(circuit.id) }))
       }
-      seasons={seasons}
-      defaultSeason={defaultSeasonKey(seasons, preferredTournament(tournaments)?.id ?? null)}
+      organizer={
+        showOrganizer && !isCircuit && organizerName
+          ? { name: organizerName, logoUrl: organizerAccount?.logoUrl ?? null, href: organizerHref }
+          : null
+      }
+      views={views}
+      defaultView={defaultLeagueView(views)}
       emptyLabel={(isLeague ? "League" : kindLabel).toLowerCase()}
       shareUrl={`https://${host}${path}`}
       crumbs={leagueCrumbs(profile.name, path)}

@@ -185,6 +185,10 @@ export const extTournaments = sqliteTable(
     // cannot hold every tournament every organizer ever ran; shown on the
     // organizer's page.
     listedOnly: integer("listed_only"),
+    // Scraper migration 0025: the tournament this game row belongs to
+    // (`tournaments.id`, `<source>:<source_tournament_id>`). Read to find the
+    // rows of the tournaments an organizer account helps run.
+    tournamentId: text("tournament_id"),
     // More of 0020, read for the Details panel. Each is what the provider
     // returned for that exact thing, NULL when it returned nothing.
     // is_online: 1 online, 0 in person, NULL not said.
@@ -391,6 +395,41 @@ export const extOrganizers = sqliteTable("ext_organizers", {
   number: integer("number"),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
+
+// --- Organizers above accounts (scraper migration 0034) ----------------------
+// `ext_organizers` is one row per platform ACCOUNT. These are the organizer
+// itself and the links around it, mirrored as far as they are read:
+//   organizers          one real-world organizer; its id IS the public number
+//                       (/users/<number>). `merged_into` names the organizer
+//                       it became part of, so its address redirects.
+//   organizer_accounts  which organizer an account belongs to (one row per
+//                       account).
+//   tournament_helpers  an account a platform lists as staff on a tournament
+//                       another account created. The creator is NOT here: it
+//                       is the tournament's own organizer.
+// The scraper's identifier, match and evidence tables are not read by a page
+// and so are not declared. Every read degrades: a cen-sql without the
+// migration answers as it did before (lib/organizers.ts).
+export const organizers = sqliteTable("organizers", {
+  id: integer("id").primaryKey(),
+  kind: text("kind"),
+  primaryAccountId: text("primary_account_id"),
+  status: text("status"),
+  mergedInto: integer("merged_into"),
+});
+export const organizerAccounts = sqliteTable("organizer_accounts", {
+  accountId: text("account_id").primaryKey(),
+  organizerId: integer("organizer_id").notNull(),
+});
+export const tournamentHelpers = sqliteTable(
+  "tournament_helpers",
+  {
+    id: text("id").primaryKey(),
+    tournamentId: text("tournament_id").notNull(),
+    organizerId: text("organizer_id").notNull(),
+  },
+  (t) => [index("tournament_helpers_organizer_idx").on(t.organizerId)],
+);
 
 // --- Rulebooks (scraper migration 0033) --------------------------------------
 // A platform's rules document that has an id of its own (a LeagueOS rulebook,

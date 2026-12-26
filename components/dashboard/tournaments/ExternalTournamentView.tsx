@@ -1,7 +1,7 @@
 import { TournamentBannerImage } from "./TournamentBannerImage";
 import Link from "next/link";
 import { TwoRows } from "@/components/TwoRows";
-import { organizerInitials } from "@/lib/discovery-shared";
+import { OrganizerBubble } from "./OrganizerBubble";
 import { LocalDateRange, LocalDateTime } from "@/components/LocalDateTime";
 import { DetailsPanel } from "./DetailsPanel";
 import { TOURNAMENT_FORMAT_LABELS } from "@/lib/tournaments-shared";
@@ -831,38 +831,15 @@ export function ExternalTournamentView({
   // account stored it is not a link. With no stored
   // logo it is the name-only version: no logo is invented.
   const card = tournament.organizerCard;
-  const bubbleInner = tournament.organizer ? (
-    <>
-      {card?.logoUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img className="ff-orgcard__logo" src={card.logoUrl} alt="" width={44} height={44} loading="lazy" />
-      ) : (
-        // No stored logo: the organizer page design's default, the name's
-        // initials on the brand yellow (owner, 2026-12-22). It is a
-        // placeholder that says so by its look; it is never passed off as
-        // the organizer's own art.
-        <span className="ff-orgcard__logo ff-orgcard__logo--initials" aria-hidden="true">
-          {organizerInitials(tournament.organizer)}
-        </span>
-      )}
-      <span className="ff-orgcard__text">
-        <span className="ff-stat__label ff-orgcard__label">Organized by</span>
-        <span className="ff-stat__value ff-orgcard__name">{tournament.organizer}</span>
-      </span>
-      {tournament.organizerPage ? (
-        <svg className="ff-orgcard__chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M9 6l6 6-6 6" />
-        </svg>
-      ) : null}
-    </>
-  ) : null;
-  const organizerBubble = (place: "banner" | "body") => !bubbleInner ? null : tournament.organizerPage ? (
-    <Link className={`ff-orgcard ff-orgcard--${place}`} href={tournament.organizerPage} prefetch={false}>
-      {bubbleInner}
-    </Link>
-  ) : (
-    <div className={`ff-orgcard ff-orgcard--${place}`}>{bubbleInner}</div>
-  );
+  const organizerBubble = (place: "banner" | "body") =>
+    tournament.organizer ? (
+      <OrganizerBubble
+        place={place}
+        name={tournament.organizer}
+        logoUrl={card?.logoUrl ?? null}
+        href={tournament.organizerPage ?? null}
+      />
+    ) : null;
 
   const header = (
     <section className="ff-thero">

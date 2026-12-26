@@ -14,7 +14,9 @@ import {
   max,
   min,
   or,
-  sql, sum } from "drizzle-orm";
+  sql, sum,
+  type SQL,
+} from "drizzle-orm";
 
 import {
   extEvents,
@@ -26,9 +28,11 @@ import {
   leagueTournaments,
   extRulebooks,
   extTournamentRulebooks,
+  tournamentHelpers,
 } from "@/db/cen-schema";
 import { getCenDb } from "@/lib/cen-db";
 import { discoveryId, leagueosParent, organizerIdentity, organizerUsersPath, profilePath } from "@/lib/discovery-shared";
+import { organizerNumberOf } from "@/lib/organizers";
 import { storedLeagueProfileId } from "@/lib/stored-leagues-shared";
 import {
   outboundImage,
@@ -344,14 +348,46 @@ export async function listOrganizerHistory(
   source: string,
   organizerId: string,
 ): Promise<ExternalTournamentListItem[]> {
-  const db = getCenDb();
-  if (!db) return [];
-  try {
-    const mine = and(
+  return readTiles(
+    and(
       eq(extTournaments.source, source),
       eq(extTournaments.organizerId, organizerId),
       sql`"listed_only" = 1`,
-    );
+    ),
+    "listOrganizerHistory",
+  );
+}
+
+/**
+ * The tournaments an organizer's accounts HELP run: ones another account
+ * created, where the platform lists this account as staff (the scraper's
+ * `tournament_helpers`, its migration 0034, filled when the organizer's page
+ * is opened). Every game row of each such tournament, stored on the main
+ * list or only as a tile, newest first.
+ *
+ * `accountIds` are `ext_organizers` ids. None on a cen-sql without the table
+ * (the read fails and is caught).
+ */
+export async function listOrganizerHelped(
+  accountIds: string[],
+): Promise<ExternalTournamentListItem[]> {
+  if (accountIds.length === 0) return [];
+  return readTiles(
+    sql`"tournament_id" IN (SELECT ${tournamentHelpers.tournamentId} FROM ${tournamentHelpers} WHERE ${inArray(tournamentHelpers.organizerId, accountIds.slice(0, 20))})`,
+    "listOrganizerHelped",
+  );
+}
+
+/** Tournament rows read straight from cen-sql for one organizer's page, in
+    the shape the list's entries are made from, newest first and at most
+    ORGANIZER_HISTORY_MAX. */
+async function readTiles(
+  where: SQL | undefined,
+  label: string,
+): Promise<ExternalTournamentListItem[]> {
+  const db = getCenDb();
+  if (!db || !where) return [];
+  try {
     const rows = await db
       .select({
         id: extTournaments.id,
@@ -375,14 +411,14 @@ export async function listOrganizerHistory(
         sourceCreatedAt: extTournaments.sourceCreatedAt,
       })
       .from(extTournaments)
-      .where(mine)
+      .where(where)
       .orderBy(desc(extTournaments.startAt))
       .limit(ORGANIZER_HISTORY_MAX);
     if (rows.length === 0) return [];
     const eventRows = await db
       .select({ tournamentId: extEvents.tournamentId, state: extEvents.state, entrants: extEvents.numEntrants })
       .from(extEvents)
-      .where(sql`${extEvents.tournamentId} IN (SELECT ${extTournaments.id} FROM ${extTournaments} WHERE ${mine})`);
+      .where(sql`${extEvents.tournamentId} IN (SELECT ${extTournaments.id} FROM ${extTournaments} WHERE ${where})`);
     const states = new Map<string, (string | null)[]>();
     const entrants = new Map<string, unknown[]>();
     for (const event of eventRows) {
@@ -401,7 +437,7 @@ export async function listOrganizerHistory(
       status: deriveStatus(r.startAt, r.endAt, states.get(r.id), updatedAt, null),
     }));
   } catch (error) {
-    console.error("listOrganizerHistory failed:", error);
+    console.error(`${label} failed:`, error);
     return [];
   }
 }
@@ -976,6 +1012,7 @@ const PRE_0019_TOURNAMENT_COLUMNS = withoutColumns(
   "currency",
   "rules",
   "listedOnly",
+  "tournamentId",
 );
 const PRE_0019_EVENT_COLUMNS = withoutColumns(
   getTableColumns(extEvents),
@@ -1013,7 +1050,7 @@ type Pre0019<Row, Added extends keyof Row> = Omit<Row, Added> &
 type TournamentSnapshot = {
   tournaments: Pre0019<
     TournamentRow,
-    "refreshedAt" | "refreshAttemptedAt" | "entryRequirement" | "forfeits" | "organizerId" | "isOnline" | "venueName" | "venueAddress" | "registrationOpensAt" | "checkinStartsAt" | "entrantCap" | "entryFee" | "currency" | "rules" | "listedOnly"
+    "refreshedAt" | "refreshAttemptedAt" | "entryRequirement" | "forfeits" | "organizerId" | "isOnline" | "venueName" | "venueAddress" | "registrationOpensAt" | "checkinStartsAt" | "entrantCap" | "entryFee" | "currency" | "rules" | "listedOnly" | "tournamentId"
   >[];
   events: Pre0019<typeof extEvents.$inferSelect, "entryFee" | "teamSizeMin" | "teamSizeMax" | "prizes" | "rules">[];
   standings: Pre0019<
@@ -1347,21 +1384,21 @@ async function tournamentOrganizer(
     const site = t.source === "leagueos" ? t.sourceTournamentId.split(":")[0] : null;
     const organizerId = site ?? addedText(t.organizerId, "organizer_id");
     let profile = organizerId
-      ? await db.select({ logoUrl: extOrganizers.logoUrl, number: extOrganizers.number }).from(extOrganizers).where(eq(extOrganizers.id, `${t.source}:${organizerId}`)).limit(1)
+      ? await db.select({ id: extOrganizers.id, logoUrl: extOrganizers.logoUrl, number: extOrganizers.number }).from(extOrganizers).where(eq(extOrganizers.id, `${t.source}:${organizerId}`)).limit(1)
       : [];
     // A row not read since the scraper began storing the account id still
     // carries the address of the account's page: the same account, found by
     // its own address, never by name.
     const accountUrl = typeof t.organizerUrl === "string" ? t.organizerUrl.trim() : "";
     if (!profile.length && !site && accountUrl) {
-      profile = await db.select({ logoUrl: extOrganizers.logoUrl, number: extOrganizers.number }).from(extOrganizers).where(and(eq(extOrganizers.source, t.source), eq(extOrganizers.url, accountUrl))).limit(1);
+      profile = await db.select({ id: extOrganizers.id, logoUrl: extOrganizers.logoUrl, number: extOrganizers.number }).from(extOrganizers).where(and(eq(extOrganizers.source, t.source), eq(extOrganizers.url, accountUrl))).limit(1);
     }
     const logo = profile[0]?.logoUrl;
-    const number = profile[0]?.number;
     return {
       logoUrl: typeof logo === "string" && /^https:\/\//i.test(logo.trim()) ? logo.trim() : null,
-      // D1 answers a column the database lacks with its name, not a number.
-      number: typeof number === "number" && Number.isInteger(number) && number > 0 ? number : null,
+      // The organizer the account belongs to (lib/organizers.ts): its number
+      // is the page's address.
+      number: profile[0] ? await organizerNumberOf(profile[0].id, profile[0].number) : null,
     };
   } catch {
     return { logoUrl: null, number: null };

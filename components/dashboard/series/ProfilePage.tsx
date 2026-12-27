@@ -17,7 +17,7 @@ import { regionsOf } from "@/lib/regions-shared";
 import { defaultLeagueView, leagueOrganizers, leagueViews } from "@/lib/league-shared";
 import { organizerPagePath } from "@/lib/external-tournaments";
 import { outboundLink } from "@/lib/outbound-links";
-import { SITE_NAME, leagueCrumbs, leagueDescription, previewMetadata } from "@/lib/seo-shared";
+import { leagueCrumbs, leagueDescription, pageTitle, previewMetadata } from "@/lib/seo-shared";
 import { getSeriesProfile } from "@/lib/series-profile";
 import { tournamentCount } from "@/lib/series-status";
 import { getSessionCached } from "@/lib/session";
@@ -39,7 +39,7 @@ import { leagueTotalsOf, openLeague, storedLeagueOf } from "@/lib/tournament-lis
 // robots.txt, or crawlers couldn't see the noindex.
 export async function profileMetadata(id: string): Promise<Metadata> {
   const series = await getSeriesProfile(id);
-  const title = `${SITE_NAME} | ${series?.profile.name ?? "League"}${series?.kindLabel === "Organization" ? " Tournaments" : ""}`;
+  const title = pageTitle(`${series?.profile.name ?? "League"}${series?.kindLabel === "Organization" ? " Tournaments" : ""}`);
   const league =
     series && series.kindLabel !== "Organization" && series.kindLabel !== "Circuit"
       ? openLeague(series.profile.id, withoutDiscordSourced(series.tournaments), Date.now())

@@ -162,7 +162,7 @@ test("a list page's description leads with live counts", () => {
     "2 Super Smash Bros. Ultimate tournaments open for sign-ups. Dates, brackets and links to register on start.gg. Updated daily.",
   );
   // Titles are untouched.
-  assert.equal(said(smash, null).title, "Esports Commons | Super Smash Bros. Ultimate Tournaments: Upcoming Brackets and Results");
+  assert.equal(said(smash, null).title, "Super Smash Bros. Ultimate Tournaments: Upcoming Brackets and Results | Esports Commons");
 });
 
 test("filter slugs resolve against what is listed", () => {
@@ -192,13 +192,13 @@ test("one filter with something upcoming is indexable; everything else is not", 
   const game = page("Overwatch", null);
   assert.equal(game.index, true);
   assert.equal(game.canonical, "/tournaments/?game=overwatch");
-  assert.equal(game.title, "Esports Commons | Overwatch Tournaments: Upcoming Brackets and Results");
+  assert.equal(game.title, "Overwatch Tournaments: Upcoming Brackets and Results | Esports Commons");
   // Nothing in these rows says sign-ups are open (no closing time, no answer
   // from the platform), so the description counts what is upcoming.
   assert.match(game.description, /^2 upcoming Overwatch tournaments\. /);
 
   assert.equal(page(null, "US").index, true);
-  assert.equal(page(null, "US").title, "Esports Commons | Esports Tournaments in United States: Upcoming Brackets and Results");
+  assert.equal(page(null, "US").title, "Esports Tournaments in United States: Upcoming Brackets and Results | Esports Commons");
   assert.equal(page("Rocket League", null).index, false, "nothing upcoming");
   assert.equal(page("Overwatch", "US").index, false, "combinations stay out of the index");
   assert.equal(page("Overwatch", "US").canonical, "/tournaments/?game=overwatch&region=us");
@@ -330,10 +330,23 @@ test("region groups: one table places every stored value, and one rule says what
   assert.deepEqual(plain(d.asDiscoveryFilters({ countries: ["NA", "US"] }).countries), ["north-america", "US"]);
 });
 
+test("a page title says what the page is about first and the site's name last", () => {
+  assert.equal(seo.pageTitle("Weekly Tournament Roundup"), "Weekly Tournament Roundup | Esports Commons");
+  // The home page is the one title that leads with the name.
+  assert.equal(seo.HOME_TITLE, "Esports Commons: Every Tournament in One Place");
+  const list = (game, region) => seo.listPageSeo({ game, region, page: 1, unmatched: false }, entries).title;
+  for (const title of [list(null, null), list("Overwatch", null), list(null, "US"), list("Overwatch", "north-america")]) {
+    assert.match(title, / \| Esports Commons$/);
+    assert.doesNotMatch(title, /^Esports Commons/);
+  }
+  assert.equal(list(null, null), "Esports Tournaments: Upcoming Brackets and Results | Esports Commons");
+  assert.equal(list("Overwatch", "north-america"), "Overwatch Tournaments in North America | Esports Commons");
+});
+
 test("tournament titles and descriptions use only structured facts", () => {
-  assert.equal(seo.tournamentTitle("Winter Clash", "Overwatch"), "Esports Commons | Overwatch – Winter Clash Results and Bracket");
-  assert.equal(seo.tournamentTitle("ECG Summerfest - Overwatch", "Overwatch"), "Esports Commons | ECG Summerfest - Overwatch Results and Bracket");
-  assert.equal(seo.tournamentTitle("Open Queue", null), "Esports Commons | Open Queue Results and Bracket");
+  assert.equal(seo.tournamentTitle("Winter Clash", "Overwatch"), "Overwatch – Winter Clash Results and Bracket | Esports Commons");
+  assert.equal(seo.tournamentTitle("ECG Summerfest - Overwatch", "Overwatch"), "ECG Summerfest - Overwatch Results and Bracket | Esports Commons");
+  assert.equal(seo.tournamentTitle("Open Queue", null), "Open Queue Results and Bracket | Esports Commons");
 
   const venue = (source, city, country, state) => plain(seo.tournamentVenue({ source, city, country, state }));
   assert.deepEqual(venue("startgg", "Pessac", "FR"), { kind: "in-person", city: "Pessac", state: null, country: "FR" });
@@ -1087,11 +1100,11 @@ test("an open tournament's title and description say Sign Up, and go back when r
   const start = new Date("2027-01-16T23:00:00Z");
   assert.equal(
     seo.openTournamentTitle("Rootown Rumble 6", "Super Smash Bros. Melee", venue, start),
-    "Esports Commons | Sign Up: Super Smash Bros. Melee – Rootown Rumble 6, Akron, OH, Jan 16",
+    "Super Smash Bros. Melee – Rootown Rumble 6 Sign Up, Akron, OH, Jan 16 | Esports Commons",
   );
   // The game is said once, the place only for a venue with a city, the day only when known.
-  assert.equal(seo.openTournamentTitle("Melee Monday", "melee", { kind: "online" }, null), "Esports Commons | Sign Up: Melee Monday");
-  assert.equal(seo.openTournamentTitle("Open Cup", null, { kind: "country", country: "BR" }, start), "Esports Commons | Sign Up: Open Cup, Jan 16");
+  assert.equal(seo.openTournamentTitle("Melee Monday", "melee", { kind: "online" }, null), "Melee Monday Sign Up | Esports Commons");
+  assert.equal(seo.openTournamentTitle("Open Cup", null, { kind: "country", country: "BR" }, start), "Open Cup Sign Up, Jan 16 | Esports Commons");
   const said = (registration) =>
     seo.tournamentDescription({ game: "Overwatch", startAt: start, venue, organizer: "ECG", platform: "start.gg", entrants: 6, registration });
   assert.equal(
@@ -1111,11 +1124,11 @@ test("an open tournament's title and description say Sign Up, and go back when r
       numAttendees: 0, registrationClosesAt: new Date(soon - 3_600_000), facts: null, ...over,
     }).metadata;
   const open = page({});
-  assert.match(open.title.absolute, /^Esports Commons \| Sign Up: Super Smash Bros\. Melee – Rootown Rumble 6, Akron, OH, /);
+  assert.match(open.title.absolute, /^Super Smash Bros\. Melee – Rootown Rumble 6 Sign Up, Akron, OH, .* \| Esports Commons$/);
   assert.match(open.description, /^Registration is open until /);
   assert.equal(open.robots, undefined);
   for (const closed of [page({ registrationClosesAt: new Date(Date.now() - 1000) }), page({ signUps: "closed" }), page({ facts: { registrationOpensAt: new Date(soon - 7_200_000) } }), page({ status: "completed" }), page({ status: "active", registrationClosesAt: null })]) {
-    assert.equal(closed.title.absolute, "Esports Commons | Super Smash Bros. Melee – Rootown Rumble 6 Results and Bracket");
+    assert.equal(closed.title.absolute, "Super Smash Bros. Melee – Rootown Rumble 6 Results and Bracket | Esports Commons");
     assert.doesNotMatch(closed.description, /Registration|Sign up/);
   }
   // A history-only tile is out of the index, whatever its state; its links are still followed.

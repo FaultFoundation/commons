@@ -41,6 +41,19 @@ export const DEFAULT_OG_IMAGE = {
 };
 
 export const HOME_TITLE = `${SITE_NAME}: Every Tournament in One Place`;
+
+/**
+ * The title of every public page but the home page: what the page is about
+ * first, the site's name last ("Overwatch – Winter Clash Results and Bracket
+ * | Esports Commons"). Owner, 2026-12-27: "Go with the game or tournament
+ * first and "Esports Commons" last in page titles, except on the home page."
+ * A search result shows about the first sixty characters of a title, so the
+ * words someone searched for lead and the name is what gets cut. It replaced
+ * titles that began "Esports Commons |". The home page keeps `HOME_TITLE`.
+ */
+export function pageTitle(subject: string): string {
+  return `${subject} | ${SITE_NAME}`;
+}
 export const HOME_DESCRIPTION =
   "Find esports tournaments from start.gg, FACEIT, Challonge and LeagueOS in one free calendar, run by the nonprofit Fault Foundation.";
 
@@ -338,25 +351,25 @@ export function listPageSeo(
   let description: string;
   let heading: string;
   if (game && label) {
-    title = `${SITE_NAME} | ${game} Tournaments in ${label}`;
+    title = pageTitle(`${game} Tournaments in ${label}`);
     description =
       lead(`${game} tournaments`, ` in ${label}`) ??
       `${game} tournaments in ${label} from ${PLATFORMS_TEXT}. Past brackets and results.`;
     heading = `${game} tournaments in ${label}`;
   } else if (game) {
-    title = `${SITE_NAME} | ${game} Tournaments: Upcoming Brackets and Results`;
+    title = pageTitle(`${game} Tournaments: Upcoming Brackets and Results`);
     description =
       lead(`${game} tournaments`, "") ??
       `${game} tournaments in one list, online and in person, from ${PLATFORMS_TEXT}. Past brackets and results.`;
     heading = `${game} tournaments`;
   } else if (label) {
-    title = `${SITE_NAME} | Esports Tournaments in ${label}: Upcoming Brackets and Results`;
+    title = pageTitle(`Esports Tournaments in ${label}: Upcoming Brackets and Results`);
     description =
       lead("esports tournaments", ` in ${label}`) ??
       `Esports tournaments in ${label}, online and in person, from ${PLATFORMS_TEXT}. Past brackets and results.`;
     heading = `Esports tournaments in ${label}`;
   } else {
-    title = `${SITE_NAME} | Esports Tournaments: Upcoming Brackets and Results`;
+    title = pageTitle("Esports Tournaments: Upcoming Brackets and Results");
     description =
       lead("esports tournaments", "") ??
       `Every esports tournament in one list: brackets, standings and results from ${PLATFORMS_TEXT}, free and run by the nonprofit Fault Foundation.`;
@@ -633,19 +646,23 @@ export function leagueDescription(l: {
 // Tournament pages
 // ---------------------------------------------------------------------------
 
-/** "Esports Commons | Overwatch – Winter Clash Results and Bracket". The game is
-    dropped when the name already says it. Absolute: the root layout's
-    " - The Fault Foundation" template must not be appended on top. */
+/** "Overwatch – Winter Clash Results and Bracket | Esports Commons"
+    (`pageTitle`: the game and the tournament first, the site's name last).
+    The game is dropped when the name already says it. Absolute: the root
+    layout's " - The Fault Foundation" template must not be appended on top. */
 export function tournamentTitle(name: string, game: string | null): string {
   const prefix =
     game && !name.toLowerCase().includes(game.toLowerCase()) ? `${game} – ` : "";
-  return `${SITE_NAME} | ${prefix}${name} Results and Bracket`;
+  return pageTitle(`${prefix}${name} Results and Bracket`);
 }
 
 /**
  * The title while a tournament can still be signed up for
- * (`isRegistrationOpen`): "Esports Commons | Sign Up: Rootown Rumble 6,
- * Akron, OH, Jan 16". By decision (2026-12-27) this replaces the "Results
+ * (`isRegistrationOpen`): "Super Smash Bros. Melee – Rootown Rumble 6 Sign
+ * Up, Akron, OH, Jan 16 | Esports Commons". "Sign Up" follows the name, where
+ * "Results and Bracket" sits in the other title, so the game and the
+ * tournament still come first (it was "Sign Up: {name}" until the site's
+ * name moved to the end). By decision (2026-12-27) this replaces the "Results
  * and Bracket" title for exactly that time: someone who sees an open
  * tournament in a search result is looking for where and when, and whether
  * they can still enter. The title goes back to `tournamentTitle` by itself
@@ -663,7 +680,7 @@ export function openTournamentTitle(
   const place = venue.kind === "in-person" ? `, ${placeText(venue.city, venue.state)}` : "";
   // "Jan 16, 2027" without its year: a title is short, and the day is near.
   const day = startAt ? `, ${formatEasternDate(startAt).replace(/,\s*\d{4}$/, "")}` : "";
-  return `${SITE_NAME} | Sign Up: ${prefix}${name}${place}${day}`;
+  return pageTitle(`${prefix}${name} Sign Up${place}${day}`);
 }
 
 /**

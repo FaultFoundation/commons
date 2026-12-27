@@ -11,7 +11,7 @@
 // would move a Thursday-evening upload into the next week.
 
 import { gameFamily } from "@/lib/discovery-shared";
-import { SITE_NAME, isOpenStatus, tournamentListPath } from "@/lib/seo-shared";
+import { isOpenStatus, pageTitle, tournamentListPath } from "@/lib/seo-shared";
 import { shortLinkPath } from "@/lib/short-links";
 import { ORG_TIME_ZONE, tournamentPagePath } from "@/lib/tournaments-shared";
 
@@ -568,7 +568,7 @@ export function weeklyShareUrl(origin: string, weekId: string): string {
   return `${origin}${shortLinkPath("share", weekId)}`;
 }
 
-export const WEEKLY_TITLE = `${SITE_NAME} | Weekly Tournament Roundup`;
+export const WEEKLY_TITLE = pageTitle("Weekly Tournament Roundup");
 
 /** Built only from counts and dates, like every public description. */
 export function weeklyDescription(latest: WeeklyWeek | undefined): string {

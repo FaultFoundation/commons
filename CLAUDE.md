@@ -110,7 +110,7 @@ indexing rules, a page of the list as an address of its own and the links
 the pager renders to it, the breadcrumb a page shows and the BreadcrumbList made from
 it, a venue's street address and the sign-up offer in a tournament's Event
 markup, the "Sign Up" title and description of a tournament that is open, a
-history-only tile's noindex, which league pages are indexable and what their
+history-only tile's noindex, the site's name last in every public page title but the home page's, which league pages are indexable and what their
 description says, a list page's description counted from the list by the stage tags' rule, the sitemap's three files and its escaped XML, the first view the list page is rendered with, which clients
 count as crawlers and when a tournament URL is a 404), `analytics` (what Google Analytics may be sent, and the sender
 driven against a fake window and a fake Google tag), `short-links` (every form of `/go/` link, the tags
@@ -785,14 +785,29 @@ has no dotted URL, so the main matcher covers it.
     database hiccup must never tell a search engine to drop a real page.
   - **The list page is bounded in size** (previous section, "The tournaments
     page carries its first view, not the list"): Google reads 2 MB of a page.
-  - **Titles are brand-first and absolute**: "Esports Commons | Overwatch –
-    {Tournament} Results and Bracket", "Esports Commons | {Game} Tournaments:
-    Upcoming Brackets and Results", "Esports Commons: Every Tournament in One
-    Place". `title: { absolute }` keeps the root layout's " - The Fault
-    Foundation" template off them. **A provider tournament that can still be
-    signed up for has a different title and description** (decision
-    2026-12-27): "Esports Commons | Sign Up: {Game} – {Tournament}, {City,
-    ST}, {Mon D}" (`openTournamentTitle`; the place only for an in-person
+  - **Titles say what the page is about first and the site's name last, and
+    are absolute** (owner, 2026-12-27: "Go with the game or tournament first
+    and "Esports Commons" last in page titles, except on the home page"):
+    "Overwatch – {Tournament} Results and Bracket | Esports Commons", "{Game}
+    Tournaments: Upcoming Brackets and Results | Esports Commons", "Esports
+    Tournaments in {Region}: Upcoming Brackets and Results | Esports
+    Commons", "{League} | Esports Commons", "{Organizer} Tournaments |
+    Esports Commons", "Weekly Tournament Roundup | Esports Commons", "Esports
+    Match Schedule: Upcoming Tournament Matches | Esports Commons". `pageTitle`
+    (lib/seo-shared.ts) is the one function that puts the name there; build a
+    new public page's title with it. A search result shows about the first
+    sixty characters, so the name is what gets cut. They began "Esports
+    Commons |" until that day. **The home page is the one exception**:
+    "Esports Commons: Every Tournament in One Place" (`HOME_TITLE`). A link
+    preview's title is the same text on the list, the schedule and the
+    roundup; a tournament's and a league's preview title is its name alone,
+    with the site named in `og:site_name`, as before. `title: { absolute }`
+    keeps the root layout's " - The Fault Foundation" template off them.
+    **A provider tournament that can still be signed up for has a different
+    title and description** (decision 2026-12-27): "{Game} – {Tournament}
+    Sign Up, {City, ST}, {Mon D} | Esports Commons" (`openTournamentTitle`;
+    "Sign Up" follows the name, where "Results and Bracket" sits, so the game
+    still comes first; the place only for an in-person
     venue, the day only when known) and a description that opens
     "Registration is open until {date}." It goes back to the "Results and
     Bracket" title by itself when registration closes: `externalTournamentSeo`
@@ -1625,7 +1640,7 @@ normalized model.
 
 **The live cen-sql schema is owned by the SCRAPER, not this repo.** Production
 cen-sql is migrated by `cen-news-notifications/migrations/` (its
-`db:migrate:remote`, latest `0034_organizers`); the Commons
+`db:migrate:remote`, latest `0038_source_missing`); the Commons
 `drizzle-cen/` (`npm run db:cen:*`) is a **read-side mirror** — it shapes the
 LOCAL dev DB and lets the Drizzle schema in `db/cen-schema.ts` typecheck, nothing
 more. The two histories share only `0000`/`0001` then diverge, so **never run
@@ -2105,6 +2120,7 @@ for linking players and teams across platforms later. A player's record is
 personal data like the rest of `ext_people`. **Neither is mirrored and no
 page reads them**; when step 5 has the Commons read `ext_entrants`, it reads
 the name, logo and school, not this column, until the owner asks for it.
+Live cen-sql has the columns since 2026-12-27, 02:37 UTC.
 
 **Scraper migration `0038` ("missing tournaments") is bookkeeping for the
 scraper alone**: `source_missing_count` and `source_missing_since` on
@@ -2112,7 +2128,8 @@ scraper alone**: `source_missing_count` and `source_missing_since` on
 tournament", so the refresh pass checks a deleted one once a day instead of
 every pass. The stored row is never removed or changed by it. **Neither is
 mirrored and no page reads them**: whether a page hides or labels a
-tournament its platform dropped is not decided.
+tournament its platform dropped is not decided. Live cen-sql has the columns
+since 2026-12-27, 02:38 UTC.
 
 Data changes that came with it and need no code here, but explain what a
 page now shows: a FACEIT championship has an `end_at` (the finish of its last

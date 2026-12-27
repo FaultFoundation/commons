@@ -10,12 +10,12 @@ import { DashboardDataRefresh } from "@/components/dashboard/DashboardDataRefres
 import { SCHEDULE_PATH } from "@/lib/public-paths";
 import { loadSchedule } from "@/lib/schedule";
 import { breadcrumbJsonLd } from "@/lib/seo";
-import { PLATFORMS_TEXT, SITE_NAME, pageCrumbs, previewMetadata } from "@/lib/seo-shared";
+import { PLATFORMS_TEXT, pageCrumbs, pageTitle, previewMetadata } from "@/lib/seo-shared";
 
 // Reads the session and D1: always rendered per request.
 export const dynamic = "force-dynamic";
 
-const TITLE = `${SITE_NAME} | Esports Match Schedule: Upcoming Tournament Matches`;
+const TITLE = pageTitle("Esports Match Schedule: Upcoming Tournament Matches");
 const DESCRIPTION = `A calendar of upcoming esports tournament matches and start dates from ${PLATFORMS_TEXT}, free and run by the nonprofit Fault Foundation.`;
 
 /** Public and indexable (lib/public-paths.ts), self-canonical. */

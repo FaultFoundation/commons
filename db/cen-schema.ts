@@ -249,6 +249,11 @@ export const extEvents = sqliteTable(
     prizes: text("prizes_json"),
     // The event's own rules (start.gg `rulesMarkdown`), where it has some.
     rules: text("rules"),
+    // The rest of what the provider says about the event (scraper migration
+    // 0020), as JSON. Read for one key: start.gg's `matchRulesMarkdown`, the
+    // rules an organizer writes for the event's matches (game settings, lobby
+    // setup), which the Rules tab shows.
+    details: text("details_json"),
   },
   (t) => [index("ext_events_tournament_idx").on(t.tournamentId)],
 );

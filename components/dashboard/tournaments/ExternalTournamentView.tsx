@@ -1,11 +1,11 @@
 import { TournamentBannerImage } from "./TournamentBannerImage";
 import Link from "next/link";
-import { TwoRows } from "@/components/TwoRows";
+import { TwoRows, fitScale } from "@/components/TwoRows";
 import { OrganizerBubble } from "./OrganizerBubble";
 import { LocalDateRange, LocalDateTime } from "@/components/LocalDateTime";
 import { DetailsPanel } from "./DetailsPanel";
 import { TOURNAMENT_FORMAT_LABELS } from "@/lib/tournaments-shared";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { Bubble } from "@/components/dashboard/bubbles/Bubble";
@@ -15,6 +15,7 @@ import { ExternalBracket } from "@/components/dashboard/tournaments/ExternalBrac
 import { RoundRobinView, RoundRobinRounds } from "@/components/dashboard/tournaments/RoundRobinView";
 import { SwissView } from "@/components/dashboard/tournaments/SwissView";
 import { Markdown } from "@/components/dashboard/tournaments/Markdown";
+import { RulesFold } from "@/components/dashboard/tournaments/RulesFold";
 import { ExternalTournamentRefresh } from "@/components/dashboard/tournaments/ExternalTournamentRefresh";
 import { ShareBar } from "@/components/dashboard/tournaments/ShareBar";
 import { TournamentLinkTracker } from "@/components/dashboard/tournaments/TournamentLinkTracker";
@@ -33,6 +34,8 @@ import {
   SOURCE_LABELS,
   externalScoreLabels,
   formatDateRange,
+  ruleSectionTitle,
+  rulesTextIsLong,
 } from "@/components/dashboard/tournaments/tournament-view-shared";
 import {
   compareOrderKeys,
@@ -52,7 +55,8 @@ import {
   rrGroupsFromExternal,
   type RRGroup,
 } from "@/lib/round-robin-shared";
-import { SITE_ONLY, TOURNAMENT_STATUS_LABELS } from "@/lib/tournaments-shared";
+import { SITE_ONLY } from "@/lib/tournaments-shared";
+import { isGoStage, signUpsOpen, TOURNAMENT_STAGE_LABELS, tournamentStage } from "@/lib/tournament-stage";
 import type {
   ExternalTournamentDetail,
   ExternalTournamentMatch,
@@ -66,13 +70,6 @@ import type {
 // Challonge view uses, so the two are visually identical. It never calls a
 // provider itself; freshness comes from the scraper's projection (and, layered
 // on top, the on-demand refresh in ExternalTournamentRefresh).
-
-function statusLabel(status: string): string {
-  return (
-    TOURNAMENT_STATUS_LABELS[status as keyof typeof TOURNAMENT_STATUS_LABELS] ??
-    status
-  );
-}
 
 /** A date and time for the Details panel, in the visitor's own zone
     (components/LocalDateTime.tsx), or null for no date. */
@@ -535,8 +532,14 @@ export function ExternalTournamentView({
   shareUrl: string;
   shareMessage: string;
 }) {
-  const live =
-    tournament.status === "registration" || tournament.status === "active";
+  const now = Date.now();
+  const stageFacts = {
+    status: tournament.status,
+    registrationOpensAt: tournament.facts?.registrationOpensAt?.getTime(),
+    registrationClosesAt: tournament.registrationClosesAt?.getTime(),
+    signUps: tournament.signUps,
+  };
+  const stage = tournamentStage(stageFacts, now);
   const source = sourceKey(tournament.source);
   const sourceLabel = SOURCE_LABELS[source] ?? tournament.source;
   const dateRange = formatDateRange(tournament.startAt, tournament.endAt);
@@ -658,19 +661,48 @@ export function ExternalTournamentView({
     });
   }
   if (location) details.push({ label: "Location", node: location });
+  // Facts the provider shows on its website and does not return through its
+  // API (FACEIT's entry requirements and forfeits, and a LeagueOS fee, whose
+  // API answers 0 for every season): never "free", never "no forfeits", but
+  // a link to the page that does say. See SITE_ONLY and zeroFeeUnstated.
+  const checkOnProvider = tournament.url ? (
+    <a href={tournament.url} target="_blank" rel="noreferrer noopener" data-ga-link="provider">
+      Check on {sourceLabel} ↗
+    </a>
+  ) : (
+    `Check on ${sourceLabel}`
+  );
+  // The dates in the order they happen: sign-ups open, sign-ups close, starts,
+  // ends. The sign-up dates show until the tournament starts, a past one in
+  // the past tense, and after that only while late sign-ups are open.
+  if (stage === "announced" || stage === "signup" || stage === "signup_closed" || signUpsOpen(stageFacts, now)) {
+    const opensAt = tournament.facts?.registrationOpensAt ?? null;
+    const closesAt = tournament.registrationClosesAt;
+    const opens = formatDateTime(opensAt);
+    const closes = formatDateTime(closesAt);
+    if (opensAt && opens) {
+      // An opening time that has passed on a tournament nobody can sign up
+      // for yet is a date the platform did not keep: not stated as "opened".
+      if (opensAt.getTime() > now) details.push({ label: "Sign-ups open", node: opens });
+      else if (stage !== "announced") details.push({ label: "Sign-ups opened", node: opens });
+    }
+    // Announced with no opening time ahead: the platform's page is the only
+    // place that can say when.
+    if (stage === "announced" && !(opensAt && opensAt.getTime() > now)) {
+      details.push({ label: "Sign-ups", node: checkOnProvider });
+    }
+    // Closed ahead of its listed time: the tag says so, and the listed time no
+    // longer means anything.
+    if (closesAt && closes && !(stage === "signup_closed" && closesAt.getTime() > now)) {
+      details.push({ label: closesAt.getTime() > now ? "Sign-ups close" : "Sign-ups closed", node: closes });
+    }
+  }
   const startsAt = formatDateTime(tournament.startAt);
   if (startsAt) details.push({ label: "Starts", node: startsAt });
   const endsAt = formatDateTime(tournament.endAt);
   if (endsAt) details.push({ label: "Ends", node: endsAt });
   if (tournament.numAttendees != null) {
     details.push({ label: "Entrants", node: String(tournament.numAttendees) });
-  }
-  const closesAt = tournament.registrationClosesAt;
-  if (closesAt && closesAt.getTime() > Date.now()) {
-    const closesLabel = formatDateTime(closesAt);
-    if (closesLabel) {
-      details.push({ label: "Registration closes", node: closesLabel });
-    }
   }
   // What else the provider's page states. Each line shows only when the
   // provider gave a value: no fee stated is no line, never "Free".
@@ -700,27 +732,14 @@ export function ExternalTournamentView({
               ? `Free to ${money(max)}, by event`
               : `${money(min)} to ${money(max)}, by event`,
     });
-  }
-  const opensAt = facts?.registrationOpensAt;
-  if (opensAt && opensAt.getTime() > Date.now()) {
-    const label = formatDateTime(opensAt);
-    if (label) details.push({ label: "Registration opens", node: label });
+  } else if (facts?.feeUnstated) {
+    details.push({ label: "Entry fee", node: checkOnProvider });
   }
   const checkinAt = facts?.checkinStartsAt;
   if (checkinAt && checkinAt.getTime() > Date.now()) {
     const label = formatDateTime(checkinAt);
     if (label) details.push({ label: "Check-in opens", node: label });
   }
-  // Facts the provider shows on its website and does not return through its
-  // API (FACEIT's entry requirements and forfeits): never "free", never "no
-  // forfeits", but a link to the page that does say. See SITE_ONLY.
-  const checkOnProvider = tournament.url ? (
-    <a href={tournament.url} target="_blank" rel="noreferrer noopener" data-ga-link="provider">
-      Check on {sourceLabel} ↗
-    </a>
-  ) : (
-    `Check on ${sourceLabel}`
-  );
   if (tournament.entryRequirement) {
     details.push({
       label: "Entry",
@@ -845,9 +864,9 @@ export function ExternalTournamentView({
           <div className="ff-thero__titlerow">
             <div className="ff-thero__titlecol">
               <span
-                className={`ff-thero__status${live ? " ff-thero__status--live" : tournament.status === "cancelled" ? " ff-thero__status--cancelled" : ""}`}
+                className={`ff-thero__status${isGoStage(stage) ? " ff-thero__status--live" : stage === "cancelled" ? " ff-thero__status--cancelled" : ""}`}
               >
-                {statusLabel(tournament.status)}
+                {TOURNAMENT_STAGE_LABELS[stage]}
               </span>
               {/* The page's one h1. */}
               <TwoRows as="h1" className="ff-thero__title" text={tournament.name} />
@@ -1097,57 +1116,87 @@ export function ExternalTournamentView({
     </Bubble>
   );
 
-  const rules = (
-    <Bubble title="Rules" span="full">
-      {ruleSections.length > 0 ? (
-        // The provider's own rules text. A section that is only an address
-        // is shown as a link, like a description that is one.
-        <div className="ff-ext-about ff-trules">
-          {ruleSections.map((section, i) => (
-            <section key={i} className="ff-trules__section">
-              {section.title ? <h3 className="ff-trules__title">{section.title}</h3> : null}
+  // Where the rules were copied from: the provider's own page for this
+  // tournament, which stays the copy that counts.
+  const rulesSource = tournament.url ? (
+    <a
+      className="ff-rules__source"
+      href={tournament.url}
+      target="_blank"
+      rel="noreferrer noopener"
+      data-ga-link="rules"
+    >
+      Posted on {sourceLabel} ↗
+    </a>
+  ) : null;
+
+  const rules =
+    ruleSections.length > 0 ? (
+      // The provider's own rules text, a bubble for each set: the
+      // tournament's, an event's, an event's match rules, a rulebook. A long
+      // one opens folded (RulesFold), so every set is on the first screen. A
+      // set that is only an address is shown as a link, like a description
+      // that is one.
+      <div className="ff-tpanel">
+        {ruleSections.map((section, i) => {
+          const title = ruleSectionTitle(section, ruleSections);
+          return (
+            <Bubble
+              key={i}
+              title={title}
+              span="full"
+              className="ff-rulesbubble"
+              style={{ "--ff-fit": fitScale(title) } as CSSProperties}
+            >
               {isBareUrl(section.text) ? (
                 outboundLink(section.text) ? (
-                  <p>
+                  <p className="ff-ext-about">
                     <a href={outboundLink(section.text) as string} target="_blank" rel="noreferrer noopener" data-ga-link="rules">
                       View the full ruleset ↗
                     </a>
                   </p>
-                ) : null
+                ) : (
+                  <p className="ff-auth__hint">The link to these rules was removed.</p>
+                )
               ) : (
-                <Markdown source={section.text} />
+                <RulesFold long={rulesTextIsLong(section.text)} footer={rulesSource}>
+                  <Markdown source={section.text} />
+                </RulesFold>
               )}
-            </section>
-          ))}
-        </div>
-      ) : rulesUrl ? (
-        <p className="ff-ext-about">
-          <a href={rulesUrl} target="_blank" rel="noreferrer noopener" data-ga-link="rules">
-            View the full ruleset ↗
-          </a>
-        </p>
-      ) : tournament.source === "faceit" && tournament.url ? (
-        // FACEIT's keyed API does not return a championship's rules text
-        // (checked 2026-12-25), and only that API is read: the rules are on
-        // FACEIT's site, which is said, never "no rules".
-        <p className="ff-ext-about">
-          <a href={tournament.url} target="_blank" rel="noreferrer noopener" data-ga-link="rules">
-            Check on FACEIT ↗
-          </a>
-        </p>
-      ) : tournament.url ? (
-        <p className="ff-auth__hint">
-          Full rules and eligibility are posted on the tournament&apos;s{" "}
-          <a href={tournament.url} target="_blank" rel="noreferrer noopener" data-ga-link="provider">
-            {sourceLabel} page ↗
-          </a>
-          .
-        </p>
-      ) : (
-        <p className="ff-auth__hint">No rules have been posted.</p>
-      )}
-    </Bubble>
-  );
+            </Bubble>
+          );
+        })}
+      </div>
+    ) : (
+      <Bubble title="Rules" span="full">
+        {rulesUrl ? (
+          <p className="ff-ext-about">
+            <a href={rulesUrl} target="_blank" rel="noreferrer noopener" data-ga-link="rules">
+              View the full ruleset ↗
+            </a>
+          </p>
+        ) : tournament.source === "faceit" && tournament.url ? (
+          // FACEIT's keyed API does not return a championship's rules text
+          // (checked 2026-12-25), and only that API is read: the rules are on
+          // FACEIT's site, which is said, never "no rules".
+          <p className="ff-ext-about">
+            <a href={tournament.url} target="_blank" rel="noreferrer noopener" data-ga-link="rules">
+              Check on FACEIT ↗
+            </a>
+          </p>
+        ) : tournament.url ? (
+          <p className="ff-auth__hint">
+            Full rules and eligibility are posted on the tournament&apos;s{" "}
+            <a href={tournament.url} target="_blank" rel="noreferrer noopener" data-ga-link="provider">
+              {sourceLabel} page ↗
+            </a>
+            .
+          </p>
+        ) : (
+          <p className="ff-auth__hint">No rules have been posted.</p>
+        )}
+      </Bubble>
+    );
 
   const tabs: TournamentTab[] = [
     { id: "overview", label: "Overview", node: overview },

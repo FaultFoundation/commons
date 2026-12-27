@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
@@ -116,26 +116,75 @@ const entries = [
   { game: "VALORANT", country: "GLOBAL", status: "registration" },
 ];
 
+test("a list page's description leads with live counts", () => {
+  const now = Date.UTC(2026, 11, 27);
+  const hour = 3_600_000;
+  const smash = "Super Smash Bros. Ultimate";
+  const row = (over = {}) => ({ game: smash, country: "US", status: "registration", source: "startgg", city: "Akron", registrationClosesAt: now + hour, ...over });
+  const listed = [
+    row(), row(), row({ city: null }),
+    // Registration closed, still upcoming: not counted as open for sign-ups.
+    row({ registrationClosesAt: now - hour }),
+    row({ status: "completed" }),
+    row({ game: "Rocket League", source: "faceit", city: null, country: "EU" }),
+    row({ game: "VALORANT", source: "leagueos", city: null, status: "active", registrationClosesAt: null }),
+    row({ game: "Chess", source: null, status: "completed" }),
+  ];
+  const said = (game, region) => seo.listPageSeo({ game, region, page: 1, unmatched: false }, listed, undefined, now);
+  assert.equal(
+    said(smash, null).description,
+    "3 Super Smash Bros. Ultimate tournaments open for sign-ups, 2 in person. Dates, brackets and links to register on start.gg. Updated daily.",
+  );
+  assert.equal(
+    said(null, null).description,
+    "4 esports tournaments open for sign-ups, 2 in person. Dates, brackets and links to register on start.gg and FACEIT. Updated daily.",
+  );
+  assert.equal(
+    said(null, "US").description,
+    "3 esports tournaments open for sign-ups in United States, 2 in person. Dates, brackets and links to register on start.gg. Updated daily.",
+  );
+  // None open for sign-ups: what is upcoming. None upcoming: no count at all.
+  assert.equal(said("VALORANT", null).description, "1 upcoming VALORANT tournament. Dates, brackets and results from LeagueOS. Updated daily.");
+  assert.match(said("Chess", null).description, /^Chess tournaments in one list.* Past brackets and results\.$/);
+  // "Open for sign-ups" is the stage tags' rule (lib/tournament-stage.ts): the
+  // platform's "closed" or "not open yet" beats a closing time still ahead, an
+  // opening time ahead is not open yet, and nothing known is never open.
+  const staged = [
+    row(),
+    row({ signUps: "closed" }),
+    row({ signUps: "unopened" }),
+    row({ registrationOpensAt: now + hour }),
+    row({ registrationClosesAt: null }),
+    row({ registrationClosesAt: null, signUps: "open" }),
+  ];
+  assert.equal(
+    seo.listPageSeo({ game: smash, region: null, page: 1, unmatched: false }, staged, undefined, now).description,
+    "2 Super Smash Bros. Ultimate tournaments open for sign-ups. Dates, brackets and links to register on start.gg. Updated daily.",
+  );
+  // Titles are untouched.
+  assert.equal(said(smash, null).title, "Esports Commons | Super Smash Bros. Ultimate Tournaments: Upcoming Brackets and Results");
+});
+
 test("filter slugs resolve against what is listed", () => {
-  assert.deepEqual(plain(seo.resolveListPreset({}, entries)), { game: null, region: null, unmatched: false });
-  assert.deepEqual(plain(seo.resolveListPreset({ game: "overwatch" }, entries)), { game: "Overwatch", region: null, unmatched: false });
-  assert.deepEqual(plain(seo.resolveListPreset({ game: ["Rocket-League", "x"], region: "ca" }, entries)), { game: "Rocket League", region: "CA", unmatched: false });
-  assert.deepEqual(plain(seo.resolveListPreset({ game: "chess" }, entries)), { game: null, region: null, unmatched: true });
+  assert.deepEqual(plain(seo.resolveListPreset({}, entries)), { game: null, region: null, page: 1, unmatched: false });
+  assert.deepEqual(plain(seo.resolveListPreset({ game: "overwatch" }, entries)), { game: "Overwatch", region: null, page: 1, unmatched: false });
+  assert.deepEqual(plain(seo.resolveListPreset({ game: ["Rocket-League", "x"], region: "ca" }, entries)), { game: "Rocket League", region: "CA", page: 1, unmatched: false });
+  assert.deepEqual(plain(seo.resolveListPreset({ game: "chess" }, entries)), { game: null, region: null, page: 1, unmatched: true });
   // "+" is spelled out; the slug it had before still resolves (its canonical
   // is then the new one, built from the game name).
   const plus = [{ game: "Project+" }, { game: "Project M" }];
   assert.equal(seo.gameSlug("Project+"), "project-plus");
   assert.equal(seo.tournamentListPath({ game: "Project+" }), "/tournaments/?game=project-plus");
-  assert.deepEqual(plain(seo.resolveListPreset({ game: "project-plus" }, plus)), { game: "Project+", region: null, unmatched: false });
-  assert.deepEqual(plain(seo.resolveListPreset({ game: "project" }, plus)), { game: "Project+", region: null, unmatched: false });
-  assert.deepEqual(plain(seo.resolveListPreset({ game: "project-m" }, plus)), { game: "Project M", region: null, unmatched: false });
+  assert.deepEqual(plain(seo.resolveListPreset({ game: "project-plus" }, plus)), { game: "Project+", region: null, page: 1, unmatched: false });
+  assert.deepEqual(plain(seo.resolveListPreset({ game: "project" }, plus)), { game: "Project+", region: null, page: 1, unmatched: false });
+  assert.deepEqual(plain(seo.resolveListPreset({ game: "project-m" }, plus)), { game: "Project M", region: null, page: 1, unmatched: false });
   assert.equal(seo.tournamentListPath({ game: "Rocket League", region: "CA" }), "/tournaments/?game=rocket-league&region=ca");
   assert.equal(seo.tournamentListPath({ game: "Super Smash Bros. Ultimate" }), "/tournaments/?game=super-smash-bros-ultimate");
   assert.equal(seo.tournamentListPath(), "/tournaments/");
 });
 
 test("one filter with something upcoming is indexable; everything else is not", () => {
-  const page = (game, region, unmatched = false) => seo.listPageSeo({ game, region, unmatched }, entries);
+  const page = (game, region, unmatched = false) => seo.listPageSeo({ game, region, page: 1, unmatched }, entries);
   const bare = page(null, null);
   assert.equal(bare.index, true);
   assert.equal(bare.canonical, "/tournaments/");
@@ -144,7 +193,9 @@ test("one filter with something upcoming is indexable; everything else is not", 
   assert.equal(game.index, true);
   assert.equal(game.canonical, "/tournaments/?game=overwatch");
   assert.equal(game.title, "Esports Commons | Overwatch Tournaments: Upcoming Brackets and Results");
-  assert.match(game.description, /2 upcoming now\.$/);
+  // Nothing in these rows says sign-ups are open (no closing time, no answer
+  // from the platform), so the description counts what is upcoming.
+  assert.match(game.description, /^2 upcoming Overwatch tournaments\. /);
 
   assert.equal(page(null, "US").index, true);
   assert.equal(page(null, "US").title, "Esports Commons | Esports Tournaments in United States: Upcoming Brackets and Results");
@@ -155,6 +206,57 @@ test("one filter with something upcoming is indexable; everything else is not", 
   const unmatched = page(null, null, true);
   assert.equal(unmatched.index, false);
   assert.equal(unmatched.canonical, null);
+});
+
+test("each page of a view has its own address, and is that view again", () => {
+  // Page 1 is the view's own address; the order is game, region, page.
+  assert.equal(seo.tournamentListPath({ page: 1 }), "/tournaments/");
+  assert.equal(seo.tournamentListPath({ page: 2 }), "/tournaments/?page=2");
+  assert.equal(seo.tournamentListPath({ game: "Overwatch", page: 3 }), "/tournaments/?game=overwatch&page=3");
+  assert.equal(
+    seo.tournamentListPath({ game: "Overwatch", region: "north-america", page: 12 }),
+    "/tournaments/?game=overwatch&region=north-america&page=12",
+  );
+  assert.equal(seo.tournamentListPath({ game: "Overwatch", page: 0 }), "/tournaments/?game=overwatch");
+  assert.equal(seo.tournamentListPath({ game: "Overwatch", page: null }), "/tournaments/?game=overwatch");
+
+  // `?page=` is read with the filter. Anything that is not a page number
+  // names nothing, like a slug that matches no game.
+  const preset = (params) => plain(seo.resolveListPreset(params, entries));
+  assert.deepEqual(preset({ page: "2" }), { game: null, region: null, page: 2, unmatched: false });
+  assert.deepEqual(preset({ page: "1" }), { game: null, region: null, page: 1, unmatched: false });
+  assert.deepEqual(preset({ game: "overwatch", page: ["3", "9"] }), { game: "Overwatch", region: null, page: 3, unmatched: false });
+  for (const junk of ["0", "-1", "2.5", "two", "1e3", "02", "99999"]) {
+    assert.deepEqual(preset({ page: junk }), { game: null, region: null, page: 1, unmatched: true }, junk);
+    assert.equal(preset({ game: "overwatch", page: junk }).unmatched, true, junk);
+  }
+
+  // A page is canonical to itself, never to page 1, with the view's own
+  // title and description, and indexed exactly when its view is.
+  const seoOf = (game, region, page, totalPages) =>
+    seo.listPageSeo({ game, region, page, unmatched: false }, entries, totalPages);
+  const first = seoOf("Overwatch", null, 1, 4);
+  const third = seoOf("Overwatch", null, 3, 4);
+  assert.equal(first.canonical, "/tournaments/?game=overwatch");
+  assert.equal(third.canonical, "/tournaments/?game=overwatch&page=3");
+  assert.equal(third.index, true);
+  assert.equal(third.title, first.title);
+  assert.equal(third.description, first.description);
+  assert.equal(seoOf(null, null, 2, 2).canonical, "/tournaments/?page=2");
+  assert.equal(seoOf(null, null, 2, 2).index, true);
+  // A view that is not indexed has no indexed pages either.
+  assert.equal(seoOf("Overwatch", "US", 2, 5).index, false);
+  assert.equal(seoOf("Overwatch", "US", 2, 5).canonical, "/tournaments/?game=overwatch&region=us&page=2");
+  assert.equal(seoOf("Rocket League", null, 2, 5).index, false, "nothing upcoming");
+  // A page past the last one names nothing: noindex, and no canonical.
+  const beyond = seoOf("Overwatch", null, 5, 4);
+  assert.equal(beyond.index, false);
+  assert.equal(beyond.canonical, null);
+  // An empty view still has its page 1.
+  assert.equal(seoOf(null, null, 1, 0).canonical, "/tournaments/");
+  assert.equal(seoOf(null, null, 1, 0).index, true);
+  // Not told how many pages there are, the page is taken to exist.
+  assert.equal(seo.listPageSeo({ game: null, region: null, page: 7, unmatched: false }, entries).canonical, "/tournaments/?page=7");
 });
 
 test("region codes read as places, FACEIT regions winning the NA/SA collisions", () => {
@@ -198,8 +300,8 @@ test("region groups: one table places every stored value, and one rule says what
   assert.equal(preset({ region: "us" }).region, "US");
   assert.equal(preset({ region: "asia" }).unmatched, true);
   // A group counts every member; a game inside a GROUP is indexable, inside a country not.
-  const page = (game, region) => seo.listPageSeo({ game, region, unmatched: false }, listed);
-  assert.match(page(null, "north-america").description, /2 upcoming now\.$/);
+  const page = (game, region) => seo.listPageSeo({ game, region, page: 1, unmatched: false }, listed);
+  assert.match(page(null, "north-america").description, /^2 upcoming esports tournaments in North America\. /);
   assert.equal(page("Overwatch", "north-america").index, true);
   assert.equal(page("Overwatch", "north-america").canonical, "/tournaments/?game=overwatch&region=north-america");
   assert.equal(page("Overwatch", "US").index, false);
@@ -408,6 +510,152 @@ test("the structured breadcrumb is the trail the page shows", () => {
   });
 });
 
+test("a venue's stored address is cut only where it repeats the stored city and state", () => {
+  const { venueAddressParts } = load("@/lib/seo");
+  const parts = (line, city, state) => plain(venueAddressParts(line, city, state));
+  assert.deepEqual(parts("6210 200th St SW, Lynnwood, WA 98036, USA", "Lynnwood", "WA"), {
+    street: "6210 200th St SW", postalCode: "98036", whole: false,
+  });
+  // A suite number has its own comma; a Canadian code has a space in it.
+  assert.deepEqual(parts("5251 Timberhill Dr, Ste 104, San Antonio, TX 78238, USA", "San Antonio", "TX"), {
+    street: "5251 Timberhill Dr, Ste 104", postalCode: "78238", whole: false,
+  });
+  assert.deepEqual(parts("100 Queen St W, Toronto, ON M5H 2N2, Canada", "toronto", "ON"), {
+    street: "100 Queen St W", postalCode: "M5H 2N2", whole: false,
+  });
+  // No street in the line, or no code after the state: only what is there.
+  assert.deepEqual(parts("Logansport, IN 46947, USA", "Logansport", "IN"), {
+    street: null, postalCode: "46947", whole: false,
+  });
+  assert.deepEqual(parts("Kichijōji, Musashino, Tokyo, Japan", "Musashino", "Tokyo"), {
+    street: "Kichijōji", postalCode: null, whole: false,
+  });
+  assert.deepEqual(parts("Springfield, MO, USA", "Springfield", "MO"), {
+    street: null, postalCode: null, whole: false,
+  });
+  // A state that only starts the same way is not the state, and words after
+  // it are not a code.
+  assert.equal(parts("1 Main St, Troy, MOX 1234, USA", "Troy", "MO").postalCode, null);
+  assert.equal(parts("1 Main St, Troy, MO Fairgrounds, USA", "Troy", "MO").postalCode, null);
+  // The city written another way, or the code before the city: not cut.
+  for (const [line, city, state] of [
+    ["1935 County Road B2 W #340, St Paul, MN 55113, USA", "Saint Paul", "MN"],
+    ["19 Rue du Château, 44000 Nantes, France", "Nantes", "Pays de la Loire"],
+    ["12736 Grant Rd, Cypress, TX 77429, USA", "Houston", "TX"],
+  ]) {
+    assert.deepEqual(parts(line, city, state), { street: null, postalCode: null, whole: true }, line);
+  }
+});
+
+test("an in-person tournament's Event gives the venue's address and where to sign up", () => {
+  const { externalTournamentSeo } = load("@/lib/seo");
+  const SOON = Date.now() + 5 * 86_400_000;
+  const base = {
+    id: "startgg:982426:g1386",
+    source: "startgg",
+    name: "Best Of XII",
+    game: "Super Smash Bros. Ultimate",
+    city: "Lynnwood",
+    state: "WA",
+    country: "US",
+    status: "registration",
+    startAt: new Date(SOON),
+    endAt: null,
+    organizer: "ECG",
+    organizerUrl: "https://www.start.gg/user/abc",
+    url: "https://www.start.gg/tournament/best-of-xii",
+    bannerUrl: null,
+    numAttendees: 12,
+    registrationClosesAt: new Date(SOON - 3_600_000),
+    facts: {
+      venueName: "The Laboratory",
+      venueAddress: "6210 200th St SW, Lynnwood, WA 98036, USA",
+      fee: { min: 5, max: 10, currency: "USD" },
+      registrationOpensAt: null,
+    },
+  };
+  const eventOf = (over = {}) =>
+    plain(
+      externalTournamentSeo({ ...base, ...over, facts: { ...base.facts, ...over.facts } }).jsonLd.find(
+        (item) => item["@type"] === "Event",
+      ),
+    );
+
+  const event = eventOf();
+  assert.deepEqual(event.location, {
+    "@type": "Place",
+    name: "The Laboratory",
+    address: {
+      "@type": "PostalAddress",
+      streetAddress: "6210 200th St SW",
+      postalCode: "98036",
+      addressLocality: "Lynnwood",
+      addressRegion: "WA",
+      addressCountry: "US",
+    },
+  });
+  assert.equal(event.eventAttendanceMode, "https://schema.org/OfflineEventAttendanceMode");
+  // Registration is open: the provider's page, the lowest stated fee.
+  assert.deepEqual(event.offers, {
+    "@type": "Offer",
+    url: "https://www.start.gg/tournament/best-of-xii",
+    availability: "https://schema.org/InStock",
+    price: 5,
+    priceCurrency: "USD",
+  });
+
+  // No venue name stored: the place, as before. No address stored: the city,
+  // state and country alone, as before.
+  assert.equal(eventOf({ facts: { venueName: null } }).location.name, "Lynnwood, WA");
+  assert.deepEqual(eventOf({ facts: { venueName: null, venueAddress: null } }).location, {
+    "@type": "Place",
+    name: "Lynnwood, WA",
+    address: { "@type": "PostalAddress", addressLocality: "Lynnwood", addressRegion: "WA", addressCountry: "US" },
+  });
+  // An address that cannot be cut exactly is given whole, never split by guess.
+  const whole = eventOf({ city: "Houston", state: "TX", facts: { venueAddress: "12736 Grant Rd, Cypress, TX 77429, USA" } });
+  assert.deepEqual(whole.location.address, {
+    "@type": "PostalAddress",
+    streetAddress: "12736 Grant Rd, Cypress, TX 77429, USA",
+    addressLocality: "Houston",
+    addressRegion: "TX",
+    addressCountry: "US",
+  });
+
+  // A fee with no currency, or no fee: the link, and no price. Never 0.
+  assert.equal("price" in eventOf({ facts: { fee: { min: 5, max: 5, currency: null } } }).offers, false);
+  assert.equal("price" in eventOf({ facts: { fee: null } }).offers, false);
+  // The provider SAYS free: 0 is a stored fact.
+  assert.equal(eventOf({ facts: { fee: { min: 0, max: 0, currency: "USD" } } }).offers.price, 0);
+  // Registration not open yet.
+  const later = new Date(Date.now() + 86_400_000);
+  const pre = eventOf({ facts: { registrationOpensAt: later } }).offers;
+  assert.equal(pre.availability, "https://schema.org/PreOrder");
+  assert.equal(pre.validFrom, later.toISOString());
+  // No closing time stored but the platform says sign-ups are open: the link,
+  // with no claim about availability. With neither known, nothing is offered:
+  // an unknown is not "open". Once under way there is nothing to offer.
+  assert.deepEqual(eventOf({ registrationClosesAt: null, signUps: "open", facts: { fee: null } }).offers, {
+    "@type": "Offer",
+    url: "https://www.start.gg/tournament/best-of-xii",
+  });
+  assert.equal("offers" in eventOf({ registrationClosesAt: null, facts: { fee: null } }), false);
+  // The platform says sign-ups are shut, whatever the closing time says.
+  assert.equal("offers" in eventOf({ signUps: "closed" }), false);
+  assert.equal("offers" in eventOf({ registrationClosesAt: null, status: "active" }), false);
+  // Registration closed, the tournament over or called off, or no provider
+  // page we link: no offer.
+  assert.equal("offers" in eventOf({ registrationClosesAt: new Date(Date.now() - 1000) }), false);
+  assert.equal("offers" in eventOf({ status: "completed" }), false);
+  assert.equal("offers" in eventOf({ status: "cancelled" }), false);
+  assert.equal("offers" in eventOf({ url: null }), false);
+  assert.equal("offers" in eventOf({ url: "https://verifyourfaceit.com/x" }), false);
+  // Online: no street address to give, and the offer follows the same rule.
+  const online = eventOf({ source: "faceit", city: null, state: null, country: "EU", url: "https://www.faceit.com/en/championship/abc" });
+  assert.deepEqual(online.location, { "@type": "VirtualLocation", url: "https://www.faceit.com/en/championship/abc" });
+  assert.equal(online.offers.url, "https://www.faceit.com/en/championship/abc");
+});
+
 // ---------------------------------------------------------------------------
 // The list page's first view (lib/tournament-list-shared.ts)
 // ---------------------------------------------------------------------------
@@ -606,6 +854,128 @@ test("the URL's filter is the state the server renders, and only its facets", ()
   assert.equal(merged.page, 1);
 });
 
+test("the URL's page is the page the server renders, over whatever was remembered", () => {
+  // No page in the URL: nothing changes, and the default is still the default.
+  assert.equal(list.fallbackListState(null, 1), list.DEFAULT_LIST_STATE);
+  assert.equal(list.fallbackListState(null, 3).page, 3);
+  assert.deepEqual(plain(list.fallbackListState(null, 3).games), []);
+  const preset = { games: ["Overwatch"], countries: [] };
+  const paged = list.fallbackListState(preset, 2);
+  assert.deepEqual(plain(paged.games), ["Overwatch"]);
+  assert.equal(paged.page, 2);
+
+  const remembered = {
+    ...list.DEFAULT_LIST_STATE,
+    page: 4,
+    games: ["Rocket League", "VALORANT"],
+    filters: { ...EMPTY_FILTERS, venue: "online" },
+  };
+  // A bare page link keeps every remembered filter and moves only the page.
+  const moved = list.withUrlState(remembered, null, 2);
+  assert.deepEqual(plain(moved.games), ["Rocket League", "VALORANT"]);
+  assert.equal(moved.filters.venue, "online");
+  assert.equal(moved.page, 2);
+  // The bare list says nothing about the page: it stays where it was left.
+  assert.equal(list.withUrlState(remembered, null, 1), remembered);
+  // A filter link with no page still starts at page 1; with one, at that page.
+  assert.equal(list.withUrlState(remembered, preset, 1).page, 1);
+  assert.equal(list.withUrlState(remembered, preset, 3).page, 3);
+  assert.deepEqual(plain(list.withUrlState(remembered, preset, 3).games), ["Overwatch"]);
+
+  // What the server renders for ?page=2 is page 2 of the default view, and
+  // the pages between them hold every upcoming tournament exactly once.
+  const tournaments = Array.from({ length: 30 }, (_, i) => entry(`t${i}`, { startsIn: i + 1 }));
+  const pageOf = (page) =>
+    list.deriveListView({
+      tournaments,
+      query: list.fallbackListState(null, page),
+      layout: "modern",
+      follows: [],
+      now: NOW,
+      today: TODAY,
+    });
+  const second = pageOf(2);
+  assert.equal(second.page, 2);
+  assert.equal(second.totalPages, 3);
+  assert.equal(second.pageItems[0].id, "t13");
+  const linked = [1, 2, 3].flatMap((page) => ids(pageOf(page).pageItems));
+  assert.equal(new Set(linked).size, 29);
+  assert.deepEqual([pageOf(1).featured.id, ...linked].sort(), ids(tournaments).sort());
+  // A page past the end is the last page, and says which page it is.
+  assert.equal(pageOf(9).page, 3);
+});
+
+/** The list component itself, rendered to HTML as the server renders it: a
+    loader for .tsx, like leagueos.test.mjs's, for the one test below. */
+function renderList(props) {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const modules = new Map();
+  const loadTsx = (name, parent = root) => {
+    if (name === "next/navigation") {
+      return { useRouter: () => ({ refresh() {} }), usePathname: () => "/tournaments/", useSearchParams: () => new URLSearchParams() };
+    }
+    if (!name.startsWith("@/") && !name.startsWith(".")) return require(name);
+    const base = name.startsWith("@/") ? resolve(root, name.slice(2)) : resolve(parent, name);
+    const path = [".ts", ".tsx"].map((ext) => base + ext).find(existsSync);
+    if (!path) throw new Error(`Missing test module: ${base}`);
+    if (modules.has(path)) return modules.get(path).exports;
+    const module = { exports: {} };
+    modules.set(path, module);
+    const code = ts.transpileModule(readFileSync(path, "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+    }).outputText;
+    runInNewContext(code, { module, exports: module.exports, require: (n) => loadTsx(n, dirname(path)), console, URL, URLSearchParams, Date, Intl, setTimeout, clearTimeout });
+    return module.exports;
+  };
+  const { TournamentList } = loadTsx("@/components/dashboard/tournaments/TournamentList");
+  return renderToStaticMarkup(React.createElement(TournamentList, { initialLayout: "cards", signedIn: false, ...props }));
+}
+
+test("the page numbers are links on the page that owns the URL, and buttons anywhere else", () => {
+  // Enough for several pages at any layout's page size.
+  const tournaments = Array.from({ length: 80 }, (_, i) => ({
+    ...entry(`startgg:${i + 1}:g2`, { startsIn: i + 1 }),
+    name: `Cup ${i + 1}`,
+    startsAt: Date.now() + (i + 1) * 86_400_000,
+  }));
+  /** Each pager control as `tag href label-or-state`. */
+  const pager = (html) =>
+    Array.from(html.matchAll(/<(a|span|button)\b([^>]*)class="ff-pager__btn[^"]*"([^>]*)>/g), (m) => {
+      const attrs = m[2] + m[3];
+      const pick = (name) => new RegExp(`${name}="([^"]*)"`).exec(attrs)?.[1];
+      return [m[1], pick("href")?.replaceAll("&amp;", "&") ?? "", pick("aria-label") ?? (pick("aria-current") ? "current" : "")].join(" ").trim();
+    });
+  const preset = { games: ["Overwatch"], countries: [] };
+  const base = "/tournaments/?game=overwatch";
+  const address = /^a \/tournaments\/\?game=overwatch(&page=([2-9]|[1-9]\d+))?( |$)/;
+
+  // /tournaments/?game=overwatch: every other page is an <a href> a crawler
+  // can follow, and page 1 is the view's own address, with no page in it.
+  const first = pager(renderList({ tournaments, syncUrl: true, preset }));
+  assert.deepEqual(first.slice(0, 3), ["span  Previous page", `a ${base} current`, `a ${base}&page=2`]);
+  assert.equal(first.at(-1), `a ${base}&page=2 Next page`);
+  assert.ok(first.slice(1).every((control) => address.test(control)), first.join(" | "));
+  assert.equal(first.some((control) => control.startsWith("button")), false);
+
+  // The server renders the URL's page, and its links are that page's.
+  const second = pager(renderList({ tournaments, syncUrl: true, preset, urlPage: 2 }));
+  assert.deepEqual(second.slice(0, 4), [
+    `a ${base} Previous page`,
+    `a ${base}`,
+    `a ${base}&page=2 current`,
+    `a ${base}&page=3`,
+  ]);
+  assert.equal(second.at(-1), `a ${base}&page=3 Next page`);
+  assert.ok(second.every((control) => address.test(control)), second.join(" | "));
+
+  // A list that does not own the URL (an organizer's page, the Home tile)
+  // keeps buttons: its page 2 has no address of its own.
+  const elsewhere = pager(renderList({ tournaments, stateKey: null }));
+  assert.ok(elsewhere.length >= 4);
+  assert.ok(elsewhere.every((control) => control.startsWith("button")), elsewhere.join(" | "));
+});
+
 test("the same query is recognised, a different one never is", () => {
   const base = list.DEFAULT_LIST_STATE;
   assert.equal(list.sameListQuery(base, { ...base, filters: { ...EMPTY_FILTERS }, games: [] }), true);
@@ -709,6 +1079,161 @@ test("our crawler list still holds everything on Next's own", () => {
   const missing = next.source.split("|").filter((alternative) => !ours.has(alternative));
   assert.deepEqual(missing, []);
   assert.equal(crawlers.HEAD_FIRST_CLIENTS.flags, "i");
+});
+
+test("an open tournament's title and description say Sign Up, and go back when registration closes", () => {
+  const { externalTournamentSeo } = load("@/lib/seo");
+  const venue = { kind: "in-person", city: "Akron", state: "OH", country: "US" };
+  const start = new Date("2027-01-16T23:00:00Z");
+  assert.equal(
+    seo.openTournamentTitle("Rootown Rumble 6", "Super Smash Bros. Melee", venue, start),
+    "Esports Commons | Sign Up: Super Smash Bros. Melee – Rootown Rumble 6, Akron, OH, Jan 16",
+  );
+  // The game is said once, the place only for a venue with a city, the day only when known.
+  assert.equal(seo.openTournamentTitle("Melee Monday", "melee", { kind: "online" }, null), "Esports Commons | Sign Up: Melee Monday");
+  assert.equal(seo.openTournamentTitle("Open Cup", null, { kind: "country", country: "BR" }, start), "Esports Commons | Sign Up: Open Cup, Jan 16");
+  const said = (registration) =>
+    seo.tournamentDescription({ game: "Overwatch", startAt: start, venue, organizer: "ECG", platform: "start.gg", entrants: 6, registration });
+  assert.equal(
+    said({ closesAt: new Date("2027-01-15T23:00:00Z") }),
+    "Registration is open until Jan 15, 2027. Overwatch tournament on Jan 16, 2027, in Akron, OH, United States. Hosted by ECG on start.gg. 6 entrants. Sign up, or see who has entered.",
+  );
+  assert.match(said({ closesAt: null }), /^Registration is open\. Overwatch tournament /);
+  assert.match(said(null), /^Overwatch tournament .* See the bracket, standings and results\.$/);
+
+  // On the page: the one rule that decides the Event's offer decides the title.
+  const soon = Date.now() + 5 * 86_400_000;
+  const page = (over) =>
+    externalTournamentSeo({
+      id: "startgg:1:g2", source: "startgg", name: "Rootown Rumble 6", game: "Super Smash Bros. Melee",
+      city: "Akron", state: "OH", country: "US", status: "registration", startAt: new Date(soon), endAt: null,
+      organizer: null, organizerUrl: null, url: "https://www.start.gg/tournament/rootown-rumble-6", bannerUrl: null,
+      numAttendees: 0, registrationClosesAt: new Date(soon - 3_600_000), facts: null, ...over,
+    }).metadata;
+  const open = page({});
+  assert.match(open.title.absolute, /^Esports Commons \| Sign Up: Super Smash Bros\. Melee – Rootown Rumble 6, Akron, OH, /);
+  assert.match(open.description, /^Registration is open until /);
+  assert.equal(open.robots, undefined);
+  for (const closed of [page({ registrationClosesAt: new Date(Date.now() - 1000) }), page({ signUps: "closed" }), page({ facts: { registrationOpensAt: new Date(soon - 7_200_000) } }), page({ status: "completed" }), page({ status: "active", registrationClosesAt: null })]) {
+    assert.equal(closed.title.absolute, "Esports Commons | Super Smash Bros. Melee – Rootown Rumble 6 Results and Bracket");
+    assert.doesNotMatch(closed.description, /Registration|Sign up/);
+  }
+  // A history-only tile is out of the index, whatever its state; its links are still followed.
+  assert.deepEqual(plain(page({ listedOnly: true }).robots), { index: false });
+  assert.deepEqual(plain(page({ listedOnly: true, status: "completed" }).robots), { index: false });
+  // A cancelled tournament on the list stays indexed (2026-12-18).
+  assert.equal(page({ status: "cancelled" }).robots, undefined);
+});
+
+test("a league page is indexable only while it is a stored league of two or more with registration open", () => {
+  const list = load("@/lib/tournament-list-shared");
+  const now = Date.UTC(2026, 11, 27);
+  const hour = 3_600_000;
+  const row = (id, over = {}, facts = {}) => ({
+    id, name: id, status: "registration", source: "startgg", sourceTournamentId: id.split(":")[1], game: "Overwatch",
+    registrationClosesAt: now + hour,
+    discovery: { leagueTag: "series", seriesId: "league:lg_a", seriesName: "Alpha Series", ...facts },
+    ...over,
+  });
+  const all = [
+    // Two tournaments, one still open: indexable.
+    row("startgg:1"), row("startgg:2", { status: "completed" }),
+    // One tournament in two games is one tournament: not a league yet.
+    row("startgg:3:g1", { sourceTournamentId: "3" }, { seriesId: "league:lg_b", seriesName: "Beta" }),
+    row("startgg:3:g2", { sourceTournamentId: "3", game: "VALORANT" }, { seriesId: "league:lg_b", seriesName: "Beta" }),
+    // Two tournaments, registration closed on both.
+    row("startgg:4", { registrationClosesAt: now - hour }, { seriesId: "league:lg_c", seriesName: "Gamma" }),
+    row("startgg:5", { status: "active", registrationClosesAt: null }, { seriesId: "league:lg_c", seriesName: "Gamma" }),
+    // Inferred from titles (no leagueTag): never.
+    row("startgg:6", {}, { leagueTag: undefined, seriesId: "series:guess", seriesName: "Guess" }),
+    row("startgg:7", {}, { leagueTag: undefined, seriesId: "series:guess", seriesName: "Guess" }),
+    // A LeagueOS league is its provider parent.
+    row("leagueos:x:1", { source: "leagueos", sourceTournamentId: "x:1", game: "Rocket League" }, { leagueTag: "league", providerParentId: "series:leagueos:x", providerParentName: "X League", seriesId: null }),
+    row("leagueos:x:2", { source: "leagueos", sourceTournamentId: "x:2", game: "Rocket League" }, { leagueTag: "league", providerParentId: "series:leagueos:x", providerParentName: "X League", seriesId: null }),
+    row("leagueos:x:3", { source: "leagueos", sourceTournamentId: "x:3", game: "VALORANT" }, { leagueTag: "league", providerParentId: "series:leagueos:x", providerParentName: "X League", seriesId: null }),
+  ];
+  assert.deepEqual(plain(list.openLeagues(all, now)), [
+    { id: "league:lg_a", name: "Alpha Series", open: 1, size: 2, games: ["Overwatch"] },
+    { id: "series:leagueos:x", name: "X League", open: 3, size: 3, games: ["Rocket League", "VALORANT"] },
+  ]);
+  assert.equal(list.openLeague("league:lg_a", all, now).open, 1);
+  for (const id of ["league:lg_b", "league:lg_c", "series:guess", "nope"]) assert.equal(list.openLeague(id, all, now), null, id);
+  // Later, with every registration closed, nothing is.
+  assert.deepEqual(plain(list.openLeagues(all, now + 2 * hour)), []);
+
+  assert.equal(
+    seo.leagueDescription({ name: "Alpha Series", kind: "series", open: 1, size: 2, games: ["Overwatch"] }),
+    "Alpha Series is an Overwatch series with 1 tournament open for registration, 2 in all. See the dates, sign up, and follow the brackets and results.",
+  );
+  assert.equal(
+    seo.leagueDescription({ name: "X League", kind: "league", open: 3, size: 3, games: ["Rocket League", "VALORANT"] }),
+    "X League is a multi-game league with 3 tournaments open for registration. See the dates, sign up, and follow the brackets and results.",
+  );
+  assert.match(seo.leagueDescription({ name: "Y", kind: "league", open: 2, size: 5, games: [] }), /^Y is an esports league with 2 tournaments open for registration, 5 in all\./);
+});
+
+test("the sitemap is three files, and a tournament is in exactly one of them", () => {
+  const seo = load("@/lib/seo-shared");
+  const now = Date.UTC(2026, 11, 26);
+  const hour = 3_600_000;
+  assert.deepEqual([...seo.SITEMAP_FILES], ["pages", "open", "closed"]);
+  assert.equal(seo.sitemapFilePath("open"), "/sitemap/open.xml");
+  // Only the three names are files; anything else is not found.
+  assert.equal(seo.sitemapFileNamed("open.xml"), "open");
+  assert.equal(seo.sitemapFileNamed("pages.xml"), "pages");
+  for (const junk of ["open", "nope.xml", ".xml", "open.xml.xml", "OPEN.xml"]) {
+    assert.equal(seo.sitemapFileNamed(junk), null, junk);
+  }
+  // Open while its stored closing time is ahead, whatever else it says.
+  assert.equal(seo.sitemapFileOf({ status: "registration", registrationClosesAt: now + hour }, now), "open");
+  assert.equal(seo.sitemapFileOf({ status: "active", registrationClosesAt: now + hour }, now), "open");
+  assert.equal(seo.sitemapFileOf({ status: "registration", registrationClosesAt: now - hour }, now), "closed");
+  // No closing time stored: open only where the platform says so.
+  assert.equal(seo.sitemapFileOf({ status: "registration", signUps: "open" }, now), "open");
+  assert.equal(seo.sitemapFileOf({ status: "registration", registrationClosesAt: null }, now), "closed");
+  assert.equal(seo.sitemapFileOf({ status: "registration" }, now), "closed");
+  // The platform says sign-ups are shut: closed, whatever the closing time.
+  assert.equal(seo.sitemapFileOf({ status: "registration", registrationClosesAt: now + hour, signUps: "closed" }, now), "closed");
+  assert.equal(seo.sitemapFileOf({ status: "active", registrationClosesAt: now + hour, signUps: "closed" }, now), "closed");
+  assert.equal(seo.sitemapFileOf({ status: "active", registrationClosesAt: null }, now), "closed");
+  // Over or called off is closed even with a closing time still ahead.
+  assert.equal(seo.sitemapFileOf({ status: "completed", registrationClosesAt: now + hour }, now), "closed");
+  assert.equal(seo.sitemapFileOf({ status: "cancelled", registrationClosesAt: now + hour }, now), "closed");
+});
+
+test("a sitemap file is XML: a URL with two parameters is escaped", () => {
+  const seo = load("@/lib/seo-shared");
+  const view = `${seo.SITE_ORIGIN}${seo.tournamentListPath({ game: "Overwatch", region: "north-america" })}`;
+  assert.ok(view.includes("&"), "the view this is about has two parameters");
+  const xml = seo.sitemapXml([
+    { url: `${seo.SITE_ORIGIN}/` },
+    { url: view },
+    { url: `${seo.SITE_ORIGIN}/t/1/`, lastModified: new Date(Date.UTC(2026, 11, 1)) },
+  ]);
+  assert.equal(
+    xml,
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+      `<url><loc>https://commons.fault.foundation/</loc></url>\n` +
+      `<url><loc>https://commons.fault.foundation/tournaments/?game=overwatch&amp;region=north-america</loc></url>\n` +
+      `<url><loc>https://commons.fault.foundation/t/1/</loc><lastmod>2026-12-01T00:00:00.000Z</lastmod></url>\n` +
+      `</urlset>\n`,
+  );
+  // No "&" is left that does not start an entity.
+  assert.equal(/&(?!amp;|lt;|gt;|quot;|apos;)/.test(xml), false);
+  assert.equal(seo.xmlText(`a&b<c>d"e'f`), "a&amp;b&lt;c&gt;d&quot;e&apos;f");
+  assert.equal(seo.sitemapXml([]), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n</urlset>\n`);
+  // The index names the three files, in order.
+  const index = seo.sitemapIndexXml(seo.SITEMAP_FILES.map((file) => `${seo.SITE_ORIGIN}${seo.sitemapFilePath(file)}`));
+  assert.deepEqual(
+    Array.from(index.matchAll(/<sitemap><loc>([^<]+)<\/loc><\/sitemap>/g), (m) => m[1]),
+    [
+      "https://commons.fault.foundation/sitemap/pages.xml",
+      "https://commons.fault.foundation/sitemap/open.xml",
+      "https://commons.fault.foundation/sitemap/closed.xml",
+    ],
+  );
+  assert.match(index, /^<\?xml version="1.0" encoding="UTF-8"\?>\n<sitemapindex xmlns="http:\/\/www.sitemaps.org\/schemas\/sitemap\/0.9">\n/);
 });
 
 test("only a single tournament page's path names a tournament", () => {

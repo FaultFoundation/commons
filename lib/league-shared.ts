@@ -5,6 +5,7 @@
 
 import { organizerIdentity } from "@/lib/discovery-shared";
 import { eventConcluded } from "@/lib/series-status";
+import { tournamentStage, type StageFacts } from "@/lib/tournament-stage";
 
 /** One organizer ACCOUNT among a league's tournaments. */
 export type LeagueOrganizerAccount = {
@@ -74,10 +75,9 @@ export function leagueOrganizers(
 }
 
 /** What the season grouping and the card order read off a tournament. */
-type LeagueTournament = {
+type LeagueTournament = StageFacts & {
   id: string;
   name: string;
-  status: string;
   startsAt: number | null;
   source?: string | null;
   sourceTournamentId?: string | null;
@@ -92,8 +92,9 @@ export type LeagueViewGroup<T> = {
   tournaments: T[];
 };
 
-/** Live first, then open for sign-ups, then upcoming, then finished, then
-    called off: what a visitor to a league is most likely there for. */
+/** Live first, then open for sign-ups, then the rest of what is to come (only
+    announced, or sign-ups closed), then finished, then called off: what a
+    visitor to a league is most likely there for. */
 const STATUS_RANK: Record<string, number> = {
   active: 0,
   seeding: 0,
@@ -113,7 +114,8 @@ export function orderLeagueCards<T extends LeagueTournament>(tournaments: T[], n
   // A scraped row still marked running whose end date has passed is over
   // (`eventConcluded`), and is ordered with what is over.
   const rank = (t: T) => {
-    const stored = STATUS_RANK[t.status] ?? 2;
+    const known = STATUS_RANK[t.status] ?? 2;
+    const stored = known === 1 && now != null && tournamentStage(t, now) !== "signup" ? 2 : known;
     return stored < 3 && now != null && eventConcluded(t, now) ? 3 : stored;
   };
   return [...tournaments].sort((a, b) => {

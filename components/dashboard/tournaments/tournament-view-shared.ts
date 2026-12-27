@@ -219,3 +219,49 @@ export function formatDateRange(
       });
   return `${left} – ${right}`;
 }
+
+// --- The Rules tab -----------------------------------------------------------
+
+/** One set of rules as the Rules tab draws it (`RuleSection`,
+    lib/external-tournaments.ts): the tournament's own, one event's, one
+    event's match rules, or a rulebook the tournament points at. */
+export type RuleSectionView = {
+  kind: "tournament" | "event" | "match" | "rulebook";
+  title: string | null;
+  text: string;
+};
+
+/**
+ * The heading of one set of rules. A tab with a single set calls it what the
+ * tab is called. With several, what kind it is comes FIRST and the event's
+ * name after it: a long name is cut to two rows (the site's two-row rule),
+ * and the cut must not take the word that tells two bubbles apart. A rulebook
+ * keeps the name its league gave it.
+ */
+export function ruleSectionTitle(section: RuleSectionView, all: readonly RuleSectionView[]): string {
+  if (section.kind === "rulebook") return section.title ?? (all.length === 1 ? "Rules" : "Rulebook");
+  if (section.kind === "match") {
+    const several = all.filter((other) => other.kind === "match").length > 1;
+    return several && section.title ? `Match Rules: ${section.title}` : "Match Rules";
+  }
+  if (all.length === 1) return "Rules";
+  if (section.kind === "tournament") return "Tournament Rules";
+  return section.title ? `Rules: ${section.title}` : "Event Rules";
+}
+
+/** Rules text past either of these opens folded, with "Show all rules"
+    under it: about a screen of text at the Rules tab's width. */
+export const RULES_FOLD_CHARS = 1400;
+export const RULES_FOLD_LINES = 22;
+
+/**
+ * Whether a set of rules is long enough to open folded. Worked out from the
+ * text where it is rendered (the server), like the two-row rule, so the page
+ * arrives folded and does not jump; RulesFold then drops the fold in the
+ * browser if the text turns out to fit after all. Rulebooks run to 76,000
+ * characters: shown whole, the first one would push every other set of rules
+ * (and the page's footer) dozens of screens down.
+ */
+export function rulesTextIsLong(text: string): boolean {
+  return text.length > RULES_FOLD_CHARS || text.split("\n").length > RULES_FOLD_LINES;
+}

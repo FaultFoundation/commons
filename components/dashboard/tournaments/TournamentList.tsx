@@ -24,6 +24,7 @@ import {
   gameSlug,
   listCrumbs,
   regionSlug,
+  tournamentListPath,
   type ListFilter,
 } from "@/lib/seo-shared";
 import {
@@ -42,7 +43,7 @@ import {
   inTournamentView,
   reviveListState,
   sameListQuery,
-  withPreset,
+  withUrlState,
   type LeagueTotals,
   type ListPresetFilters,
   type ListState,
@@ -61,12 +62,11 @@ import {
   TOURNAMENT_LAYOUT_COOKIE,
   TOURNAMENT_LAYOUT_COOKIE_MAX_AGE,
   TOURNAMENT_FORMAT_LABELS,
-  TOURNAMENT_STATUS_LABELS,
   tournamentPagePath,
   type TournamentLayout,
   type TournamentFormat,
-  type TournamentStatus,
 } from "@/lib/tournaments-shared";
+import { isGoStage, TOURNAMENT_STAGE_LABELS, tournamentStage } from "@/lib/tournament-stage";
 
 export type TournamentListEntry = {
   academicVerificationRequired?: boolean;
@@ -78,6 +78,10 @@ export type TournamentListEntry = {
   country?: string | null;
   city?: string | null;
   registrationClosesAt?: number | null;
+  registrationOpensAt?: number | null;
+  /** The platform's own answer to "can people sign up?"; absent when it gave
+      none. Read through `tournamentStage` (lib/tournament-stage.ts). */
+  signUps?: import("@/lib/tournament-stage").SignUpAnswer | null;
   prizePool?: string | null;
   discovery?: import("@/lib/discovery-shared").DiscoveryMetadata;
   /** Set only on a LEAGUE TILE: one tile on the main list standing for every
@@ -134,6 +138,20 @@ export {
   type ListState,
   type ViewKey,
 };
+
+/** An ordinary click on a link: the primary button with no modifier key, and
+    nothing has already handled it. Anything else (a new tab, a new window, a
+    download) is the browser's to answer with the link's real address. */
+function isPlainClick(event: MouseEvent<HTMLAnchorElement>): boolean {
+  return !(
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  );
+}
 
 /** A compact page-number window: first, last, and the pages around the current
     one, with "…" gaps. */
@@ -303,6 +321,7 @@ export function TournamentList({
   follows = NO_FOLLOWS,
   signedIn = true,
   preset = null,
+  urlPage = 1,
   syncUrl = false,
   frame,
   stateKey = LIST_STATE_KEY,
@@ -318,8 +337,12 @@ export function TournamentList({
   signedIn?: boolean;
   /** The URL's game/region filter (the /tournaments/ page only). */
   preset?: ListPresetFilters | null;
-  /** Keep `?game=`/`?region=` in step with the filters. Only the page that
-      owns the URL sets this — the pinned Home tile must never rewrite it. */
+  /** The page of the list the server rendered for the URL's `?page=` (the
+      /tournaments/ page only); 1 when the URL names none. */
+  urlPage?: number;
+  /** Keep `?game=`/`?region=`/`?page=` in step with what is shown, and make
+      the page numbers links to those addresses. Only the page that owns the
+      URL sets this — the pinned Home tile must never rewrite it. */
   syncUrl?: boolean;
   /** Wraps the list itself (its host's bubble). The breadcrumb is rendered
       outside it, as its own bar above: it follows this component's filter
@@ -349,49 +372,46 @@ export function TournamentList({
   //
   // With a URL filter the fallback is that filter, so the server renders the
   // filtered list — the HTML a search engine reads for /tournaments/?game=….
-  const fallback = useMemo(() => startState ?? fallbackListState(preset), [preset, startState]);
-  // A URL filter is laid over what was remembered inside the restore itself,
-  // so the state is right in the same render that reads it (a click to
-  // /tournaments/?game=… from another tab of the portal reads it on the
+  // The same for a URL page: /tournaments/?page=3 is rendered as page 3.
+  const fallback = useMemo(
+    () => startState ?? fallbackListState(preset, urlPage),
+    [preset, urlPage, startState],
+  );
+  // What the URL names is laid over what was remembered inside the restore
+  // itself, so the state is right in the same render that reads it (a click
+  // to /tournaments/?game=… from another tab of the portal reads it on the
   // first render: lib/view-state.ts).
+  const fromUrl = preset !== null || urlPage > 1;
   const [state, setState, restored] = usePersistentState<ListState>(
     stateKey,
     fallback,
     (stored) => {
       const remembered = reviveListState(stored);
-      return preset ? withPreset(remembered ?? DEFAULT_LIST_STATE, preset) : remembered;
+      return fromUrl
+        ? withUrlState(remembered ?? DEFAULT_LIST_STATE, preset, urlPage)
+        : remembered;
     },
   );
 
   // An explicit URL wins over memory (CLAUDE.md "Remembered view state"):
-  // re-apply the URL's facets on top of whatever was remembered, and remember
-  // the result. Declared after the hook, so on mount this runs right after the
-  // restore in the same effect pass — React batches the two updates into one
-  // render, and the URL's filter never flickers out for a frame.
+  // re-apply the URL's facets and page on top of whatever was remembered, and
+  // remember the result. Declared after the hook, so on mount this runs right
+  // after the restore in the same effect pass — React batches the two updates
+  // into one render, and the URL's filter never flickers out for a frame.
   useEffect(() => {
-    if (!preset) return;
-    setState(withPreset(reviveListState(readViewState(LIST_STATE_KEY)) ?? DEFAULT_LIST_STATE, preset));
-    // Mount only: a later change of filter is the member's, not the URL's.
+    if (!fromUrl) return;
+    setState(
+      withUrlState(
+        reviveListState(readViewState(LIST_STATE_KEY)) ?? DEFAULT_LIST_STATE,
+        preset,
+        urlPage,
+      ),
+    );
+    // Mount only: a later change of filter or page is the member's, not the
+    // URL's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // …and the other way: once restored, the address bar names the game/region
-  // being shown — a param only when exactly one is selected, matching the
-  // indexable URLs. history.replaceState, not router.replace: Next syncs its
-  // router with it, and it costs no server render (filtering is client-side).
-  useEffect(() => {
-    if (!syncUrl || !restored) return;
-    const url = new URL(window.location.href);
-    url.searchParams.delete("game");
-    url.searchParams.delete("region");
-    if (state.games.length === 1) url.searchParams.set("game", gameSlug(state.games[0]));
-    if (state.filters.countries.length === 1) {
-      url.searchParams.set("region", regionSlug(state.filters.countries[0]));
-    }
-    const next = `${url.pathname}${url.search}${url.hash}`;
-    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (next !== current) window.history.replaceState(null, "", next);
-  }, [syncUrl, restored, state.games, state.filters.countries]);
   // The breadcrumb follows the same rule as the address bar: a game or region
   // is a step only when exactly one is selected. Until the restore the state
   // is the fallback the server rendered from, so the two agree on first paint.
@@ -493,16 +513,7 @@ export function TournamentList({
    * a member's other facets, as following a game link always has.
    */
   function showView(filter: ListFilter, event: MouseEvent<HTMLAnchorElement>) {
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
-      return;
-    }
+    if (!isPlainClick(event)) return;
     event.preventDefault();
     refine({
       games: filter.game ? [filter.game] : [],
@@ -558,6 +569,31 @@ export function TournamentList({
       layout === initialLayout &&
       sameListQuery({ view, filters, games: state.games, pageSize, page }, fallback)
     );
+
+  // The address bar names what is shown, the other way round from the URL
+  // winning on load: the game and the region (a parameter only when exactly
+  // one is selected, matching the indexable URLs) and the page, when it is
+  // past the first. Once the list is here the page is the one actually shown
+  // (a remembered page past the end is clamped), so the address never names
+  // a page that does not exist. history.replaceState, not router.replace:
+  // Next syncs its router with it, and it costs no server render (filtering
+  // and paging are client-side).
+  const shownPage = all ? list.page : page;
+  useEffect(() => {
+    if (!syncUrl || !restored) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("game");
+    url.searchParams.delete("region");
+    url.searchParams.delete("page");
+    if (state.games.length === 1) url.searchParams.set("game", gameSlug(state.games[0]));
+    if (state.filters.countries.length === 1) {
+      url.searchParams.set("region", regionSlug(state.filters.countries[0]));
+    }
+    if (shownPage > 1) url.searchParams.set("page", String(shownPage));
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (next !== current) window.history.replaceState(null, "", next);
+  }, [syncUrl, restored, state.games, state.filters.countries, shownPage]);
 
   const { ongoing } = list;
   const featured = phone ? null : list.featured;
@@ -758,6 +794,14 @@ export function TournamentList({
               pageSize={pageSize}
               onPage={(next) => patch({ page: next })}
               onPageSize={(next) => refine({ pageSize: next })}
+              // Only the page that owns its URL has an address for each page
+              // of the list (the same game or region the address bar names).
+              // The Home tile and an organizer's page keep plain buttons.
+              hrefFor={
+                syncUrl
+                  ? (n) => tournamentListPath({ game: shown.game, region: shown.region, page: n })
+                  : undefined
+              }
             />
           </>
         )}
@@ -785,9 +829,75 @@ export function TournamentList({
   );
 }
 
+/**
+ * One control of the pager: a page number, or the previous / next arrow.
+ *
+ * With an address (`href`) it is a real link. That is the point of it: a
+ * search engine's crawler follows the `href` of an `<a>` and never presses a
+ * button, so while these were buttons the tournaments on every page but the
+ * first had no link from the list at all. An ordinary click is still answered
+ * in place (`onGo`), exactly as the button was: the list stays mounted and
+ * pages in the browser. The address is what a crawler follows and what a new
+ * tab opens. An arrow with nowhere to go is not a link.
+ */
+function PagerControl({
+  href,
+  disabled = false,
+  current = false,
+  label,
+  onGo,
+  children,
+}: {
+  href?: string;
+  disabled?: boolean;
+  current?: boolean;
+  label?: string;
+  onGo: () => void;
+  children: ReactNode;
+}) {
+  if (href === undefined) {
+    return (
+      <button
+        className="ff-pager__btn"
+        type="button"
+        disabled={disabled}
+        aria-current={current ? "page" : undefined}
+        aria-label={label}
+        onClick={onGo}
+      >
+        {children}
+      </button>
+    );
+  }
+  if (disabled) {
+    return (
+      <span className="ff-pager__btn" aria-disabled="true" aria-label={label} role="link">
+        {children}
+      </span>
+    );
+  }
+  return (
+    <a
+      className="ff-pager__btn"
+      href={href}
+      aria-current={current ? "page" : undefined}
+      aria-label={label}
+      onClick={(event) => {
+        if (!isPlainClick(event)) return;
+        event.preventDefault();
+        onGo();
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
 /** Page numbers + a per-page dropdown, below the list. Hidden entirely when the
     list is empty; the page numbers appear only when there's more than one page,
-    but the dropdown always shows so the viewer can change the page size. */
+    but the dropdown always shows so the viewer can change the page size.
+    `hrefFor` gives each page its address, which makes the numbers links
+    (`PagerControl`); without it they are buttons. */
 function PaginationBar({
   total,
   totalPages,
@@ -795,6 +905,7 @@ function PaginationBar({
   pageSize,
   onPage,
   onPageSize,
+  hrefFor,
 }: {
   total: number;
   totalPages: number;
@@ -802,47 +913,45 @@ function PaginationBar({
   pageSize: number;
   onPage: (p: number) => void;
   onPageSize: (n: number) => void;
+  hrefFor?: (page: number) => string;
 }) {
   if (total === 0) return null;
   return (
     <div className="ff-pager">
       {totalPages > 1 ? (
         <nav className="ff-pager__pages" aria-label="Pagination">
-          <button
-            className="ff-pager__btn"
-            type="button"
+          <PagerControl
+            href={hrefFor?.(page - 1)}
             disabled={page <= 1}
-            onClick={() => onPage(page - 1)}
-            aria-label="Previous page"
+            label="Previous page"
+            onGo={() => onPage(page - 1)}
           >
             ‹
-          </button>
+          </PagerControl>
           {pageWindow(page, totalPages).map((p, i) =>
             p === "…" ? (
               <span key={`gap-${i}`} className="ff-pager__gap" aria-hidden="true">
                 …
               </span>
             ) : (
-              <button
+              <PagerControl
                 key={p}
-                className="ff-pager__btn"
-                type="button"
-                aria-current={p === page ? "page" : undefined}
-                onClick={() => onPage(p)}
+                href={hrefFor?.(p)}
+                current={p === page}
+                onGo={() => onPage(p)}
               >
                 {p}
-              </button>
+              </PagerControl>
             ),
           )}
-          <button
-            className="ff-pager__btn"
-            type="button"
+          <PagerControl
+            href={hrefFor?.(page + 1)}
             disabled={page >= totalPages}
-            onClick={() => onPage(page + 1)}
-            aria-label="Next page"
+            label="Next page"
+            onGo={() => onPage(page + 1)}
           >
             ›
-          </button>
+          </PagerControl>
         </nav>
       ) : (
         <span className="ff-pager__summary">
@@ -956,13 +1065,9 @@ function formatDateShort(ms: number | null): string {
     top-right. (The source + game marks moved down into the bottom-right corner
     cluster beside the "?" — see BrandMarks / .ff-tcard__corner.) */
 function BannerChrome({ t }: { t: TournamentListEntry }) {
-  const live = t.status === "registration" || t.status === "active";
-  const tone = live ? " ff-tcard__status--live" : t.status === "cancelled" ? " ff-tcard__status--cancelled" : "";
-  return (
-    <span className={`ff-tcard__status${tone}`}>
-      {TOURNAMENT_STATUS_LABELS[t.status as TournamentStatus] ?? t.status}
-    </span>
-  );
+  const stage = tournamentStage(t, Date.now());
+  const tone = isGoStage(stage) ? " ff-tcard__status--live" : stage === "cancelled" ? " ff-tcard__status--cancelled" : "";
+  return <span className={`ff-tcard__status${tone}`}>{TOURNAMENT_STAGE_LABELS[stage]}</span>;
 }
 
 /** Source + game marks, shown in the card's bottom-right corner cluster (left of
@@ -1233,6 +1338,7 @@ function CompactTable({
         <tbody>
           {tournaments.map((t) => {
             const external = Boolean(t.source);
+            const stage = tournamentStage(t, Date.now());
             return (
               <tr key={t.id}>
                 <td>
@@ -1266,18 +1372,15 @@ function CompactTable({
                 </td>
                 <td>{formatDateShort(t.startsAt)}</td>
                 <td>
-                  {t.status === "registration" || t.status === "active" ? (
-                    <span className="ff-ticket-status ff-ticket-status--open">
-                      {TOURNAMENT_STATUS_LABELS[t.status as TournamentStatus]}
-                    </span>
-                  ) : (
-                    <span
-                      className={`ff-badge${t.status === "cancelled" ? " ff-badge--cancelled" : ""}`}
-                    >
-                      {TOURNAMENT_STATUS_LABELS[t.status as TournamentStatus] ??
-                        t.status}
-                    </span>
-                  )}
+                  <span
+                    className={
+                      isGoStage(stage)
+                        ? "ff-ticket-status ff-ticket-status--open"
+                        : `ff-badge${stage === "cancelled" ? " ff-badge--cancelled" : ""}`
+                    }
+                  >
+                    {TOURNAMENT_STAGE_LABELS[stage]}
+                  </span>
                 </td>
               </tr>
             );

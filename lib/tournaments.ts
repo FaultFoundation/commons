@@ -127,6 +127,7 @@ export async function reserveTournamentId(): Promise<string | null> {
 export type TournamentListItem = {
   externalUrl: string | null;
   description: string | null;
+  registrationOpensAt: Date | null;
   registrationClosesAt: Date | null;
   academicVerificationRequired: boolean;
   id: string;
@@ -346,6 +347,7 @@ export async function listTournaments(opts?: {
       bannerUrl: tournaments.bannerUrl,
       featured: tournaments.featured,
       description: tournaments.description,
+      registrationOpensAt: tournaments.registrationOpensAt,
       registrationClosesAt: tournaments.registrationClosesAt,
       academicVerificationRequired: tournaments.academicVerificationRequired,
       gameName: games.name,

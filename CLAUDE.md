@@ -97,10 +97,21 @@ forms the projection stores them, draws and layout), `external-tournaments`
 (what a forfeit prints as, loser feeds kept off the bracket connectors, the
 tournament detail read on a cen-sql with and without the scraper's newest
 columns, a LeagueOS tournament's link back to its league, a start.gg tournament still opening at the id it had before the
-scraper moved it, and the session-less refresh route: same-origin only, no crawlers,
-`busy` as "not refreshed"), `seo` (readable tournament URLs, list filter presets and their
-indexing rules, the breadcrumb a page shows and the BreadcrumbList made from
-it, the first view the list page is rendered with, which clients
+scraper moved it, a public schedule entry's two links, and the session-less refresh route: same-origin only, no crawlers,
+`busy` as "not refreshed"; the Rules tab's sections: tournament, event and
+match rules in order with repeats left out, a rulebook, the read on a
+cen-sql from before the match rules column, each bubble's title, and which
+texts open folded), `markdown` (the Markdown renderer on the shapes stored
+rules text has: a list under the line that introduces it, lists nested by
+tabs and spaces, tables with a heading row or a heading column, a table
+pasted as HTML, stars that are not italics, a 76 KB rulebook's render
+time), `seo` (readable tournament URLs, list filter presets and their
+indexing rules, a page of the list as an address of its own and the links
+the pager renders to it, the breadcrumb a page shows and the BreadcrumbList made from
+it, a venue's street address and the sign-up offer in a tournament's Event
+markup, the "Sign Up" title and description of a tournament that is open, a
+history-only tile's noindex, which league pages are indexable and what their
+description says, a list page's description counted from the list by the stage tags' rule, the sitemap's three files and its escaped XML, the first view the list page is rendered with, which clients
 count as crawlers and when a tournament URL is a 404), `analytics` (what Google Analytics may be sent, and the sender
 driven against a fake window and a fake Google tag), `short-links` (every form of `/go/` link, the tags
 each one resolves to as the analytics rules read them, and that none can fail or lead off the site), `weekly` (the Weekly Roundup's upload-date bucketing on Eastern
@@ -209,7 +220,7 @@ Cloudflare bindings (`DB`, `CEN`, `OW`, `AVATARS`) and secrets only exist on the
   Workers (`cen-scraper`, `ow-data`).
 - Pages that read the session or D1 set `export const dynamic = "force-dynamic"`
   — member pages and the public portal pages alike — and so does
-  `app/sitemap.ts`, which reads D1.
+  `app/sitemap/[file]/route.ts`, which reads D1.
 - **A mutation is one round trip.** A server action that calls
   `revalidatePath()` returns the re-rendered page in its own response; a client
   that then calls `router.refresh()` pays a second full render (layout + page,
@@ -431,7 +442,40 @@ round, once restored the list `history.replaceState`s the address bar to name
 the shown game/region (a parameter only when exactly one is selected), with no
 server render. Only the `/tournaments/` page passes `syncUrl`: the pinned Home
 tile shares `tournaments:list` and must never rewrite `/home/`'s URL. Every
-other facet — venue, search, paging, view — stays out of the URL.
+other facet — venue, search, view, page size — stays out of the URL.
+
+**…and the page number, for the same reason.** `?page=<n>` is page n of the
+view the URL names (the Active view, 12 a page), rendered on the server:
+`resolveListPreset` reads it, the page derives its first view for
+`fallbackListState(preset, page)`, and `TournamentList` gets the page that was
+rendered as `urlPage`. It is in the URL because the page numbers under the
+list must be real links. A crawler follows the `href` of an `<a>` and never
+presses a button, so while the pager was buttons the list linked the first
+twelve tournaments of each view and nothing else: on 2026-12-26 the Smash
+Ultimate view matched 160 tournaments and linked about 20. Now each control is an
+`<a href>` to that page's address (`PagerControl`); an ordinary click is still
+answered in place, as a breadcrumb step is, so paging costs no server render.
+The rules are the filter's, extended:
+
+- **An explicit page wins over memory, and no page says nothing.** A URL with
+  `?page=3` opens on page 3 over whatever was remembered, keeping every
+  remembered filter (`withUrlState`). A URL with no page leaves the remembered
+  page alone on the bare list and starts a filter link at page 1, both as
+  before.
+- **The address bar names the page shown** when it is past the first, in the
+  same `replaceState` as the game and region. Once the list is in the browser
+  that is the page actually shown, so a remembered page past the end of a
+  shrunken list is not written.
+- **A page number means "of the list the server renders"** only for a visitor
+  in that state. A member on the Concluded view at 48 a page has `?page=2` in
+  the bar for their own list, and the same address shows someone else page 2
+  of the Active view. That is the same trade the game and region already
+  make (the address never named a venue filter or a search either), and it is
+  why the page's title, description and canonical come from the URL alone.
+- **Only the page that owns its URL has page links** (`syncUrl`). The Home
+  tile and an organizer's page keep buttons: neither has an address per page,
+  and whether organizer pages should be found by search engines at all is an
+  open question.
 
 `TournamentList` keeps its whole head-bar state in ONE persisted object
 (`ListState`, in [lib/tournament-list-shared.ts](lib/tournament-list-shared.ts))
@@ -745,12 +789,30 @@ has no dotted URL, so the main matcher covers it.
     {Tournament} Results and Bracket", "Esports Commons | {Game} Tournaments:
     Upcoming Brackets and Results", "Esports Commons: Every Tournament in One
     Place". `title: { absolute }` keeps the root layout's " - The Fault
-    Foundation" template off them. Descriptions are built only from structured
+    Foundation" template off them. **A provider tournament that can still be
+    signed up for has a different title and description** (decision
+    2026-12-27): "Esports Commons | Sign Up: {Game} – {Tournament}, {City,
+    ST}, {Mon D}" (`openTournamentTitle`; the place only for an in-person
+    venue, the day only when known) and a description that opens
+    "Registration is open until {date}." It goes back to the "Results and
+    Bracket" title by itself when registration closes: `externalTournamentSeo`
+    asks `isRegistrationOpen`, the same rule as the Event's offer and the
+    sitemap's `open` file, so the three never disagree. Commons-hosted
+    `/t/` pages keep the one title. Descriptions are built only from structured
     facts — game, Eastern date, venue, organizer, platform, entrants — never the
     provider's description prose, which is organizer-written markdown/HTML we
     don't vouch for. `tournamentVenue` says "in {city}" only when start.gg gave a
     city (its city/country come from the venue address), "online" for FACEIT,
-    LeagueOS and our own events, and nothing it can't support.
+    LeagueOS and our own events, and nothing it can't support. **A list
+    page's description leads with live counts** (decision 2026-12-27): "229
+    Super Smash Bros. Ultimate tournaments open for sign-ups, 164 in person.
+    Dates, brackets and links to register on start.gg. Updated daily."
+    `listDescriptionLead` counts them from the list on each request: open for
+    sign-ups is `isRegistrationOpen`, which is the stage tags' rule (so a
+    tournament nothing shows to be open is not counted, and a view with none
+    open says "N upcoming ... tournaments" instead), in person is a stored
+    city, and the platforms are the ones the counted tournaments are on. List
+    titles did not change.
   - **Readable tournament URLs.** An external tournament lives at
     `/tournaments/<name>-<game>-<source>_<rest>/`
     (`/tournaments/winter-clash-overwatch-startgg_956899_g44087/`):
@@ -806,7 +868,21 @@ has no dotted URL, so the main matcher covers it.
     renders its bubble through `frame` so the trail, which follows the list's
     filter state, sits outside. Its steps are real links answered in place
     (`showView` in `TournamentList`): the list stays mounted across its own
-    URLs, so a navigation would change the address and not the filter. A game's slug spells out "+" (`project-plus` for Project+;
+    URLs, so a navigation would change the address and not the filter.
+    **Each page of a view is a page of its own** (`?page=2`, and
+    `?game=overwatch&page=2`): the page numbers under the list are links,
+    which is how a crawler reaches the tournaments past the first twelve
+    (see "Remembered view state"). A page carries its view's title and
+    description unchanged (Google's guidance for a paginated list allows
+    that, and the four title formats are the owner's), is indexed exactly
+    when its view is (`listViewIndexable`, so one answer still covers the
+    view and all its pages), and is canonical to ITSELF: pointing page 3 at
+    page 1 tells a search engine to ignore the links only page 3 has. A page
+    number the view does not have (`?page=99`, `?page=x`) is noindex with no
+    canonical, like a slug that matches nothing; the page shows the last
+    page. Paged addresses are not in the sitemap: what is on page 3 changes
+    every day, so they are paths to tournaments, not places to land.
+    A game's slug spells out "+" (`project-plus` for Project+;
     it was `project`, which read as a typo beside `project-m`), and an old slug
     still resolves, so its canonical names the new one. Exactly one filter with something upcoming is indexable
     (`listPageSeo`), and so is a game inside a region group; a game inside a
@@ -816,15 +892,39 @@ has no dotted URL, so the main matcher covers it.
   - **Canonicals come from `canonicalTournamentPath`**
     ([lib/tournaments-shared.ts](lib/tournaments-shared.ts)): an internal
     tournament is canonical at `/t/<id>/`, an external one at its readable
-    portal page. [app/sitemap.ts](app/sitemap.ts) uses the same builder over
+    portal page. The sitemap
+    ([app/sitemap/[file]/route.ts](app/sitemap/[file]/route.ts)) uses the same
+    builder over
     `loadTournamentEntries()` minus Discord-sourced entries — every one, since
-    client-side paging means the sitemap is how crawlers find all but the list's
-    first page (only the protocol's 50,000-URL limit trims, with a warning) — and
+    the list's page links reach only what is upcoming, and the sitemap is how
+    crawlers find a concluded tournament (only the protocol's 50,000-URL limit
+    trims, with a warning) — and
     lists exactly the filter views `listPageSeo` calls indexable, so the sitemap,
     the canonical tags and the robots tags cannot disagree. `lastModified` is set
     only for concluded tournaments (their end date); live ones have no honest
     per-row time on the list. It is `force-dynamic`: a static sitemap would be
     built without the D1 binding and silently ship its two-page fallback forever.
+  - **The sitemap is three files under one index.** `/sitemap.xml`
+    ([app/sitemap.xml/route.ts](app/sitemap.xml/route.ts)) is the index, at the
+    address robots.txt and Search Console already had, and names
+    `/sitemap/pages.xml` (the fixed pages, the indexable filter views and
+    the indexable league pages),
+    `/sitemap/open.xml` (listed tournaments that can still be signed up for) and
+    `/sitemap/closed.xml` (every other listed tournament). The names, and which
+    file a tournament is in (`sitemapFileOf`), are
+    [lib/seo-shared.ts](lib/seo-shared.ts); robots.txt names all four. It is
+    split so Search Console's page report, which filters by submitted sitemap,
+    can say how many of the open tournaments are indexed: in one file they were
+    about 5% of the URLs. "Open" is `isRegistrationOpen`, the same rule that
+    decides whether a tournament's Event data carries a registration offer, so
+    a tournament moves to `closed` by itself when its registration closes.
+    **The XML is written by `sitemapXml`, not by Next's `app/sitemap.ts`
+    convention**, which writes each URL as it is: a filter view with two
+    parameters (`?game=…&region=…`) put a bare `&` in the file, and that is
+    not XML (a parser stops at the first one, and the filter views come before
+    every tournament). `xmlText` escapes it; keep any new sitemap value going
+    through it. If the list cannot be read, `pages` answers with its fixed
+    pages and the two tournament files answer 503, never an empty file.
   - **Links in.** The header (`MainNav`), footer and homepage link
     `/tournaments/`; the homepage's "Find a tournament" bubble links the
     `FEATURED_GAMES` filter views (a fixed list, because the homepage reads no
@@ -842,6 +942,22 @@ has no dotted URL, so the main matcher covers it.
     `/t/<id>/` for an internal one, since that is its canonical.
     Online events get `VirtualLocation`; Google gives Event rich results only to
     physical venues, so expect understanding, not a rich result.
+    **An in-person tournament gives the venue's street address**, which is
+    what Google's Event guidelines ask for (a city alone is their "not
+    recommended" example): start.gg's `venue_address` is one line
+    ("6210 200th St SW, Lynnwood, WA 98036, USA"), and `venueAddressParts`
+    (lib/seo.ts) cuts it only where it repeats the stored city and state
+    exactly, into `streetAddress` and `postalCode`. A line that does not read
+    that way (the city spelled another way, a postal code before the city)
+    is given whole as the `streetAddress`, never split by guess. The place
+    is named for the venue where the platform stores a name, else for the
+    city as before. **While registration is open the Event carries an
+    `offers` entry** (`registrationOffer`): the provider's page, where
+    signing up happens, `InStock` only while the stored closing time is
+    ahead, and a price only when the provider states a fee AND its currency
+    (the lowest of its events' fees, the figure the Details panel shows). An
+    unknown fee is never 0, and a tournament that is over, called off or
+    closed to registration has no offer.
     [components/JsonLd.tsx](components/JsonLd.tsx) escapes `<` so organizer text
     can't close the script element.
   - **Breadcrumbs: one trail, shown and structured.** Every public page says
@@ -881,6 +997,10 @@ has no dotted URL, so the main matcher covers it.
     is a league page's.
   - Missing or draft → `{ title, robots: noindex }` and no canonical (the
     `/t/[id]` pattern), and a 404 for crawlers (above). Discord-sourced and test-named tournaments are noindex,
+    and so is a history-only tile (`listed_only`, decision 2026-12-27:
+    `ExternalTournamentDetail.listedOnly`; it has a name and a date but is
+    on no list and in no sitemap file, and the list's own tournaments are
+    where a new site's crawl should go. Its links are still followed),
     but cancelled tournaments and ones that ended with no entrants are NOT, by
     decision (2026-12-18): they stay indexed and in the sitemap as part of the
     record. (Taking them out was tried, about 1,200 of 7,300 pages, to spend a
@@ -1567,9 +1687,10 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   (1492 is 1001492) and new ones carry on from the highest. An old four-digit
   address opens the new one: `resolveOrganizerAddress` (lib/organizers.ts)
   tries the number as written first, then the number plus 1,000,000, so the
-  Commons is right on a cen-sql from before the migration and after it. Push
-  the Commons before the migration is applied, or the old addresses are 404s
-  in between.
+  Commons is right on a cen-sql from before the migration and after it. The
+  migration went onto live cen-sql on 2026-12-26 at 03:06 UTC, after the
+  Commons that does this was live (that order matters: the other way round,
+  old addresses are 404s in between).
 - **A location names its state** (owner, 2026-12-26: "Troy, US ... isn't
   helpful, we should be showing the state"). `ext_tournaments.addr_state`
   (drizzle-cen `0029`) is start.gg's own text ("MO"), read through
@@ -1643,11 +1764,42 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   bubble beside it.
 - **The Rules tab shows the provider's rules text** (`tournamentRules`):
   `ext_tournaments.rules`, then each event's `ext_events.rules` that is not
-  the same text again (drizzle-cen `0025`), through the Markdown renderer.
-  A section that is only an address is a link. With no text the tab links
-  to the provider's page as before. Rows the scraper wrote while rules stood
-  in for a missing description hold the rules as the description; that text
-  is kept out of About.
+  the same text again (drizzle-cen `0025`), then each event's match rules
+  (next bullet), through the Markdown renderer. A section that is only an
+  address is a link. With no text the tab links to the provider's page as
+  before. Rows the scraper wrote while rules stood in for a missing
+  description hold the rules as the description; that text is kept out of
+  About.
+- **Match rules are a start.gg event's second rules field**
+  (`matchRulesMarkdown`: how a set is played, what the first is not). The
+  scraper keeps it inside `ext_events.details_json` with the rest of the
+  provider's event record, which the Commons now declares (`extEvents.details`,
+  drizzle-cen `0030`) and reads for that one key (`eventMatchRules`). No
+  scraper migration goes with it: the column has been in live cen-sql since
+  the scraper's `0020`. Organizers often paste the same text into both
+  fields, so a text already shown is left out (`tournamentRules` compares
+  trimmed text across all three levels).
+- **One bubble for each set of rules** (`RuleSection`, its `kind` is
+  `tournament | event | match | rulebook`; the title is `ruleSectionTitle`,
+  [tournament-view-shared.ts](components/dashboard/tournaments/tournament-view-shared.ts)).
+  A page with one set has one bubble titled "Rules"; with several they are
+  "Tournament Rules", "Rules: {event}", "Match Rules" (with the event's name
+  only when more than one event has them), and a rulebook under its own
+  name. It was one bubble with a small heading over each part, which a long
+  rulebook buried. A bubble title follows the two-row rule (`fitScale` on a
+  phone, then the clamp).
+- **A long ruleset opens folded** ([RulesFold](components/dashboard/tournaments/RulesFold.tsx),
+  the tab's only client code). `rulesTextIsLong` (over 1,400 characters or
+  22 lines) decides on the server, so the first HTML is already folded and
+  nothing jumps; the browser then measures the text and drops the fold when
+  what it hides is under 140px. Folded text is clipped by height with a
+  fade, never cut: **the whole ruleset is in the HTML either way**, which is
+  what a search engine reads. The button says "Show all rules" / "Show
+  less"; folding again scrolls the bubble's top back into view. The same row
+  ends with "Posted on {platform} ↗" to the tournament's page there, so the
+  source of the text is one click away. Why 68 characters wide and not the
+  full bubble: rules are reading text, and a full-width line on desktop runs
+  past 150 characters.
 - **An organizer's page also lists the account's history**
   (`loadOrganizerHistoryEntries`, lib/tournament-entries.ts). The scraper's
   history pass (its migration `0032`) stores every tournament a start.gg
@@ -1670,8 +1822,36 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   read in drizzle-cen `0027`). `tournamentRulebooks` reads them outside the
   detail batch and adds them to the Rules tab under the rulebook's own name.
   `league.rules` on LeagueOS is a conduct notice, not rules, and is not
-  shown. The Markdown renderer flattens nested lists and has no tables yet;
-  a few long rulebooks use both.
+  shown. A league's DEFAULT rulebook is not shown on a season that names
+  none: that would be a stand-in.
+- **The Markdown renderer reads a line at a time, and has lists inside
+  lists and tables** ([Markdown](components/dashboard/tournaments/Markdown.tsx),
+  since 2026-12-26; `scripts/markdown.test.mjs`). It used to read a
+  blank-line-separated chunk at a time, so "Game Rules:" with a list on the
+  next line printed as one paragraph with the dashes showing, and every
+  rulebook's table of contents was flat. What it now holds, each found in
+  stored rules text:
+  - a list starts on any line, nests by its indent (tabs or spaces), keeps
+    its numbering after an interruption (`<ol start>`), and takes "1)" as a
+    number; a line numbered by section ("3.11.1.") stays text;
+  - a pipe table (`| a | b |` over `|---|---|`), with alignment; an EMPTY
+    header row means labels and values, so the first column becomes the row
+    headings; a table scrolls sideways inside its own box on a phone
+    (`.ff-md__tablewrap`) and never widens the page;
+  - a table pasted as HTML from a document editor (Google Docs wraps every
+    cell in styled spans) is folded to the same table, and HTML lists and
+    headings keep their shape;
+  - `__bold__`, `***both***`, and stars or underscores that are not emphasis
+    ("Hybrid*, Control* (*if necessary)", `team_name`) stay as typed;
+  - a backslash escapes a mark, and a backslash at a line's end is a line
+    break and prints nothing.
+  **It still builds React nodes and never sets HTML**, and every link, in a
+  table cell or a list item too, goes through `outboundLink` exactly as
+  before (`scripts/outbound-links.test.mjs`). The About section, organizer
+  taglines and form descriptions use the same renderer, so they gain all of
+  this. Bold is drawn at weight 700 in rules text only (`.ff-rules__text
+  strong`): the body is weight 300 and the browser's "bolder" over that is
+  invisible; About was left as it was.
 - **The Rules tab on a FACEIT tournament says "Check on FACEIT"**: its keyed
   API returns no rules text for a championship (`/rules/{rules_id}` is 404;
   checked 2026-12-25), and only that API is read.
@@ -1751,6 +1931,18 @@ when the provider gave a value. **An entry fee is "Free" only when the
 provider stored 0**; no fee stored is no line. start.gg states a fee per event
 and without a currency, so a tournament shows the range across its events and
 the bare number with "currency on start.gg", never a guessed "$".
+**LeagueOS's 0 is not a fee** (2026-12-27, under the rule that an unknown is
+never shown as free). Its API answers a team fee of 0 for every season: all
+360 LeagueOS tournaments stored with a fee that day held 0 and none held an
+amount, leagues reported to charge (NECC, College CoD) among them.
+`zeroFeeUnstated` (lib/tournaments-shared.ts) is the one rule, applied at the
+read: `tournamentFacts` leaves that 0 out and sets `facts.feeUnstated`, so the
+panel shows "Entry fee: Check on LeagueOS ↗" (the FACEIT treatment), the
+Event data gives no price, and `getLeagueMoney` does not count it toward a
+league's Entry fee stat. An amount above 0 from LeagueOS is still shown.
+start.gg's zeros have not been checked against its pages and still read
+"Free". The stored value is untouched: this is a reading, not a scraper or
+database change.
 
 The same panel lists **prizes by place** as each event states them
 (`ext_events.prizes_json`, drizzle-cen `0022`): an amount in the provider's
@@ -1894,11 +2086,42 @@ or on any page built later: a null entry fee is not a free event, and a FACEIT
 match without a forfeit flag is not a match that was played. A pass the API
 does name reads "Requires a FACEIT pass": the requirement, never a price.
 
+**The site's own answer may be stored, and is still not shown** (owner,
+2026-12-26: "We don't need it in the UI, let's just implement it as a just in
+case for the db"). Scraper migration `0036` adds `site_entry_json`,
+`site_details_json` and `site_read_at` to `ext_tournaments`: what FACEIT's
+site says a player must hold to join, read by a scraper pass the owner
+switched on that day (live cen-sql has the columns since 03:07 UTC), for new
+and refreshed championships only. **They are not mirrored and no page reads
+them**; `entry_requirement` and `forfeits` stay `'site only'`, so the panel
+above is unchanged. Forfeits are not in them: FACEIT's match pages refuse a
+script, and nothing is built to get past that.
+
+**Scraper migration `0037` ("platform profiles") is the same kind of
+column**: `profile_json` and `profile_read_at` on `ext_people` and on
+`ext_entrants`, FACEIT's own record of a player (their Steam and in-game
+accounts) and of a team (its website and social links), read a few an hour
+for linking players and teams across platforms later. A player's record is
+personal data like the rest of `ext_people`. **Neither is mirrored and no
+page reads them**; when step 5 has the Commons read `ext_entrants`, it reads
+the name, logo and school, not this column, until the owner asks for it.
+
+**Scraper migration `0038` ("missing tournaments") is bookkeeping for the
+scraper alone**: `source_missing_count` and `source_missing_since` on
+`ext_tournaments` count the times a platform has answered "no such
+tournament", so the refresh pass checks a deleted one once a day instead of
+every pass. The stored row is never removed or changed by it. **Neither is
+mirrored and no page reads them**: whether a page hides or labels a
+tournament its platform dropped is not decided.
+
 Data changes that came with it and need no code here, but explain what a
 page now shows: a FACEIT championship has an `end_at` (the finish of its last
 match) and a null `start_at` where FACEIT sent 0 (it used to be stored as
-1970); a FACEIT championship with no art of its own has no banner (the
-organizer's cover used to stand in); a FACEIT match with no time of its own
+1970); a FACEIT championship with no art of its own is read with no banner (the
+organizer's cover used to stand in), and a read with no banner keeps the
+banner the row already holds, on every platform (the owner's choice,
+2026-12-27: a tile with art is preferred to one without), so a banner is
+replaced by a new one and never by nothing; a FACEIT match with no time of its own
 has none (the round's planned date used to stand in); the FACEIT organizer
 link carries the organizer's name, without which FACEIT answers "Page Not
 Found"; a LeagueOS season has a `country` (the one most of its schools are
@@ -1939,7 +2162,29 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
   `.ff-thero__status--cancelled`, `.ff-badge--cancelled`), files it under
   Concluded, emits `EventCancelled` in its JSON-LD, and keeps it off the calendar
   and out of the Weekly Roundup. A mix of cancelled and finished events stays
-  "completed". `scripts/tournament-status.test.mjs` covers it. List enrichment reads the indexed event
+  "completed". `scripts/tournament-status.test.mjs` covers it.
+  **The tag is the STAGE, not the status**
+  ([lib/tournament-stage.ts](lib/tournament-stage.ts), owner, 2026-12-27):
+  Announced, Sign Up, Sign Up Closed, Live, Concluded (or Cancelled).
+  `status` stays `"registration"` for everything before the start, and
+  `tournamentStage` splits that time: an opening time ahead is Announced; a
+  closing time passed is Sign Up Closed; then the platform's own answer
+  (`signUps`, from `readSignUps`: start.gg's `isRegistrationOpen`, FACEIT's
+  `subscriptions_locked` or an invite-only `join_policy`, out of the
+  scraper's `details_json`); then a closing time ahead is Sign Up. Where the
+  platform says "not open", someone entered means closed early and nobody
+  entered means not open yet, because start.gg gives no opening time. Where
+  start.gg's answer was not read, someone entered is Sign Up and nobody
+  entered is Announced. **Live needs start.gg's bracket to have started**:
+  `deriveStatus` keeps a start.gg tournament at `"registration"` past its
+  start time when a read at least an hour later still found every event
+  CREATED. Before such a read the start time decides, since rows are re-read
+  hours apart.
+  Nothing known is Announced, never Sign Up. The closing time used is the
+  earlier of start.gg's tournament and event times. Never label a tournament
+  from `status` on a public page, and never test `status ===
+  "registration"` to mean "open": ask `tournamentStage` or `signUpsOpen`.
+  `TOURNAMENT_STATUS_LABELS` is for the staff pages. List enrichment reads the indexed event
   projection and grouped match timestamps directly; never expand the full
   tournament catalog into a D1 `IN (...)` clause, which exceeds D1's bind limit
   as the scraper projection grows and causes the degraded empty-list fallback.
@@ -1951,7 +2196,7 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
 - **The list is built once and cached, not per request.**
   [lib/tournament-entries.ts](lib/tournament-entries.ts) `loadTournamentEntries()`
   is the ONE way to get the unified list — the Tournaments tab, the Series tab,
-  `lib/home.ts` and `app/sitemap.ts` all go through it, and `/home/` is the portal's landing
+  `lib/home.ts` and the sitemap route all go through it, and `/home/` is the portal's landing
   page, so this is the hottest read in the app. Built live it costs ~2.4k
   `ext_tournaments` rows (including ~1.4MB of description prose), an
   `ext_events` group-by, a ~32k-row aggregate join over `ext_matches`, and a
@@ -2253,6 +2498,17 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
   `MAX_DAY_CHIPS`, then a "+N more". A multi-match chip or "+N more" opens a
   per-day popup that expands every tournament's matches in chronological order.
   Cells never scroll — overflow lives in the popup.
+- **A public calendar entry carries two links**: `url`, the provider's page
+  as before, and `tournamentHref`, the tournament's own page on the Commons
+  (`canonicalTournamentPath`, set in `listUpcomingExternalScheduleEntries`
+  for every tournament the list shows; a history-only tile gets none). A
+  single-entry chip is one link, and it is the Commons page: `/schedule/` is
+  indexed, and its chips used to lead only off the site, so the page gave a
+  search engine no path to a tournament. In the day popup the tournament's
+  name is the Commons link and each row keeps the provider's. The provider is
+  one click further from a chip than it was (the tournament page's own
+  button). Only the chips a day shows are in the HTML; what sits behind "+N
+  more" is rendered on click, so it is still not a path for a crawler.
 
 ### Overwatch player statistics — the third D1 (`ow-player-data`)
 
@@ -3111,7 +3367,8 @@ past its `SCHEDULE_PROVIDERS` check explicitly on both layers (match rows and
 start-date entries); those escape hatches are gone, so the calendar excludes
 them too, and so does the sitemap. Only a **league page** still shows one: a
 Discord tournament in a series is part of that series. League pages are public
-by URL (noindex), linked from the Series tab and from the Details panel of the
+by URL (noindex, except a stored league with registration open, which is
+judged without its Discord tournaments), linked from the Series tab and from the Details panel of the
 tournaments in a league (next paragraph); a Discord tournament's own detail
 page is likewise reachable by URL but noindex.
 
@@ -3168,7 +3425,7 @@ addresses 308 to the tournament in middleware (`legacySeriesTournamentPath`).
   (a season by start date, "2026–27"), which said nothing about what was
   running.
 - **Card order** within a view: live, then open for sign-ups soonest first,
-  then finished newest first, then called off. A scraped row still marked
+  then the rest of what is to come (announced, or sign-ups closed), then finished newest first, then called off. A scraped row still marked
   running whose end date has passed is ordered with what is over.
 - **Who runs it is the organizer bubble in the banner**
   ([OrganizerBubble](components/dashboard/tournaments/OrganizerBubble.tsx),
@@ -3183,7 +3440,17 @@ addresses 308 to the tournament in middleware (`legacySeriesTournamentPath`).
 - **About does not repeat the banner's social icons.** The share bar already
   shows one icon per platform it knows (`socialLinks`); About lists only the
   links it does not, and is left out when nothing remains.
-- **Public, noindex, and the same for every viewer.** A session adds the
+- **Indexed only while it is a stored league with registration open**
+  (decision 2026-12-27). `openLeagues` (lib/tournament-list-shared.ts) is the
+  one rule: a league the scraper stored or a LeagueOS league
+  (`storedLeagueOf`), with two or more tournaments, at least one of which
+  `isRegistrationOpen`. Such a page gets a description built from counts
+  (`leagueDescription`), a canonical to its own address and a line in
+  `/sitemap/pages.xml`; `profileMetadata` and the sitemap route both call the
+  rule. It goes back to noindex when its last registration closes. A group
+  inferred from titles, a circuit and an organizer page are always noindex
+  (the last two are decisions still to make).
+- **Public, and the same for every viewer.** A session adds the
   follow state, the edit rights (`canEdit` is `userId !== null && ownerId ===
   userId`; the profile crosses to the client without `ownerId`) and the cards'
   "?" button. Whether to index the kind that is the platform's own object

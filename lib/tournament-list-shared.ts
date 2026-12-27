@@ -22,6 +22,7 @@ import {
   organizerIdentity,
 } from "@/lib/discovery-shared";
 import { regionsOf } from "@/lib/regions-shared";
+import { isRegistrationOpen } from "@/lib/seo-shared";
 import type { TournamentLayout } from "@/lib/tournaments-shared";
 
 /** All is the complete catalog; Active remains the default working view and
@@ -119,13 +120,31 @@ export function withPreset(base: ListState, preset: ListPresetFilters): ListStat
 }
 
 /**
- * The state the list starts in, before anything remembered is restored: the
- * default, with the URL's filter over it. The server renders the first view
- * from this and the browser's first render must use the same value, which is
- * why both call this one function.
+ * `base` with everything the URL names laid over it: the filter, when it has
+ * one, and the page, when it names one past the first (`?page=3`). A URL
+ * with no page says nothing about the page: a filter link still starts at
+ * page 1 (`withPreset`), and the bare list keeps the page it was left on.
  */
-export function fallbackListState(preset: ListPresetFilters | null | undefined): ListState {
-  return preset ? withPreset(DEFAULT_LIST_STATE, preset) : DEFAULT_LIST_STATE;
+export function withUrlState(
+  base: ListState,
+  preset: ListPresetFilters | null | undefined,
+  page = 1,
+): ListState {
+  const state = preset ? withPreset(base, preset) : base;
+  return page > 1 ? { ...state, page } : state;
+}
+
+/**
+ * The state the list starts in, before anything remembered is restored: the
+ * default, with the URL's filter and page over it. The server renders the
+ * first view from this and the browser's first render must use the same
+ * value, which is why both call this one function.
+ */
+export function fallbackListState(
+  preset: ListPresetFilters | null | undefined,
+  page = 1,
+): ListState {
+  return withUrlState(DEFAULT_LIST_STATE, preset, page);
 }
 
 /** The part of `ListState` that decides WHICH tournaments show. `showPast`
@@ -330,6 +349,79 @@ export function leagueTotalsOf(all: readonly TournamentListEntry[]): Record<stri
     };
   }
   return totals;
+}
+
+/**
+ * The leagues a search engine may index, and which of a league's tournaments
+ * make it so (decision 2026-12-27: index league pages with registration
+ * open).
+ *
+ * A league page is indexable while it is all of:
+ *
+ * - **a stored league** (`storedLeagueOf`): one the scraper stored, or the
+ *   platform's own league on LeagueOS. A group the Commons inferred from
+ *   titles is never indexed; those are revisable suggestions.
+ * - **a league the list shows as one**: at least two tournaments, the same
+ *   bar as the list's league tile.
+ * - **open**: at least one of its tournaments can still be signed up for
+ *   (`isRegistrationOpen`, the rule behind the "Sign Up" title, the Event's
+ *   registration offer and the sitemap's `open` file).
+ *
+ * This is the one rule behind the league page's robots tag
+ * (components/dashboard/series/ProfilePage.tsx) and the sitemap's league
+ * entries, so the two cannot disagree. A league goes back to noindex by
+ * itself when its last registration closes; its tournaments keep their own
+ * indexed pages. Circuits and organizer pages are not leagues here.
+ */
+export type OpenLeague = {
+  id: string;
+  name: string;
+  /** Its tournaments that can still be signed up for (games counted once). */
+  open: number;
+  /** Every tournament it has, over or not. */
+  size: number;
+  /** The games of the open tournaments, most tournaments first. */
+  games: string[];
+};
+
+export function openLeagues(all: readonly TournamentListEntry[], now: number): OpenLeague[] {
+  const whole = new Map<string, { name: string; members: TournamentListEntry[] }>();
+  for (const t of all) {
+    const league = storedLeagueOf(t);
+    if (!league) continue;
+    const group = whole.get(league.id) ?? { name: league.name, members: [] };
+    group.members.push(t);
+    whole.set(league.id, group);
+  }
+  const leagues: OpenLeague[] = [];
+  for (const [id, { name, members }] of whole) {
+    const size = new Set(members.map(tournamentKey)).size;
+    if (size < 2) continue;
+    const open = members.filter((t) => isRegistrationOpen(t, now));
+    if (open.length === 0) continue;
+    const games = new Map<string, number>();
+    for (const t of open) {
+      const game = t.game?.trim();
+      if (game) games.set(game, (games.get(game) ?? 0) + 1);
+    }
+    leagues.push({
+      id,
+      name,
+      open: new Set(open.map(tournamentKey)).size,
+      size,
+      games: [...games].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([game]) => game),
+    });
+  }
+  return leagues.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** The one league `id` names, where it is indexable now; else null. */
+export function openLeague(
+  id: string,
+  members: readonly TournamentListEntry[],
+  now: number,
+): OpenLeague | null {
+  return openLeagues(members, now).find((league) => league.id === id) ?? null;
 }
 
 /**

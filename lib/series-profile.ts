@@ -5,6 +5,7 @@ import { discoveryCatalog } from "@/lib/discovery";
 import { loadTournamentEntries } from "@/lib/tournament-entries";
 import type { DiscoveryProfile } from "@/lib/discovery-shared";
 import { seriesStatus } from "@/lib/series-status";
+import { tournamentStage } from "@/lib/tournament-stage";
 import { resolveLeagueAlias } from "@/lib/stored-leagues";
 import { storedLeagueId, storedLeagueProfileId } from "@/lib/stored-leagues-shared";
 
@@ -160,7 +161,7 @@ export function preferredTournament(
   const now = Date.now();
   const live = tournaments.find((t) => t.status === "active");
   if (live) return live;
-  const registering = tournaments.find((t) => t.status === "registration");
+  const registering = tournaments.find((t) => tournamentStage(t, now) === "signup");
   if (registering) return registering;
   // `tournaments` is newest-first, so the LAST future row is the soonest one.
   const upcoming = tournaments.filter((t) => (t.startsAt ?? 0) > now);

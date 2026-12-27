@@ -20,6 +20,7 @@ import {
   regionName,
   regionSlug,
 } from "@/lib/regions-shared";
+import { signUpsOpen, type StageFacts } from "@/lib/tournament-stage";
 import { formatEasternDate, slugifyName } from "@/lib/tournaments-shared";
 
 // The region vocabulary lives in lib/regions-shared.ts; these are re-exported
@@ -53,6 +54,12 @@ export const PLATFORMS_TEXT = "start.gg, FACEIT, Challonge and LeagueOS";
  * production volume plus the Foundation's own focus. Each name must match the
  * provider's game name exactly — the URL slug is derived from it — and a game
  * that drops out of the data just leads to an empty, noindex filter page.
+ *
+ * Melee and Project+ were added in December 2026: by tournaments still to
+ * start they were the second and fourth largest games on the list (78 and 38,
+ * behind Ultimate's 166 and beside Rocket League's 41), and the front page,
+ * where a crawler starts, linked neither. A fixed list drifts from the data,
+ * so recount it when the catalog changes.
  */
 export const FEATURED_GAMES = [
   "Overwatch",
@@ -61,6 +68,8 @@ export const FEATURED_GAMES = [
   "League of Legends",
   "Counter-Strike 2",
   "Super Smash Bros. Ultimate",
+  "Super Smash Bros. Melee",
+  "Project+",
   "Marvel Rivals",
   "Rainbow Six Siege",
 ] as const;
@@ -80,8 +89,14 @@ export const FEATURED_GAMES = [
 // region GROUP with something upcoming ("Overwatch in North America"). A game
 // inside a single country stays noindex: there are a few hundred such pairs
 // and most would be thin pages, where the six groups give about 120.
-// Every other facet (venue, search, paging…) stays in localStorage — see
-// CLAUDE.md "Remembered view state".
+//
+// `?page=<n>` is the one other parameter: page n of that same view (12 a
+// page, the Active view), rendered on the server like the filter. It exists
+// so the page numbers under the list can be real links: a crawler follows an
+// `<a href>` and never presses a button, so until each page had an address
+// the list linked only its first twelve tournaments. Page 1 has no parameter;
+// it is the view's own address. Every other facet (venue, search, view, page
+// size…) stays in localStorage — see CLAUDE.md "Remembered view state".
 // ---------------------------------------------------------------------------
 
 export function gameSlug(game: string): string {
@@ -90,13 +105,16 @@ export function gameSlug(game: string): string {
   return slugifyName(game.replace(/\+/g, " plus "));
 }
 
-/** The list URL for a game NAME and/or region KEY (not slugs). */
+/** The list URL for a game NAME and/or region KEY (not slugs), and a page of
+    it. The order is fixed (game, region, page), and page 1 is never written:
+    one view has one address. */
 export function tournamentListPath(
-  filter: { game?: string | null; region?: string | null } = {},
+  filter: { game?: string | null; region?: string | null; page?: number | null } = {},
 ): string {
   const params: string[] = [];
   if (filter.game) params.push(`game=${encodeURIComponent(gameSlug(filter.game))}`);
   if (filter.region) params.push(`region=${encodeURIComponent(regionSlug(filter.region))}`);
+  if (filter.page && filter.page > 1) params.push(`page=${Math.floor(filter.page)}`);
   return `/tournaments/${params.length ? `?${params.join("&")}` : ""}`;
 }
 
@@ -111,7 +129,11 @@ export type ListPreset = {
   game: string | null;
   /** The region key (a group's slug, or a place as entries store it), or null. */
   region: string | null;
-  /** A `game`/`region` parameter was present but named nothing listed. */
+  /** The page of the view the URL asks for; 1 when it names none. Whether
+      the view HAS that many pages is not known here: `listPageSeo` is told. */
+  page: number;
+  /** A `game`/`region` parameter was present but named nothing listed, or
+      `page` was not a page number. */
   unmatched: boolean;
 };
 
@@ -122,16 +144,28 @@ function firstParam(value: SearchParamValue): string | null {
   return raw ? raw.trim().toLowerCase().slice(0, 200) : null;
 }
 
+/** `?page=` as a page number: 1 when absent, null when it is not a whole
+    number from 1 up, which names no page. */
+function pageParam(value: SearchParamValue): number | null {
+  const raw = firstParam(value);
+  if (!raw) return 1;
+  return /^[1-9]\d{0,3}$/.test(raw) ? Number(raw) : null;
+}
+
 /** Resolve `?game=`/`?region=` slugs against the games and regions actually
-    listed. Distinct values are sorted first, so if two names ever slugify
-    alike the same one wins on every request. */
+    listed, and read `?page=`. Distinct values are sorted first, so if two
+    names ever slugify alike the same one wins on every request. */
 export function resolveListPreset(
   params: Record<string, SearchParamValue>,
   entries: ({ game?: string | null } & Placed)[],
 ): ListPreset {
   const wantedGame = firstParam(params.game);
   const wantedRegion = firstParam(params.region);
-  if (!wantedGame && !wantedRegion) return { game: null, region: null, unmatched: false };
+  const wantedPage = pageParam(params.page);
+  const page = wantedPage ?? 1;
+  if (!wantedGame && !wantedRegion) {
+    return { game: null, region: null, page, unmatched: wantedPage === null };
+  }
 
   const games = new Set<string>();
   const regions = new Set<string>();
@@ -161,7 +195,8 @@ export function resolveListPreset(
   return {
     game,
     region,
-    unmatched: Boolean((wantedGame && !game) || (wantedRegion && !region)),
+    page,
+    unmatched: Boolean((wantedGame && !game) || (wantedRegion && !region) || wantedPage === null),
   };
 }
 
@@ -169,6 +204,18 @@ export function resolveListPreset(
     page indexable. Same rule as the list's Active view. */
 export function isOpenStatus(status: string): boolean {
   return status !== "completed" && status !== "cancelled";
+}
+
+/**
+ * Whether a tournament can be signed up for right now, as far as the data
+ * says: the same reading as its "Sign Up" tag (`signUpsOpen`,
+ * lib/tournament-stage.ts), plus late registration on one already live. One
+ * rule for the "Sign Up" title, the sign-up offer in a tournament's Event
+ * markup (lib/seo.ts) and which sitemap file lists it (`sitemapFileOf`), so
+ * none of them can disagree with the tag. Unknown is not open.
+ */
+export function isRegistrationOpen(t: StageFacts, now: number): boolean {
+  return signUpsOpen(t, now);
 }
 
 /**
@@ -200,49 +247,127 @@ export type ListPageSeo = {
   heading: string;
 };
 
-/** Title, description, canonical and indexability of one /tournaments/ URL. */
+/** What a list description is counted from: one listed tournament, with
+    what its stage tag is read from (`StageFacts`: its status, sign-up times
+    and the platform's own answer), so "open for sign-ups" counts by the
+    rule the tags use. */
+export type ListSeoEntry = { game?: string | null; city?: string | null } & StageFacts & Placed;
+
+const PLATFORM_NAMES: Record<string, string> = {
+  startgg: "start.gg",
+  faceit: "FACEIT",
+  challonge: "Challonge",
+  leagueos: "LeagueOS",
+};
+
+/**
+ * A list page's description, led by live counts (decision 2026-12-27):
+ * "229 Super Smash Bros. Ultimate tournaments open for sign-ups, 164 in
+ * person. Dates, brackets and links to register on start.gg. Updated daily."
+ *
+ * Every number is counted from the list on each request, so it is never
+ * stale, and nothing is said that the count does not support:
+ *
+ * - "open for sign-ups" is `isRegistrationOpen`, the rule behind the Sign Up
+ *   tag, the Sign Up title and the sitemap's `open` file: a tournament the
+ *   data does not show to be open is not counted. With none open it says how many are
+ *   upcoming, and with none upcoming it returns null (the caller says "Past
+ *   brackets and results", and the view is noindex anyway).
+ * - "in person" is a tournament with a stored city. It is left out when none
+ *   has one and when all do.
+ * - The platforms are the ones the counted tournaments are really on, most
+ *   tournaments first. Our own tournaments name no platform.
+ */
+function listDescriptionLead(upcoming: ListSeoEntry[], what: string, where: string, now: number): string | null {
+  if (upcoming.length === 0) return null;
+  const signUps = upcoming.filter((t) => isRegistrationOpen(t, now));
+  const counted = signUps.length > 0 ? signUps : upcoming;
+  const n = counted.length;
+  const noun = n === 1 ? what.replace(/tournaments$/, "tournament") : what;
+  const inPerson = counted.filter((t) => t.city?.trim()).length;
+  const venues = inPerson > 0 && inPerson < n ? `, ${inPerson.toLocaleString("en-US")} in person` : "";
+  const first =
+    signUps.length > 0
+      ? `${n.toLocaleString("en-US")} ${noun} open for sign-ups${where}${venues}.`
+      : `${n.toLocaleString("en-US")} upcoming ${noun}${where}${venues}.`;
+  const tally = new Map<string, number>();
+  for (const t of counted) {
+    const name = t.source ? PLATFORM_NAMES[t.source] : undefined;
+    if (name) tally.set(name, (tally.get(name) ?? 0) + 1);
+  }
+  const names = [...tally].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+  const on =
+    names.length === 0
+      ? ""
+      : ` on ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`}`;
+  const second =
+    signUps.length > 0 ? `Dates, brackets and links to register${on}.` : `Dates, brackets and results${on ? ` from${on.slice(3)}` : ""}.`;
+  return `${first} ${second} Updated daily.`;
+}
+
+/**
+ * Title, description, canonical and indexability of one /tournaments/ URL.
+ *
+ * A page of a view (`?page=3`) is that view again: the same title and
+ * description (Google's guidance for a paginated list says they may repeat),
+ * the same answer on indexing, and its OWN address as the canonical, never
+ * page 1's, which would tell a search engine to ignore the tournaments only
+ * the later pages link. `totalPages` is how many pages the view has as the
+ * server rendered it; a page past the last one names nothing, like a slug
+ * that matches nothing listed. Left out, the page is taken to exist.
+ */
 export function listPageSeo(
   preset: ListPreset,
-  entries: ({ game?: string | null; status: string } & Placed)[],
+  entries: ListSeoEntry[],
+  totalPages?: number,
+  now: number = Date.now(),
 ): ListPageSeo {
-  const { game, region } = preset;
+  const { game, region, page } = preset;
+  const missing = preset.unmatched || (totalPages != null && page > Math.max(1, totalPages));
   const label = region ? regionLabel(region) : null;
-  const open = entries.filter(
+  const upcomingHere = entries.filter(
     (t) =>
       isOpenStatus(t.status) &&
       (!game || t.game === game) &&
       (!region || regionKeys(t).includes(region)),
-  ).length;
-  // A filter with nothing upcoming is noindex, but its description still shows
-  // in link previews, so say what it does have rather than "0 upcoming".
-  const upcoming = open > 0 ? `${open} upcoming now.` : "Past brackets and results.";
+  );
+  const open = upcomingHere.length;
+  const lead = (what: string, where: string) => listDescriptionLead(upcomingHere, what, where, now);
 
   let title: string;
   let description: string;
   let heading: string;
   if (game && label) {
     title = `${SITE_NAME} | ${game} Tournaments in ${label}`;
-    description = `Upcoming ${game} tournaments in ${label} from ${PLATFORMS_TEXT}. ${upcoming}`;
+    description =
+      lead(`${game} tournaments`, ` in ${label}`) ??
+      `${game} tournaments in ${label} from ${PLATFORMS_TEXT}. Past brackets and results.`;
     heading = `${game} tournaments in ${label}`;
   } else if (game) {
     title = `${SITE_NAME} | ${game} Tournaments: Upcoming Brackets and Results`;
-    description = `Every upcoming ${game} tournament in one list, online and in person, from ${PLATFORMS_TEXT}. ${upcoming}`;
+    description =
+      lead(`${game} tournaments`, "") ??
+      `${game} tournaments in one list, online and in person, from ${PLATFORMS_TEXT}. Past brackets and results.`;
     heading = `${game} tournaments`;
   } else if (label) {
     title = `${SITE_NAME} | Esports Tournaments in ${label}: Upcoming Brackets and Results`;
-    description = `Upcoming esports tournaments in ${label}, online and in person, from ${PLATFORMS_TEXT}. ${upcoming}`;
+    description =
+      lead("esports tournaments", ` in ${label}`) ??
+      `Esports tournaments in ${label}, online and in person, from ${PLATFORMS_TEXT}. Past brackets and results.`;
     heading = `Esports tournaments in ${label}`;
   } else {
     title = `${SITE_NAME} | Esports Tournaments: Upcoming Brackets and Results`;
-    description = `Every upcoming esports tournament in one list: brackets, standings and results from ${PLATFORMS_TEXT}, free and run by the nonprofit Fault Foundation.`;
+    description =
+      lead("esports tournaments", "") ??
+      `Every esports tournament in one list: brackets, standings and results from ${PLATFORMS_TEXT}, free and run by the nonprofit Fault Foundation.`;
     heading = "Tournaments";
   }
 
   return {
     title,
     description,
-    canonical: preset.unmatched ? null : tournamentListPath({ game, region }),
-    index: !preset.unmatched && listViewIndexable(game, region, open),
+    canonical: missing ? null : tournamentListPath({ game, region, page }),
+    index: !missing && listViewIndexable(game, region, open),
     heading,
   };
 }
@@ -281,6 +406,101 @@ export function openListViews(
   }
   return [...counts.values()].filter((view) =>
     listViewIndexable(view.game, view.region, view.open),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The sitemap's files
+//
+// The sitemap is three files under one index (/sitemap.xml), split by what a
+// search engine's indexing report can then be read by: Search Console filters
+// its "Pages" report by submitted sitemap, so a file that holds only the
+// tournaments still open to sign-ups shows whether THOSE are being indexed.
+// In one file of about 7,900 URLs they were 5% of the total and could not be
+// told from the archive.
+//
+//   pages   the front page, the list, the roundup, the schedule, the
+//           list's indexable filter views and the indexable league pages
+//   open    tournaments that can still be signed up for (`isRegistrationOpen`)
+//   closed  every other listed tournament: sign-ups not open yet or already
+//           closed, under way, concluded, or called off
+//
+// Every listed tournament is in exactly one of the last two, so together they
+// are the same set the single file held.
+//
+// The XML is written here, by `sitemapXml` and `sitemapIndexXml`, and not by
+// Next's `app/sitemap.ts` convention, for two reasons. That convention writes
+// each URL into the file as it is, and a filter view with two parameters
+// (`?game=…&region=…`) carries a bare "&", which is not XML: a parser stops
+// at the first one, and the filter views come before every tournament. And it
+// writes no index for a sitemap in several files.
+// ---------------------------------------------------------------------------
+
+export const SITEMAP_FILES = ["pages", "open", "closed"] as const;
+export type SitemapFile = (typeof SITEMAP_FILES)[number];
+
+export function isSitemapFile(value: unknown): value is SitemapFile {
+  return typeof value === "string" && (SITEMAP_FILES as readonly string[]).includes(value);
+}
+
+/** The address of one sitemap file, as robots.txt and the index name it. */
+export function sitemapFilePath(file: SitemapFile): string {
+  return `/sitemap/${file}.xml`;
+}
+
+/** The file a request's last path segment names (`open.xml`), or null. */
+export function sitemapFileNamed(segment: string): SitemapFile | null {
+  const name = /^(.+)\.xml$/.exec(segment)?.[1];
+  return isSitemapFile(name) ? name : null;
+}
+
+/** Which of the two tournament files lists a tournament. */
+export function sitemapFileOf(
+  t: StageFacts,
+  now: number,
+): Exclude<SitemapFile, "pages"> {
+  return isRegistrationOpen(t, now) ? "open" : "closed";
+}
+
+/** One address in a sitemap file. `lastModified` only where it is known. */
+export type SitemapEntry = { url: string; lastModified?: Date };
+
+const XML_ENTITIES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&apos;",
+};
+
+/** Text as it is written inside an XML element: the five characters the
+    sitemap protocol says a value must escape. */
+export function xmlText(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => XML_ENTITIES[char]);
+}
+
+const SITEMAP_XMLNS = "http://www.sitemaps.org/schemas/sitemap/0.9";
+
+/** A sitemap file: one `<url>` per entry, in the order given. */
+export function sitemapXml(entries: readonly SitemapEntry[]): string {
+  const urls = entries.map(({ url, lastModified }) => {
+    const lastmod = lastModified ? `<lastmod>${lastModified.toISOString()}</lastmod>` : "";
+    return `<url><loc>${xmlText(url)}</loc>${lastmod}</url>\n`;
+  });
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<urlset xmlns="${SITEMAP_XMLNS}">\n${urls.join("")}</urlset>\n`
+  );
+}
+
+/** The sitemap index: the files' addresses. No `lastmod`: the files are built
+    on each request, and claiming "now" every time teaches a crawler to
+    ignore it. */
+export function sitemapIndexXml(urls: readonly string[]): string {
+  const files = urls.map((url) => `<sitemap><loc>${xmlText(url)}</loc></sitemap>\n`);
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<sitemapindex xmlns="${SITEMAP_XMLNS}">\n${files.join("")}</sitemapindex>\n`
   );
 }
 
@@ -387,6 +607,28 @@ export function leagueCrumbs(name: string, path: string): Crumb[] {
   return [HOME_CRUMB, TOURNAMENTS_CRUMB, { name, path }];
 }
 
+/**
+ * A league page's description while it is indexed (it is indexed only while
+ * a tournament of it can be signed up for: `openLeagues`,
+ * lib/tournament-list-shared.ts). "Bay State Beatdown is a Super Smash Bros.
+ * Ultimate series with 2 tournaments open for registration, 14 in all. See
+ * the dates, sign up, and follow the brackets and results." Built from our
+ * own counts only, like a tournament's: never from the league's About text.
+ */
+export function leagueDescription(l: {
+  name: string;
+  kind: "league" | "series";
+  open: number;
+  size: number;
+  games: readonly string[];
+}): string {
+  const game = l.games.length === 1 ? `${l.games[0]} ` : l.games.length > 1 ? "multi-game " : "esports ";
+  const article = /^[aeiou]/i.test(game) ? "an" : "a";
+  const open = `${l.open} ${l.open === 1 ? "tournament" : "tournaments"} open for registration`;
+  const all = l.size > l.open ? `, ${l.size} in all` : "";
+  return `${l.name.trim().slice(0, 80)} is ${article} ${game}${l.kind} with ${open}${all}. See the dates, sign up, and follow the brackets and results.`;
+}
+
 // ---------------------------------------------------------------------------
 // Tournament pages
 // ---------------------------------------------------------------------------
@@ -401,6 +643,30 @@ export function tournamentTitle(name: string, game: string | null): string {
 }
 
 /**
+ * The title while a tournament can still be signed up for
+ * (`isRegistrationOpen`): "Esports Commons | Sign Up: Rootown Rumble 6,
+ * Akron, OH, Jan 16". By decision (2026-12-27) this replaces the "Results
+ * and Bracket" title for exactly that time: someone who sees an open
+ * tournament in a search result is looking for where and when, and whether
+ * they can still enter. The title goes back to `tournamentTitle` by itself
+ * when registration closes. The place is said only for a venue with a city,
+ * and the day is the Eastern calendar day, like the description's.
+ */
+export function openTournamentTitle(
+  name: string,
+  game: string | null,
+  venue: TournamentVenue,
+  startAt: Date | null,
+): string {
+  const prefix =
+    game && !name.toLowerCase().includes(game.toLowerCase()) ? `${game} – ` : "";
+  const place = venue.kind === "in-person" ? `, ${placeText(venue.city, venue.state)}` : "";
+  // "Jan 16, 2027" without its year: a title is short, and the day is near.
+  const day = startAt ? `, ${formatEasternDate(startAt).replace(/,\s*\d{4}$/, "")}` : "";
+  return `${SITE_NAME} | Sign Up: ${prefix}${name}${place}${day}`;
+}
+
+/**
  * Where a tournament happens, as far as the data honestly says. start.gg's
  * city/country come from the venue address, so a city means in person; FACEIT
  * runs online, and so do our own (internal) tournaments and LeagueOS leagues;
@@ -408,7 +674,18 @@ export function tournamentTitle(name: string, game: string | null): string {
  * no city is left as just that — not claimed as either.
  */
 export type TournamentVenue =
-  | { kind: "in-person"; city: string; state: string | null; country: string | null }
+  | {
+      kind: "in-person";
+      city: string;
+      state: string | null;
+      country: string | null;
+      /** The venue's own name ("The Laboratory") and its address as one
+          line, each as the platform wrote it; absent where it gave none.
+          Read by the Event markup only: a page's description still names
+          the city. */
+      name?: string | null;
+      address?: string | null;
+    }
   | { kind: "country"; country: string }
   | { kind: "online" };
 
@@ -418,8 +695,21 @@ export function tournamentVenue(t: {
   /** The venue's state or province where the platform gave one ("MO"). */
   state?: string | null;
   country: string | null;
+  venueName?: string | null;
+  venueAddress?: string | null;
 }): TournamentVenue {
-  if (t.city) return { kind: "in-person", city: t.city, state: t.state?.trim() || null, country: t.country };
+  if (t.city) {
+    const name = t.venueName?.trim() || null;
+    const address = t.venueAddress?.trim() || null;
+    return {
+      kind: "in-person",
+      city: t.city,
+      state: t.state?.trim() || null,
+      country: t.country,
+      ...(name ? { name } : {}),
+      ...(address ? { address } : {}),
+    };
+  }
   if (t.source === "faceit" || t.source === "commons" || t.source === "leagueos") {
     return { kind: "online" };
   }
@@ -459,7 +749,18 @@ export function tournamentDescription(t: {
   /** "start.gg" / "FACEIT"; null for our own tournaments. */
   platform: string | null;
   entrants: number | null;
+  /** Set while the tournament can still be signed up for: the description
+      then opens by saying so, with the stored closing day where there is
+      one, and ends on signing up instead of on results. */
+  registration?: { closesAt: Date | null } | null;
 }): string {
+  if (t.registration) {
+    const open = t.registration.closesAt
+      ? `Registration is open until ${formatEasternDate(t.registration.closesAt)}.`
+      : "Registration is open.";
+    const rest = tournamentDescription({ ...t, registration: null });
+    return `${open} ${rest.replace(/See the bracket, standings and results\.$/, "Sign up, or see who has entered.")}`;
+  }
   let first = `${t.game ?? "Esports"} tournament`;
   if (t.startAt) first += ` on ${formatEasternDate(t.startAt)}`;
   first += `, ${venueText(t.venue)}.`;

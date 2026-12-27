@@ -211,6 +211,13 @@
       "when": 1798245358993,
       "tag": "0029_motionless_grandmaster",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1798270176640,
+      "tag": "0030_brown_shiva",
+      "breakpoints": true
     }
   ]
 }

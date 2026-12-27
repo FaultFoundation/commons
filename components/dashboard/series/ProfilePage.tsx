@@ -12,12 +12,12 @@ import {
 import { profilePath } from "@/lib/discovery-shared";
 import { getLeagueMoney, getLeagueRecord, getOrganizerRecord } from "@/lib/league";
 import { organizerUsersPath } from "@/lib/discovery-shared";
-import { TOURNAMENT_LAYOUT_COOKIE, asTournamentLayout } from "@/lib/tournaments-shared";
+import { TOURNAMENT_LAYOUT_COOKIE, asTournamentLayout, withoutDiscordSourced } from "@/lib/tournaments-shared";
 import { regionsOf } from "@/lib/regions-shared";
 import { defaultLeagueView, leagueOrganizers, leagueViews } from "@/lib/league-shared";
 import { organizerPagePath } from "@/lib/external-tournaments";
 import { outboundLink } from "@/lib/outbound-links";
-import { SITE_NAME, leagueCrumbs } from "@/lib/seo-shared";
+import { SITE_NAME, leagueCrumbs, leagueDescription, previewMetadata } from "@/lib/seo-shared";
 import { getSeriesProfile } from "@/lib/series-profile";
 import { tournamentCount } from "@/lib/series-status";
 import { getSessionCached } from "@/lib/session";
@@ -27,21 +27,37 @@ import {
   loadOrganizerHistoryEntries,
   loadTournamentEntries,
 } from "@/lib/tournament-entries";
-import { leagueTotalsOf, storedLeagueOf } from "@/lib/tournament-list-shared";
+import { leagueTotalsOf, openLeague, storedLeagueOf } from "@/lib/tournament-list-shared";
 
-// Public (lib/public-paths.ts) but not indexed. Most of these groupings are
-// inferred, revisable suggestions, not verified identity, and every tournament
-// in one is already indexable at its own canonical URL. A LeagueOS league is
-// the platform's own object, so indexing that kind is a decision still to
-// make, not a technical limit. Not disallowed in
-// robots.txt either, or crawlers couldn't see this noindex.
+// Public (lib/public-paths.ts), and indexed only while it is a stored league
+// with a tournament that can still be signed up for (decision 2026-12-27;
+// the rule is `openLeagues`, lib/tournament-list-shared.ts, which the sitemap
+// reads too). Everything else stays noindex: a group the Commons inferred
+// from titles is a revisable suggestion, not verified identity, and circuits
+// and organizer pages are decisions still to make. Every tournament in one
+// is indexable at its own canonical URL either way. Not disallowed in
+// robots.txt, or crawlers couldn't see the noindex.
 export async function profileMetadata(id: string): Promise<Metadata> {
   const series = await getSeriesProfile(id);
+  const title = `${SITE_NAME} | ${series?.profile.name ?? "League"}${series?.kindLabel === "Organization" ? " Tournaments" : ""}`;
+  const league =
+    series && series.kindLabel !== "Organization" && series.kindLabel !== "Circuit"
+      ? openLeague(series.profile.id, withoutDiscordSourced(series.tournaments), Date.now())
+      : null;
+  if (!series || !league) return { title: { absolute: title }, robots: { index: false } };
+  const description = leagueDescription({
+    name: series.profile.name,
+    kind: series.kindLabel === "League" ? "league" : "series",
+    open: league.open,
+    size: league.size,
+    games: league.games,
+  });
+  const canonical = profilePath(league.id);
   return {
-    title: {
-      absolute: `${SITE_NAME} | ${series?.profile.name ?? "League"}${series?.kindLabel === "Organization" ? " Tournaments" : ""}`,
-    },
-    robots: { index: false },
+    title: { absolute: title },
+    description,
+    alternates: { canonical },
+    ...previewMetadata({ title: series.profile.name, description, url: canonical }),
   };
 }
 

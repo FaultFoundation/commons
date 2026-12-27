@@ -47,6 +47,9 @@ function externalEntry(t: ExternalTournamentListItem): TournamentListEntry {
     country: t.country,
     city: t.city,
     registrationClosesAt: t.registrationClosesAt?.getTime() ?? null,
+    // Only where the platform gave one: most rows have neither.
+    registrationOpensAt: t.registrationOpensAt?.getTime(),
+    signUps: t.signUps ?? undefined,
     prizePool: t.prizePool,
     source: t.source,
     sourceTournamentId: t.sourceTournamentId,
@@ -121,6 +124,9 @@ async function buildTournamentEntries(): Promise<TournamentListEntry[]> {
     endsAt: t.endsAt?.getTime() ?? null,
     description: t.description,
     registrationClosesAt: t.registrationClosesAt?.getTime() ?? null,
+    registrationOpensAt: t.registrationOpensAt?.getTime(),
+    // Staff open sign-ups by moving the tournament to this status.
+    signUps: t.status === "registration" ? "open" : undefined,
     academicVerificationRequired: t.academicVerificationRequired,
     game: t.gameName,
     gameLogoUrl: t.gameLogoUrl,
@@ -145,8 +151,8 @@ function parseCached(payload: string): TournamentListEntry[] | null {
     const parsed: unknown = JSON.parse(payload);
     // Earlier snapshots predate broader audience matching, test-name exclusion,
     // the external "cancelled" status, upload dates (`addedAt`) and stored
-    // leagues; rebuild them.
-    if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === 8 && "data" in parsed) {
+    // leagues, and what the platform says about sign-ups; rebuild them.
+    if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === 9 && "data" in parsed) {
       return unpackTournamentEntries(parsed.data as PackedTournamentEntries);
     }
     return null;
@@ -255,7 +261,7 @@ export const loadTournamentList = cache(
     // Best-effort write-back: a cache we failed to store is a slow next request,
     // never a failed one.
     try {
-      const payload = JSON.stringify({ version: 8, data: packTournamentEntries(entries) });
+      const payload = JSON.stringify({ version: 9, data: packTournamentEntries(entries) });
       await getDb()
         .insert(tournamentListCache)
         .values({

@@ -21,7 +21,7 @@ now 308s via `middleware.ts`). `/` stays the public Commons landing page.
 | `/teams/`                      | Teams       | Your teams + create          |
 | `/teams/<teamId>/`             | Teams       | One team: roster, invites, settings, tournaments. External (`provider:id`) ids render the read-only synced view |
 | `/statistics/`                 | Experimental › Statistics | Player Data (Overwatch) + Match Data (cross-provider) tabs |
-| `/tournaments/discovery/<id>/` | —           | One series / organization profile — the shell, showing whatever tournament is current (public, noindex) |
+| `/tournaments/discovery/<id>/` | —           | One series / organization profile — the shell, showing whatever tournament is current (public; noindex unless it is a stored league with registration open) |
 | `/tournaments/discovery/<id>/<tid>/` | —     | One of that series' tournaments, inside the shell (public, noindex) |
 | `/join/<token>/`               | —           | Invite landing (join a team) |
 | `/account/`                    | Account     | Profile / integrations       |
@@ -92,8 +92,8 @@ indexed or measured:
 | `/t/<id>/` | yes | yes — the internal tournament's canonical URL | yes |
 | `/tournaments/` | yes | yes, canonical `/tournaments/` | yes |
 | `/tournaments/?game=<slug>`, `?region=<code>` | yes | yes when exactly one filter has something upcoming (self-canonical); a game+region combination, an empty filter, `GLOBAL` or an unknown slug is noindex | yes (bare path — the filter is dropped) |
-| `/tournaments/<name>-<game>-<source>_<rest>/` | yes | yes; canonical is itself (external) or `/t/<id>/` (internal); Discord-sourced, test-named, missing and draft are noindex. Cancelled ones and ones that ended with no entrants stay indexable, by decision. The old `/tournaments/startgg%3A…/` form 308s here | yes |
-| `/tournaments/discovery/…` | yes | no (noindex, but not disallowed) | yes |
+| `/tournaments/<name>-<game>-<source>_<rest>/` | yes | yes; canonical is itself (external) or `/t/<id>/` (internal); Discord-sourced, test-named, history-only (`listed_only`), missing and draft are noindex. One that can still be signed up for is titled "Esports Commons \| Sign Up: …" until registration closes. Cancelled ones and ones that ended with no entrants stay indexable, by decision. The old `/tournaments/startgg%3A…/` form 308s here | yes |
+| `/tournaments/discovery/…` | yes | only a stored league of two or more tournaments with registration open (self-canonical, in `/sitemap/pages.xml`); every other series, circuit and organizer page is noindex, but not disallowed | yes |
 | `/weekly/` | yes | yes, canonical `/weekly/` (weeks are `#fragments`, one URL) | yes (title "Weekly Roundup"), plus arrivals and every click out of a week |
 | `/join/<token>/`, `/consent/<token>/`, `/f/<id>/` | yes | no | **never** |
 | Every member tab | no | no | **never** |
@@ -460,7 +460,10 @@ Your Matches reads the member's lazily synced `website-sql.external_matches`
 plus Commons tournament entries. Provider rows without an exact time belong in
 Date TBD. Until the match projection has been populated by a schema-v4 scraper
 run and imported, All Matches intentionally falls back to external tournament
-start windows so the calendar degrades rather than disappearing.
+start windows so the calendar degrades rather than disappearing. A chip for a
+single All Matches entry opens that tournament's own page on the Commons; in
+the day popup the tournament's name does, and each row opens the provider's
+page.
 
 ## The template components
 
@@ -1259,8 +1262,15 @@ lazy TTL). Portal conventions specific to this surface:
   30 days for concluded ones, plus immediate refresh after Commons admin writes.
 - **Academic-verification toggle** is on the admin create form and the Game Info
   settings — it gates registration, nothing on Challonge.
-- **Status pills** come from `TOURNAMENT_STATUS_LABELS`. Registration Open and
-  Active are the green "go" pill (`--live`). **Cancelled** is the red pill
+- **Status pills** say the tournament's stage (`tournamentStage`,
+  `lib/tournament-stage.ts`): Announced, Sign Up, Sign Up Closed, Live,
+  Concluded. Sign Up and Live are the green "go" pill (`--live`). The Details
+  panel lists the dates in that order (sign-ups open, sign-ups close, starts,
+  ends), and an Announced tournament with no opening time links to the
+  platform's page instead. A start.gg tournament past its start time is not
+  Live if start.gg, read an hour or more after that, still has no bracket
+  started. `TOURNAMENT_STATUS_LABELS` names the staff
+  lifecycle on the admin pages only. **Cancelled** is the red pill
   (`ff-tcard__status--cancelled`, `ff-thero__status--cancelled`, and
   `ff-badge--cancelled` in the compact table), filed under Concluded. An
   internal tournament gets it from its lifecycle; an external one when the
@@ -1274,7 +1284,11 @@ lazy TTL). Portal conventions specific to this surface:
   page numbers plus a per-page dropdown (12 / 24 / 48 / All) at the bottom
   (`PaginationBar`). Paginating in memory keeps a big catalog off Worker CPU;
   the page resets on any view/filter/size change and clamps so a shrinking list
-  never strands the viewer on an empty page.
+  never strands the viewer on an empty page. On `/tournaments/` the page
+  numbers are links (`?page=2`), so a search engine can follow them and a
+  page can be opened in a new tab; a click still pages in the browser. The
+  pinned Home tile and an organizer's page keep buttons. CLAUDE.md,
+  "Remembered view state", has the rules.
   - **The page arrives with its first view; the list follows.** The whole list
     (about 7,000 tournaments, 5 MB) is not in the page: the server renders the
     hero, the first page of cards and the ongoing section, and the browser then
@@ -1334,7 +1348,10 @@ listed, behind a warning, or blocked".
 
 On a FACEIT tournament the Details panel shows **Entry** and **Forfeits** as
 "Check on FACEIT ↗": FACEIT's API does not return either, and an unknown is
-never shown as "free" or as "no forfeits".
+never shown as "free" or as "no forfeits". A LeagueOS tournament whose stored
+fee is 0 shows **Entry fee** as "Check on LeagueOS ↗" for the same reason:
+LeagueOS answers 0 for every season, so its 0 is never "Free". A league page
+leaves that 0 out of its Entry fee stat.
 
 ### Scores, forfeits and records on an external tournament
 
@@ -1510,7 +1527,8 @@ fast loop or `npm run preview` (:3999) for the production-like Workers
 runtime. A change to a public tournament page also wants a private-window pass:
 `/tournaments/`, a tournament and a series render signed out with Sign in in the
 rail, `/home/` still bounces to `/login/`, and `/robots.txt`, `/sitemap.xml`
-and the page's canonical and robots tags agree (`curl -s <url> | grep -oE
+(the index; the URLs are in `/sitemap/pages.xml`, `/sitemap/open.xml` and
+`/sitemap/closed.xml`) and the page's canonical and robots tags agree (`curl -s <url> | grep -oE
 '<title>[^<]*|rel="canonical"[^>]*|name="robots"[^>]*|application/ld\+json'`).
 Local data is often all in the past, so every filter view reads noindex
 ("nothing upcoming") until a future-dated tournament exists; the indexable case
@@ -1613,7 +1631,7 @@ first, then collegiate relevance, leagues/series, active status, and a nearby
 known registration deadline — never entrant count or banner art as a proxy for
 importance. Raw counts stay visible. Date-only inferred provider statuses are not
 proof that registration is open; the deadline signal only uses a known future
-closing timestamp. (There is no separate `/tournaments/featured/` page — an
+closing timestamp the platform does not contradict (`signUps`). (There is no separate `/tournaments/featured/` page — an
 earlier "Featured discovery" entry point was removed; the ranking is the hero.)
 
 `lib/discovery-audience.ts` owns audience evidence, consumed by the shared rules.
@@ -1691,12 +1709,12 @@ exclude them, and all three read the one rule in `lib/tournaments-shared.ts`
 | ------- | --- |
 | `/tournaments/` | `withoutDiscordSourced` in `app/(dashboard)/tournaments/page.tsx`, before the panel, so counts, filters, pagination and the featured hero all ignore them |
 | Home board | `withoutDiscordSourced` on the `tournaments` source in `lib/home.ts` — one filter for both the pinned Tournaments tile (literally the same panel the tab mounts) and At a Glance's active list, so the board can't disagree with the tab |
-| `/sitemap.xml` | `withoutDiscordSourced` in `app/sitemap.ts`; their detail pages are also noindex |
+| `/sitemap.xml` and its files | `withoutDiscordSourced` in `app/sitemap/[file]/route.ts`; their detail pages are also noindex |
 | `/schedule/` calendar | `listUpcomingExternalScheduleEntries` (`lib/external-tournaments.ts`) had an explicit `\|\| source === "discord"` escape hatch on **both** its layers — the match rows and the no-matches-yet start-date entries. Both are gone, so `discord` now falls out with every other non-`SCHEDULE_PROVIDERS` source |
 
 The one place besides the Series tab that still shows them is a **league page**
 (`/tournaments/discovery/<id>/`): a Discord tournament that belongs to a series
-is part of that series. League pages are public by URL (noindex); the Series
+is part of that series. League pages are public by URL (noindex unless a stored league with registration open); the Series
 tab and a tournament's Details panel link to them. A Discord tournament's own detail page also still
 renders, since the Series tab's cards have to open somewhere; it is noindex.
 
@@ -1735,6 +1753,32 @@ Checked 2026-12-22 at phone and desktop width, with long test names: home,
 Tournaments, Schedule, Weekly Roundup, a league page, a tournament page and
 sign-in. The local data is thin, so a name that only real data makes long can
 still slip through: when one is found, add its class to the shared clamp.
+
+#### Long reading text: the Rules tab
+
+Reading text is never shortened, but a tab that is nothing else can be
+several screens long, so the Rules tab of a tournament is the pattern for it:
+
+- **One bubble for each set of rules**, stacked full width, each titled for
+  what it is ("Tournament Rules", "Rules: {event}", "Match Rules", a
+  rulebook's own name; just "Rules" when there is one). The title is
+  interface text, so it follows the two-row rule.
+- **A long one opens folded** to about a screen's worth, faded at the bottom,
+  with "Show all rules" at the left edge under the text and "Posted on
+  {platform} ↗" at the right edge of the same row. Symmetry: the row runs
+  the bubble's full width at every size, so the two ends line up with the
+  bubble's own edges. "Show less" folds it again and brings the bubble's top
+  back into view. Nothing is removed from the page when folded.
+- **The text column is 68 characters wide**, the About section's width,
+  whatever the bubble's width. A table sits in that column in its own
+  rounded box and scrolls sideways inside it on a phone, so it never widens
+  the page.
+- Headings inside rules text are smaller than the bubble's title, so the
+  title stays the largest thing in the bubble.
+
+Use `RulesFold` (`components/dashboard/tournaments/RulesFold.tsx`) for
+another long text on a page that has other things on it; do not cut the
+text or put it behind a popup.
 
 #### Organizer pages
 

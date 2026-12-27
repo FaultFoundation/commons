@@ -1,5 +1,6 @@
 import { inferAudience } from "@/lib/discovery-audience";
 import { canonicalRegionKey, regionKeys } from "@/lib/regions-shared";
+import type { SignUpAnswer } from "@/lib/tournament-stage";
 
 /** Pure discovery rules. Unknown is a first-class value, never "not collegiate". */
 export type DiscoveryFacts = {
@@ -350,6 +351,7 @@ export const STARTS_WITHIN_DAYS = ["7", "30", "90"] as const;
 type FacetEntry = DiscoverySource & {
   discovery?: DiscoveryMetadata;
   registrationClosesAt?: number | null;
+  signUps?: SignUpAnswer | null;
 };
 
 const NO_GAMES: ReadonlySet<string> = new Set();
@@ -371,9 +373,12 @@ function startsWithin(t: FacetEntry, days: number, now: number): boolean {
   );
 }
 
-function closingSoon(t: FacetEntry, now: number): boolean {
+/** Sign-ups close within three days, and the platform doesn't say they are
+    shut already (lib/tournament-stage.ts). */
+function closingSoon(t: Pick<FacetEntry, "registrationClosesAt" | "signUps">, now: number): boolean {
   return Boolean(
-    t.registrationClosesAt &&
+    (t.signUps ?? "open") === "open" &&
+      t.registrationClosesAt &&
       t.registrationClosesAt > now &&
       t.registrationClosesAt <= now + 72 * 3600000,
   );
@@ -726,6 +731,7 @@ export function discoveryScore(
     featured: boolean;
     status: string;
     registrationClosesAt?: number | null;
+    signUps?: SignUpAnswer | null;
   },
   now: number,
 ): number {
@@ -735,10 +741,6 @@ export function discoveryScore(
     (t.discovery?.competition === "league" ? 20 : 0) +
     (t.discovery?.seriesId ? 10 : 0) +
     (t.status === "active" ? 5 : 0) +
-    (t.registrationClosesAt &&
-    t.registrationClosesAt > now &&
-    t.registrationClosesAt < now + 72 * 3600000
-      ? 15
-      : 0)
+    (closingSoon(t, now) ? 15 : 0)
   );
 }

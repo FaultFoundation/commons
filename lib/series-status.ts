@@ -1,7 +1,8 @@
+import { isGoStage, TOURNAMENT_STAGE_LABELS, tournamentStage, type StageFacts, type TournamentStage } from "@/lib/tournament-stage";
+
 /** What the lifecycle reads off one tournament row. */
-type SeriesEvent = {
+type SeriesEvent = StageFacts & {
   id?: string;
-  status: string;
   source?: string | null;
   sourceTournamentId?: string | null;
   endsAt?: number | null;
@@ -63,13 +64,21 @@ export function seriesStatus(events: SeriesEvent[], now: number) {
   const total = tournamentCount(events);
   const done = total - open.size - openUnkeyed;
   const concluded = events.length > 0 && done === total;
-  const live = statuses.includes("active");
-  const registering = statuses.includes("registration");
+  // The furthest-along thing a visitor can act on: one that is live, else one
+  // to sign up for, else one about to start, else one only announced.
+  const stages = new Set(
+    events.flatMap((event, index) =>
+      statuses[index] === "completed" ? [] : [tournamentStage({ ...event, status: statuses[index] }, now)],
+    ),
+  );
+  const stage: TournamentStage = concluded
+    ? "concluded"
+    : ((["live", "signup", "signup_closed"] as const).find((s) => stages.has(s)) ?? "announced");
   return {
     done,
     total,
     concluded,
-    status: concluded ? "Concluded" : live ? "Live" : registering ? "Registration open" : "Upcoming",
-    statusLive: live || registering,
+    status: TOURNAMENT_STAGE_LABELS[stage],
+    statusLive: isGoStage(stage),
   };
 }

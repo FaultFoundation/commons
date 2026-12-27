@@ -123,6 +123,10 @@ The Details panel also reads more of `0020` (drizzle-cen `0021`):
 `registration_opens_at`, `checkin_starts_at`, `entrant_cap`, `entry_fee`,
 `currency`, and `ext_events.entry_fee`, `team_size_min`, `team_size_max`. A
 fee of 0 is the provider saying free; NULL is unknown and is shown as nothing.
+LeagueOS is the exception: its API answers 0 for every season, the ones that
+charge included, so its 0 is read as not stated (`zeroFeeUnstated`,
+lib/tournaments-shared.ts) and the page shows "Check on LeagueOS" for it. The
+stored 0 is left as it is.
 
 Not mirrored, because nothing here reads them: `league_sources` (the platform
 records a league is made of), `league_organizers`, `match_evidence` (the
@@ -146,7 +150,7 @@ change, coerced on read):
 | `organizers`, `organizer_accounts`, `tournament_helpers` (0034) | The organizer above its platform accounts. `organizers`: one real-world organizer, `id` is the public number (/users/; seven digits since scraper migration `0035`, which added 1,000,000 to every number given out before it, so an old four-digit address is answered by adding the same), `kind`, `primary_account_id` (whose name and art a page shows), `status`, `merged_into` (the organizer it became part of; its address redirects). `organizer_accounts`: which organizer an account belongs to (`account_id` is the key, `organizer_id`). `tournament_helpers`: an account the platform lists as staff on a tournament another account created (`id`, `tournament_id` to `tournaments`, `organizer_id` to `ext_organizers`); the creator is only `tournaments.organizer_id`. Mirrored as read (lib/organizers.ts, `listOrganizerHelped`). The scraper's `organizer_identifiers`, `organizer_matches` and `organizer_match_evidence` are not read by a page and not mirrored |
 | `ext_rulebooks`, `ext_tournament_rulebooks` (0033) | A platform's rules document with an id of its own (a LeagueOS rulebook: `id` `<source>:<rulebook id>`, `name`, `body` markdown; also `source`, `organizer_id`, `game_id`, `revisions_json`, not mirrored) and the link table saying which tournament rows use it (`id`, `tournament_id`, `rulebook_id`). Every link table-level. Mirrored as far as the Rules tab reads |
 | `ext_tournaments` (0032) | `listed_only`: 1 on a row the scraper's history pass stored from an organizer's list of owned tournaments, for one that had already ended (tile data only). Mirrored: the main list leaves these rows out and the organizer's page reads them |
-| `ext_events` | `start_at`, `is_online`, `entry_fee` (start.gg charges per event), `team_size_min`, `team_size_max`, `rules`, `prizes_json` (start.gg's per-place payouts), `details_json` |
+| `ext_events` | `start_at`, `is_online`, `entry_fee` (start.gg charges per event), `team_size_min`, `team_size_max`, `rules`, `prizes_json` (start.gg's per-place payouts), `details_json` (mirrored since drizzle-cen `0030`, read for one key: `matchRulesMarkdown`, a start.gg event's match rules, which the Rules tab shows after the event's own rules; `eventMatchRules` in `lib/external-tournaments.ts`. Nothing else in it is read) |
 | `ext_matches` | `started_at`, `finished_at` (the match's own stamps; `scheduled_at` stays where the calendar puts it), `best_of`, `games_json` (`[{n,winner,s1,s2,map}]`: FACEIT and LeagueOS maps; start.gg games are not collected, see the scraper's startgg.ts) |
 | `ext_standings` | `seed` (start.gg) |
 | `ext_organizers` (new) | One row per organizer account: name, profile link, logo, banner, description, `links_json`, follower count, `stats_json`. Read by the league page for a LeagueOS league (above); the planned organizer page's table |

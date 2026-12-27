@@ -433,8 +433,11 @@ test("the page facts are what the provider states, and an unknown fee is never f
       INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, start_at, updated_at, is_online, venue_name, venue_address, entrant_cap, registration_opens_at)
         VALUES ('startgg:1', 'startgg', '1', 'Paid', 'Overwatch', 1000, 2000, 0, 'Arena', '1 Main St', 64, 5000),
                ('startgg:2', 'startgg', '2', 'Unknown', 'Overwatch', 1000, 2000, NULL, NULL, NULL, NULL, NULL),
-               ('leagueos:x:3', 'leagueos', 'x:3', 'Free', 'Overwatch', 1000, 2000, 1, NULL, NULL, NULL, NULL);
-      UPDATE ext_tournaments SET entry_fee = 0 WHERE id = 'leagueos:x:3';
+               ('leagueos:x:3', 'leagueos', 'x:3', 'Zero', 'Overwatch', 1000, 2000, 1, NULL, NULL, NULL, NULL),
+               ('leagueos:x:4', 'leagueos', 'x:4', 'Amount', 'Overwatch', 1000, 2000, 1, NULL, NULL, NULL, NULL),
+               ('startgg:5', 'startgg', '5', 'Free', 'Overwatch', 1000, 2000, NULL, NULL, NULL, NULL, NULL);
+      UPDATE ext_tournaments SET entry_fee = 0 WHERE id IN ('leagueos:x:3', 'startgg:5');
+      UPDATE ext_tournaments SET entry_fee = 25, currency = 'USD' WHERE id = 'leagueos:x:4';
       INSERT INTO ext_events (id, tournament_id, source_event_id, name, entry_fee, team_size_min, team_size_max)
         VALUES ('startgg:1:a', 'startgg:1', 'a', 'Singles', 0, 1, 1), ('startgg:1:b', 'startgg:1', 'b', 'Teams', 10, 5, 5),
                ('startgg:2:a', 'startgg:2', 'a', 'Main', NULL, NULL, NULL);
@@ -445,13 +448,19 @@ test("the page facts are what the provider states, and an unknown fee is never f
     const f = cenFixture(sqlite);
     const facts = async (id) => plain((await f.readExternalTournament(id)).facts);
     eq(await facts("startgg:1"), {
-      online: false, venue: "Arena, 1 Main St", fee: { min: 0, max: 10, currency: null }, teamSize: { min: 1, max: 5 },
+      online: false, venue: "Arena, 1 Main St", venueName: "Arena", venueAddress: "1 Main St", fee: { min: 0, max: 10, currency: null }, feeUnstated: false, teamSize: { min: 1, max: 5 },
       entrantCap: 64, registrationOpensAt: new Date(5000).toISOString(), checkinStartsAt: null,
       prizes: [{ event: "Teams", places: [{ placement: 1, amount: 35, percent: 60, unit: "CAD" }, { placement: 2, amount: null, percent: 30, unit: "CAD" }] }],
     });
     // Nothing stated: nothing known. Not free, not online.
-    eq(await facts("startgg:2"), { online: null, venue: null, fee: null, teamSize: null, entrantCap: null, registrationOpensAt: null, checkinStartsAt: null, prizes: [] });
-    eq((await facts("leagueos:x:3")).fee, { min: 0, max: 0, currency: null }, "0 is the provider saying free");
+    eq(await facts("startgg:2"), { online: null, venue: null, venueName: null, venueAddress: null, fee: null, feeUnstated: false, teamSize: null, entrantCap: null, registrationOpensAt: null, checkinStartsAt: null, prizes: [] });
+    // LeagueOS answers 0 for every season, the ones that charge included: its
+    // 0 is no fee at all, flagged so the page links to LeagueOS for it. An
+    // amount from LeagueOS is an amount, and start.gg's 0 still says free.
+    const fee = async (id) => { const { fee, feeUnstated } = await facts(id); return { fee, feeUnstated }; };
+    eq(await fee("leagueos:x:3"), { fee: null, feeUnstated: true });
+    eq(await fee("leagueos:x:4"), { fee: { min: 25, max: 25, currency: "USD" }, feeUnstated: false });
+    eq(await fee("startgg:5"), { fee: { min: 0, max: 0, currency: null }, feeUnstated: false });
   } finally {
     sqlite.close();
   }
@@ -467,7 +476,55 @@ test("before the scraper's league tables exist a start.gg tournament still opens
     const detail = await cenFixture(sqlite).readExternalTournament("startgg:500:g1");
     eq([detail.name, detail.league], ["Week 1", null]);
     // The page facts are not in this cen-sql either: all unknown.
-    eq(detail.facts, { online: null, venue: null, fee: null, teamSize: null, entrantCap: null, registrationOpensAt: null, checkinStartsAt: null, prizes: [] });
+    eq(detail.facts, { online: null, venue: null, venueName: null, venueAddress: null, fee: null, feeUnstated: false, teamSize: null, entrantCap: null, registrationOpensAt: null, checkinStartsAt: null, prizes: [] });
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("a public schedule entry names its tournament's Commons page beside the provider's", async () => {
+  const sqlite = cenSqlite();
+  try {
+    const day = 86_400_000;
+    const soon = Date.now() + 3 * day;
+    sqlite.prepare(`
+      INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, start_at, end_at, updated_at, url, listed_only)
+        VALUES ('startgg:1:g2', 'startgg', '1', 'Winter Clash', 'Overwatch', ?, ?, ?, 'https://www.start.gg/tournament/winter-clash', NULL),
+               ('startgg:3:g2', 'startgg', '3', 'Bracket Night', 'Overwatch', ?, ?, ?, 'https://www.start.gg/tournament/bracket-night', NULL),
+               ('startgg:5:g2', 'startgg', '5', 'Old Tile', 'Overwatch', ?, ?, ?, 'https://www.start.gg/tournament/old-tile', 1)
+    `).run(soon, soon + day, soon, soon, soon + day, soon, soon, soon + day, soon);
+    sqlite.exec(`
+      INSERT INTO ext_events (id, tournament_id, source_event_id, name, state)
+        VALUES ('startgg:3:g2:e', 'startgg:3:g2', 'e', 'Main', 'CREATED'), ('startgg:5:g2:e', 'startgg:5:g2', 'e', 'Main', 'CREATED');
+    `);
+    sqlite.prepare(`
+      INSERT INTO ext_matches (id, event_id, source_match_id, scheduled_at, state, round, entrant_1_name, entrant_2_name, url)
+        VALUES ('startgg:3:g2:e:m', 'startgg:3:g2:e', 'm', ?, '1', 'Round 1', 'Blue', 'Gold', 'https://www.start.gg/tournament/bracket-night/set/9'),
+               ('startgg:5:g2:e:m', 'startgg:5:g2:e', 'm', ?, '1', 'Round 1', 'Red', 'Teal', NULL)
+    `).run(soon, soon);
+    const f = cenFixture(sqlite);
+    const entries = await f.listUpcomingExternalScheduleEntries();
+    const byId = Object.fromEntries(entries.map((e) => [e.id, plain({ url: e.url, href: e.href, tournamentHref: e.tournamentHref })]));
+    eq(byId, {
+      // No match yet: the tournament's start date, with both of its pages.
+      "public:startgg:1:g2": {
+        url: "https://www.start.gg/tournament/winter-clash",
+        href: null,
+        tournamentHref: "/tournaments/winter-clash-overwatch-startgg_1_g2/",
+      },
+      // A match keeps its own provider link and gains its tournament's page.
+      "public:startgg:3:g2:e:m": {
+        url: "https://www.start.gg/tournament/bracket-night/set/9",
+        href: null,
+        tournamentHref: "/tournaments/bracket-night-overwatch-startgg_3_g2/",
+      },
+      // A tournament kept off the list (an organizer's history tile) is not linked from here.
+      "public:startgg:5:g2:e:m": {
+        url: "https://www.start.gg/tournament/old-tile",
+        href: null,
+        tournamentHref: null,
+      },
+    });
   } finally {
     sqlite.close();
   }
@@ -555,10 +612,186 @@ test("a start.gg game row counts its own events' entrants, not the whole tournam
   assert.equal(pureLib.rowEntrants("faceit:abc", 32, [16]), 32);
 });
 
-test("rules are the tournament's own text, then each event's that differs", () => {
+test("rules are the tournament's own text, then each event's that differs, then match rules", () => {
   eq(pureLib.tournamentRules("Be kind.", [{ name: "Singles", rules: "Be kind." }, { name: "Doubles", rules: "Teams of two." }, { name: "Crews", rules: null }]), [
-    { title: null, text: "Be kind." },
-    { title: "Doubles", text: "Teams of two." },
+    { kind: "tournament", title: null, text: "Be kind." },
+    { kind: "event", title: "Doubles", text: "Teams of two." },
   ]);
   eq(pureLib.tournamentRules(null, []), []);
+  // Match rules come after every event's own. An organizer who pasted one
+  // text into two fields gets it once, under the first name it had.
+  eq(
+    pureLib.tournamentRules("Be kind.", [
+      { name: "Singles", rules: "Best of 3.", matchRules: "Lobby: private." },
+      { name: "Doubles", rules: null, matchRules: " Best of 3. " },
+      { name: " ", rules: null, matchRules: "Stage list: all." },
+    ]),
+    [
+      { kind: "tournament", title: null, text: "Be kind." },
+      { kind: "event", title: "Singles", text: "Best of 3." },
+      { kind: "match", title: "Singles", text: "Lobby: private." },
+      { kind: "match", title: null, text: "Stage list: all." },
+    ],
+  );
+});
+
+test("an event's match rules are read from its details, and from nothing else", () => {
+  const { eventMatchRules } = pureLib;
+  assert.equal(eventMatchRules(JSON.stringify({ slug: "x", matchRulesMarkdown: "## Game Settings\n* 3v3 " })), "## Game Settings\n* 3v3");
+  assert.equal(eventMatchRules(JSON.stringify({ slug: "x" })), null);
+  assert.equal(eventMatchRules(JSON.stringify({ matchRulesMarkdown: "  " })), null);
+  assert.equal(eventMatchRules(JSON.stringify({ matchRulesMarkdown: 5 })), null);
+  // D1 answers a column the database lacks with the column's own name.
+  assert.equal(eventMatchRules("details_json"), null);
+  for (const value of [null, undefined, "", "not json", "[1]", "{broken", 7]) assert.equal(eventMatchRules(value), null);
+});
+
+test("the Rules tab reads rules, match rules and the rulebook a tournament points at", async () => {
+  const sqlite = cenSqlite();
+  try {
+    sqlite.exec(`
+      INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, start_at, updated_at, rules)
+        VALUES ('startgg:7:g14', 'startgg', '7', 'Rocket Rush', 'Rocket League', 1000, 2000, 'Be on time.'),
+               ('leagueos:l:s', 'leagueos', 'l:s', 'Canyon Conference', 'Rocket League', 1000, 2000, NULL),
+               ('leagueos:l:t', 'leagueos', 'l:t', 'Mesa Conference', 'Rocket League', 1000, 2000, NULL);
+      INSERT INTO ext_events (id, tournament_id, source_event_id, name, rules)
+        VALUES ('startgg:7:g14:a', 'startgg:7:g14', 'a', '3v3', 'Rosters lock at check-in.');
+      INSERT INTO ext_rulebooks (id, name, body) VALUES ('leagueos:book', 'Fall 2026 Rulebook', '# HD80 Rulebook'), ('leagueos:empty', 'Draft', '  ');
+      INSERT INTO ext_tournament_rulebooks (id, tournament_id, rulebook_id)
+        VALUES ('1', 'leagueos:l:s', 'leagueos:book'), ('2', 'leagueos:l:t', 'leagueos:empty');
+    `);
+    sqlite.prepare("UPDATE ext_events SET details_json = ? WHERE id = 'startgg:7:g14:a'").run(JSON.stringify({ type: 5, matchRulesMarkdown: "Arena: DFH Stadium" }));
+    const f = cenFixture(sqlite);
+    eq(plain((await f.readExternalTournament("startgg:7:g14")).rules), [
+      { kind: "tournament", title: null, text: "Be on time." },
+      { kind: "event", title: "3v3", text: "Rosters lock at check-in." },
+      { kind: "match", title: "3v3", text: "Arena: DFH Stadium" },
+    ]);
+    eq(plain((await f.readExternalTournament("leagueos:l:s")).rules), [{ kind: "rulebook", title: "Fall 2026 Rulebook", text: "# HD80 Rulebook" }]);
+    // A rulebook with nothing in it is not a set of rules.
+    eq(plain((await f.readExternalTournament("leagueos:l:t")).rules), []);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("a cen-sql from before the event details column still opens, with no match rules", async () => {
+  // The mirror as it stood before drizzle-cen 0030 added ext_events.details_json.
+  const strict = cenSqlite("0029");
+  const lenient = cenSqlite("0029", true);
+  try {
+    for (const sqlite of [strict, lenient]) {
+      assert.ok(!columnsOf(sqlite, "ext_events").includes("details_json"));
+      sqlite.exec(`
+        INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, start_at, updated_at, rules)
+          VALUES ('startgg:7:g14', 'startgg', '7', 'Rocket Rush', 'Rocket League', 1000, 2000, 'Be on time.');
+        INSERT INTO ext_events (id, tournament_id, source_event_id, name, rules)
+          VALUES ('startgg:7:g14:a', 'startgg:7:g14', 'a', '3v3', 'Rosters lock at check-in.');
+      `);
+    }
+    // D1's reading (the column's name comes back as its value): the rules the
+    // database does hold are shown, and "details_json" is nobody's match rules.
+    eq(plain((await cenFixture(lenient).readExternalTournament("startgg:7:g14")).rules), [
+      { kind: "tournament", title: null, text: "Be on time." },
+      { kind: "event", title: "3v3", text: "Rosters lock at check-in." },
+    ]);
+    // A strict SQLite fails the read of the newest columns and falls back to
+    // the oldest selection, which has no rules at all; the page still opens.
+    const detail = await cenFixture(strict).readExternalTournament("startgg:7:g14");
+    eq([detail.name, plain(detail.rules)], ["Rocket Rush", []]);
+  } finally {
+    strict.close();
+    lenient.close();
+  }
+});
+
+test("a set of rules is headed by what it is, then whose", () => {
+  const { ruleSectionTitle } = view;
+  const own = { kind: "tournament", title: null, text: "a" };
+  const singles = { kind: "event", title: "Singles", text: "b" };
+  const unnamed = { kind: "event", title: null, text: "c" };
+  const match = { kind: "match", title: "Singles", text: "d" };
+  const match2 = { kind: "match", title: "Doubles", text: "e" };
+  const book = { kind: "rulebook", title: "Fall 2026 Rulebook", text: "f" };
+  const titles = (all) => all.map((section) => ruleSectionTitle(section, all));
+  // One set on the tab: it is just the rules.
+  eq(titles([own]), ["Rules"]);
+  eq(titles([singles]), ["Rules"]);
+  // Several: the kind first, so a name cut to two rows still tells them apart.
+  eq(titles([own, singles, unnamed, match]), ["Tournament Rules", "Rules: Singles", "Event Rules", "Match Rules"]);
+  eq(titles([singles, match, match2]), ["Rules: Singles", "Match Rules: Singles", "Match Rules: Doubles"]);
+  eq(titles([match]), ["Match Rules"]);
+  // A rulebook keeps the name its league gave it.
+  eq(titles([book]), ["Fall 2026 Rulebook"]);
+  eq(titles([{ ...book, title: null }]), ["Rules"]);
+  eq(titles([own, { ...book, title: null }]), ["Tournament Rules", "Rulebook"]);
+});
+
+test("rules open folded past about a screen of text, by length or by lines", () => {
+  const { rulesTextIsLong, RULES_FOLD_CHARS, RULES_FOLD_LINES } = view;
+  assert.equal(rulesTextIsLong("3 stock, 7 minutes."), false);
+  assert.equal(rulesTextIsLong("x".repeat(RULES_FOLD_CHARS)), false);
+  assert.equal(rulesTextIsLong("x".repeat(RULES_FOLD_CHARS + 1)), true);
+  // A stage list is short in characters and long on the page.
+  assert.equal(rulesTextIsLong(Array.from({ length: RULES_FOLD_LINES }, () => "- a").join("\n")), false);
+  assert.equal(rulesTextIsLong(Array.from({ length: RULES_FOLD_LINES + 1 }, () => "- a").join("\n")), true);
+});
+
+test("what the platform says about sign-ups is read for the page and the list alike", async () => {
+  // Every mirror migration, on D1's lenient quoting. The mirror has no
+  // ext_tournaments.details_json; the scraper's own migration adds it.
+  const sqlite = cenSqlite("9999", true);
+  const hour = 3_600_000, now = Date.now(), start = now + 72 * hour;
+  try {
+    const add = sqlite.prepare(`INSERT INTO ext_tournaments
+      (id, source, source_tournament_id, name, game, start_at, registration_opens_at, registration_closes_at, num_attendees, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const row = (id, { opens = null, closes = start - hour, entered = 0 } = {}) => {
+      const [source, sid] = id.split(":");
+      add.run(id, source, sid, id, id, start, opens, closes, entered, now);
+    };
+    row("startgg:1:g1"); row("startgg:2:g1", { entered: 13 }); row("startgg:2:g2", { entered: 13 });
+    row("startgg:3:g1"); row("startgg:4:g1"); row("faceit:5", { opens: now - hour });
+    row("faceit:6", { opens: now - hour }); row("leagueos:7", { opens: now + hour });
+
+    // Before the column exists entrants and the dates still answer, and
+    // nothing fails.
+    const early = await cenFixture(sqlite).readExternalTournament("startgg:2:g1");
+    eq([early.signUps, early.registrationClosesAt.getTime()], ["open", start - hour]);
+
+    sqlite.exec("ALTER TABLE ext_tournaments ADD details_json TEXT");
+    const say = (id, details) => sqlite.prepare("UPDATE ext_tournaments SET details_json = ? WHERE id = ?")
+      .run(typeof details === "string" ? details : JSON.stringify(details), id);
+    say("startgg:1:g1", { isRegistrationOpen: true, eventRegistrationClosesAt: Math.floor((now + hour) / 1000) });
+    for (const game of ["g1", "g2"]) say(`startgg:2:${game}`, { isRegistrationOpen: false });
+    say("startgg:3:g1", { isRegistrationOpen: false });
+    say("startgg:4:g1", "not json");
+    // start.gg's own answer missing: entrants are the evidence.
+    row("startgg:8:g1", { entered: 5 });
+    // Due to have started two days ago, and read since with no bracket begun.
+    row("startgg:9:g1", { entered: 5 });
+    sqlite.prepare("UPDATE ext_tournaments SET start_at = ?, end_at = ?, refreshed_at = ? WHERE id = 'startgg:9:g1'")
+      .run(now - 48 * hour, now + hour, now - hour);
+    sqlite.prepare("INSERT INTO ext_events (id, tournament_id, source_event_id, name, state) VALUES ('startgg:9:e', 'startgg:9:g1', 'e', 'Singles', 'CREATED')").run();
+    say("faceit:5", { subscriptions_locked: true, join_checks: { join_policy: "public" } });
+    say("faceit:6", { subscriptions_locked: false, join_checks: { join_policy: "public" } });
+
+    const f = cenFixture(sqlite);
+    const want = {
+      "startgg:1:g1": "open", "startgg:2:g1": "closed", "startgg:2:g2": "closed", "startgg:3:g1": "unopened",
+      "startgg:4:g1": "unopened", "startgg:8:g1": "open", "faceit:5": "unopened", "faceit:6": null, "leagueos:7": null,
+    };
+    const list = new Map((await f.listExternalTournaments()).map((t) => [t.id, t]));
+    for (const [id, answer] of Object.entries(want)) {
+      assert.equal(list.get(id).signUps, answer, `list ${id}`);
+      assert.equal((await f.readExternalTournament(id)).signUps, answer, `page ${id}`);
+    }
+    assert.equal(list.get("startgg:9:g1").status, "registration");
+    assert.equal((await f.readExternalTournament("startgg:9:g1")).status, "registration");
+    // start.gg closes entry to its events before the tournament's own time.
+    assert.equal(list.get("startgg:1:g1").registrationClosesAt.getTime(), Math.floor((now + hour) / 1000) * 1000);
+    assert.equal(list.get("leagueos:7").registrationOpensAt.getTime(), now + hour);
+  } finally {
+    sqlite.close();
+  }
 });

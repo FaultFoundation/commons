@@ -30,7 +30,6 @@ import {
 } from "@/lib/tournaments";
 import {
   TOURNAMENT_FORMAT_LABELS,
-  TOURNAMENT_STATUS_LABELS,
   isRegistrationOpen,
   tournamentPath,
   tournamentShareText,
@@ -38,6 +37,7 @@ import {
   type SnapshotMatch,
   type SnapshotParticipant,
 } from "@/lib/tournaments-shared";
+import { isGoStage, TOURNAMENT_STAGE_LABELS, tournamentStage } from "@/lib/tournament-stage";
 import { outboundLink } from "@/lib/outbound-links";
 
 /** Sum a Challonge scores_csv ("3-1,2-3,3-0") into set wins per side, as display
@@ -165,8 +165,16 @@ export async function InternalTournamentView({
     tournament.registrationOpensAt?.getTime() ?? null,
     tournament.registrationClosesAt?.getTime() ?? null,
   );
-  const live =
-    tournament.status === "registration" || tournament.status === "active";
+  const stage = tournamentStage(
+    {
+      status: tournament.status,
+      registrationOpensAt: tournament.registrationOpensAt?.getTime(),
+      registrationClosesAt: tournament.registrationClosesAt?.getTime(),
+      // Staff open sign-ups by moving the tournament to this status.
+      signUps: tournament.status === "registration" ? "open" : null,
+    },
+    Date.now(),
+  );
 
   // The public share link (short, no slug), absolute so share intents work.
   const shareUrl = `https://${host}${tournamentPath(tournament.id)}`;
@@ -212,9 +220,9 @@ export async function InternalTournamentView({
       >
         <div className="ff-thero__head">
           <span
-            className={`ff-thero__status${live ? " ff-thero__status--live" : tournament.status === "cancelled" ? " ff-thero__status--cancelled" : ""}`}
+            className={`ff-thero__status${isGoStage(stage) ? " ff-thero__status--live" : stage === "cancelled" ? " ff-thero__status--cancelled" : ""}`}
           >
-            {TOURNAMENT_STATUS_LABELS[tournament.status] ?? tournament.status}
+            {TOURNAMENT_STAGE_LABELS[stage]}
           </span>
           {/* The page's one h1. */}
           <TwoRows as="h1" className="ff-thero__title" text={tournament.name} />

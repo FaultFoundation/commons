@@ -75,6 +75,13 @@ export type ScheduleEntry = {
   /** Internal Commons tournament view (e.g. /tournaments/<id>/). When set, the
       row clicks into our branded view instead of linking out. */
   href: string | null;
+  /** The Commons page of the tournament this entry belongs to, where the
+      entry keeps its own link out as well (the public calendar: `url` is the
+      provider's page, this is ours). A calendar chip opens this page, as a
+      plain link a search engine can follow, and the day popup gives both:
+      the tournament's name leads here, each row to the provider. Unset: the
+      entry has no Commons page, or `href` already is it. */
+  tournamentHref?: string | null;
   /** Stable key that groups many matches of the SAME tournament into one
       calendar chip (a busy tournament otherwise clogs a day). Unset → the entry
       stands on its own. `groupTitle` is the combined chip's label. */

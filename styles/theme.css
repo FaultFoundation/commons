@@ -4324,11 +4324,24 @@ a.ff-dash__link--brand:hover {
     border-color var(--ff-transition),
     background var(--ff-transition);
 }
-.ff-pager__btn:hover:not(:disabled) {
+/* On the /tournaments/ page each control is a link to that page's address
+   (TournamentList.tsx `PagerControl`), and an arrow with nowhere to go is a
+   span. Both are drawn exactly as the button is: a button centres its label
+   and sizes by its border box without being asked, a link does neither. */
+a.ff-pager__btn,
+span.ff-pager__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  text-decoration: none;
+}
+.ff-pager__btn:hover:not(:disabled):not([aria-disabled="true"]) {
   color: #fff;
   border-color: rgba(255, 255, 255, 0.3);
 }
-.ff-pager__btn:disabled {
+.ff-pager__btn:disabled,
+.ff-pager__btn[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
 }
@@ -4405,7 +4418,7 @@ a.ff-dash__link--brand:hover {
   font-weight: 700;
   white-space: nowrap;
 }
-/* "Registration Open" and "Active" read as go-states, so they're green rather
+/* "Sign Up" and "Live" read as go-states, so they're green rather
    than the yellow accent (which we reserve for the current-view/selected UI). */
 .ff-tcard__status--live {
   background: var(--ff-ok);
@@ -4740,7 +4753,8 @@ a.ff-dash__link--brand:hover {
 .ff-rr-sched__name,
 .ff-swiss-row__name,
 .ff-entry__name,
-.ff-hw-row__title {
+.ff-hw-row__title,
+.ff-rulesbubble .ff-bubble__title {
   display: -webkit-box;
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -4761,14 +4775,80 @@ a.ff-dash__link--brand:hover {
 .ff-orgcard--banner .ff-orgcard__name,
 .ff-stat__value,
 .ff-dialog__title,
-.ff-daypop__title {
+.ff-daypop__title,
+.ff-rulesbubble .ff-bubble__title {
   line-height: 1.25;
   padding-bottom: 0.06em;
 }
-/* The Rules tab: the provider's rules text, a section per event that has
-   its own. */
-.ff-trules { display: flex; flex-direction: column; gap: 22px; }
-.ff-trules__title { margin: 0 0 8px; font-size: var(--ff-dash-text-lg); color: #fff; }
+/* The Rules tab: a bubble for each set of rules (the tournament's, an
+   event's, an event's match rules, a rulebook), stacked like every other
+   tab's bubbles. The bubble's title obeys the two-row rule: it is an event's
+   or a rulebook's own name, which can be long (`--ff-fit` from the view). */
+.ff-rulesbubble {
+  scroll-margin-top: calc(var(--ff-header-h, 0px) + var(--ff-header-offset, 0px) + 16px);
+}
+/* Stacked bubbles keep one title size where a long name has the room (a
+   column of headings in three sizes reads as uneven); on a phone the long
+   one is set smaller so it fits its two rows. */
+@media (max-width: 767.98px) {
+  .ff-tview .ff-rulesbubble .ff-bubble__title {
+    font-size: calc(var(--ff-dash-text-xl) * max(var(--ff-fit, 1), 0.74));
+  }
+}
+/* Headings inside rules text step down in size, all below the bubble's own
+   title (which a long name shrinks to 16px on a phone), and never shout: a
+   rulebook numbers four and five levels deep, and the site's small-caps h6
+   on every "4.1.1. Divisions" would be most of the page. */
+.ff-rules__text h4 { font-size: var(--ff-dash-text-md); }
+/* Bold has to read as bold here: rules name their clauses in it, and the
+   page's light body weight makes the browser's "bolder" one step of 100. */
+.ff-rules__text strong { font-weight: 700; color: #fff; }
+.ff-rules__text h5 { font-size: calc(0.875rem * var(--ff-text-scale)); letter-spacing: -0.1px; }
+.ff-rules__text h6 {
+  font-size: var(--ff-dash-text-sm);
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: none;
+}
+/* A long set of rules opens folded (RulesFold.tsx; RULES_FOLD_HEIGHT there is
+   this max-height) and fades out at the fold, so it reads as "there is more"
+   and not as the end. The text is all in the page either way. */
+.ff-rules__text--folded {
+  max-height: 420px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 88px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 88px), transparent);
+}
+/* Under the text, on one row: the fold's button at the bubble's left edge
+   and the link to the provider's copy at its right edge, in the same two
+   places in every bubble of the tab whether or not it has a fold. */
+.ff-rules__foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-top: 14px;
+  font-size: var(--ff-dash-text-sm);
+}
+.ff-rules__toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ff-accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ff-rules__toggle:hover { text-decoration: underline; }
+.ff-rules__source {
+  margin-left: auto;
+  color: var(--ff-text-dim);
+  font-size: var(--ff-dash-text-xs);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ff-rules__source:hover { color: #fff; text-decoration: underline; }
 .ff-thero__body {
   display: flex;
   flex-direction: column;
@@ -6548,6 +6628,55 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
 .ff-ext-about li {
   margin: 2px 0;
 }
+/* A list inside a list item sits tight under its item. */
+.ff-ext-about li > :is(ul, ol),
+.ff-about-md li > :is(ul, ol) {
+  margin: 2px 0 0;
+}
+.ff-ext-about hr {
+  border: none;
+  border-top: 1px solid var(--ff-border);
+  margin: 16px 0;
+}
+/* A table in provider text (Markdown.tsx): dates, tiers, map rotations in a
+   rulebook. Its own box scrolls sideways on a narrow screen, so a wide table
+   never widens the page; cells keep whole words (the prose around them may
+   break anywhere to fit a long address). */
+.ff-md__tablewrap {
+  max-width: 100%;
+  margin: 0 0 12px;
+  overflow-x: auto;
+  border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius-md);
+}
+.ff-md__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: inherit;
+  overflow-wrap: normal;
+}
+.ff-md__table th,
+.ff-md__table td {
+  padding: 7px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-top: 1px solid var(--ff-border);
+}
+.ff-md__table > :first-child > tr:first-child > * {
+  border-top: none;
+}
+.ff-md__table thead th {
+  color: var(--ff-text-dim);
+  font-weight: 700;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.03);
+}
+.ff-md__table tbody th {
+  width: 1%;
+  color: #fff;
+  font-weight: 700;
+  white-space: nowrap;
+}
 .ff-ext-about a {
   color: var(--ff-accent);
   text-decoration: underline;
@@ -7097,6 +7226,16 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
   margin: 0 0 8px;
   font-size: var(--ff-dash-text-sm);
   font-weight: 800;
+}
+/* The heading is the tournament's Commons page where it has one: the
+   heading's own look, underlined only when pointed at. */
+.ff-daypop__group-title a {
+  color: inherit;
+  text-decoration: none;
+}
+.ff-daypop__group-title a:hover,
+.ff-daypop__group-title a:focus-visible {
+  text-decoration: underline;
 }
 .ff-daypop__matches {
   list-style: none;

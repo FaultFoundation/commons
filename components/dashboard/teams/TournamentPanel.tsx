@@ -7,7 +7,7 @@ import { enterTournament, withdrawFromTournament } from "@/app/(dashboard)/teams
 import { BubbleRow } from "@/components/dashboard/bubbles/BubbleRow";
 import { ConfirmDialog } from "@/components/dashboard/bubbles/ConfirmDialog";
 import { can, type TeamRole } from "@/lib/teams-shared";
-import { TOURNAMENT_STATUS_LABELS } from "@/lib/tournaments-shared";
+import { TOURNAMENT_STAGE_LABELS, tournamentStage } from "@/lib/tournament-stage";
 
 export type TeamEntry = {
   tournamentId: string;
@@ -69,9 +69,12 @@ export function TournamentPanel({
           key={entry.tournamentId}
           label={entry.tournamentName}
           value={
-            TOURNAMENT_STATUS_LABELS[
-              entry.status as keyof typeof TOURNAMENT_STATUS_LABELS
-            ] ?? entry.status
+            TOURNAMENT_STAGE_LABELS[
+              tournamentStage(
+                { status: entry.status, signUps: entry.status === "registration" ? "open" : null },
+                Date.now(),
+              )
+            ]
           }
           action={
             manages ? (

@@ -427,6 +427,10 @@ test("a league's cost and prizes say how much of the league they cover, and neve
     const mixed = await getLeagueMoney(["a:g1", "b", "d"]);
     eq(mixed.prize, { stated: 3, total: null, unit: null, units: ["FACEIT Points", "USD"] });
     eq(await getLeagueMoney(["nope"]), { tournaments: 0, fee: null, prize: null });
+    // LeagueOS's 0 says nothing (zeroFeeUnstated): no fee, never "Free".
+    sqlite.exec("INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, start_at, updated_at, entry_fee) VALUES ('leagueos:x:1', 'leagueos', 'x:1', 'S', 'Overwatch', 1, 1, 0), ('leagueos:x:2', 'leagueos', 'x:2', 'S', 'Overwatch', 1, 1, 30)");
+    eq(await getLeagueMoney(["leagueos:x:1"]), { tournaments: 1, fee: null, prize: null });
+    eq((await getLeagueMoney(["leagueos:x:1", "leagueos:x:2"])).fee, { min: 30, max: 30, stated: 1, currency: null });
     assert.equal(await getLeagueMoney([]), null);
   } finally {
     sqlite.close();

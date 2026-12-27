@@ -32,9 +32,9 @@ import type { MyTeam } from "@/lib/teams";
 import type { TournamentLayout } from "@/lib/tournaments-shared";
 import {
   TOURNAMENT_LAYOUT_DEFAULT,
-  TOURNAMENT_STATUS_LABELS,
   tournamentPagePath,
 } from "@/lib/tournaments-shared";
+import { isGoStage, TOURNAMENT_STAGE_LABELS, tournamentStage } from "@/lib/tournament-stage";
 import { outboundLink } from "@/lib/outbound-links";
 
 // ---------------------------------------------------------------------------
@@ -210,11 +210,7 @@ function OverviewPanel({
                       {formatDate(t.startsAt)}
                     </span>
                   </span>
-                  <span
-                    className={`ff-hw-tag${isLive(t.status) ? " ff-hw-tag--live" : ""}`}
-                  >
-                    {statusLabel(t.status)}
-                  </span>
+                  <StageTag entry={t} />
                 </Link>
               ))}
             </div>
@@ -288,15 +284,13 @@ function isConcluded(status: string): boolean {
   return status === "completed" || status === "cancelled";
 }
 
-function isLive(status: string): boolean {
-  return status === "registration" || status === "active";
-}
-
-function statusLabel(status: string): string {
+/** The tournament's stage, as its tag on the Tournaments list says it. */
+function StageTag({ entry }: { entry: TournamentListEntry }) {
+  const stage = tournamentStage(entry, Date.now());
   return (
-    TOURNAMENT_STATUS_LABELS[
-      status as keyof typeof TOURNAMENT_STATUS_LABELS
-    ] ?? status
+    <span className={`ff-hw-tag${isGoStage(stage) ? " ff-hw-tag--live" : ""}`}>
+      {TOURNAMENT_STAGE_LABELS[stage]}
+    </span>
   );
 }
 

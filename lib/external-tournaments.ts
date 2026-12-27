@@ -43,6 +43,8 @@ import {
   isScheduleProvider,
   type ScheduleEntry,
 } from "@/lib/schedule-shared";
+import type { SignUpAnswer } from "@/lib/tournament-stage";
+import { canonicalTournamentPath, zeroFeeUnstated } from "@/lib/tournaments-shared";
 
 // ---------------------------------------------------------------------------
 // The Commons' read view over cen-sql (the external-tournaments projection).
@@ -68,6 +70,9 @@ export type ExternalTournamentListItem = {
   city: string | null;
   country: string | null;
   registrationClosesAt: Date | null;
+  registrationOpensAt: Date | null;
+  /** The platform's own answer to "can people sign up?" (`readSignUps`). */
+  signUps: SignUpAnswer | null;
   prizePool: string | null;
   game: string | null;
   /** Derived from start/end vs now: registration | active | completed. */
@@ -100,7 +105,15 @@ export type ExternalTournamentListItem = {
  * tag, the Concluded view, `EventCancelled` in its JSON-LD, and out of the
  * calendar and the Weekly Roundup. A mix of cancelled and finished events is a
  * tournament that happened, so it stays "completed".
+ *
+ * start.gg also says when play begins: an event stays CREATED until its bracket
+ * is started. `startggReadAt` is when a start.gg tournament was last read, and
+ * once that is an hour past the start time with every event still CREATED, the
+ * tournament has not begun, whatever the clock says. Until it has been read
+ * that late the start time decides: rows are re-read hours apart, and waiting
+ * for a result would keep a one-evening event from ever being "active".
  */
+const NOT_STARTED_GRACE_MS = 60 * 60 * 1000;
 const STALE_TOURNAMENT_DAYS = 30;
 const STALE_TOURNAMENT_MS = STALE_TOURNAMENT_DAYS * 24 * 60 * 60 * 1000;
 const CANCELLED_EVENT_STATES = new Set(["cancelled", "canceled"]);
@@ -118,6 +131,7 @@ export function deriveStatus(
   eventStates: (string | null)[] = [],
   lastObservedAt: Date | null = null,
   latestMatchAt: Date | null = null,
+  startggReadAt: Date | null = null,
 ): string {
   const now = Date.now();
   const knownStates = eventStates
@@ -135,13 +149,21 @@ export function deriveStatus(
   ) {
     return "completed";
   }
+  const underway =
+    startAt != null &&
+    startAt.getTime() <= now &&
+    !(
+      startggReadAt != null &&
+      startggReadAt.getTime() >= startAt.getTime() + NOT_STARTED_GRACE_MS &&
+      knownStates.length > 0 &&
+      knownStates.every((state) => state === "created")
+    );
   if (endAt && endAt.getTime() < now) return "completed";
   if (!endAt && latestMatchAt) {
     if (latestMatchAt.getTime() < now - STALE_TOURNAMENT_MS) {
       return "completed";
     }
-    if (startAt && startAt.getTime() <= now) return "active";
-    return "registration";
+    return underway ? "active" : "registration";
   }
   // Some providers omit an end date and leave their event state stale. Once a
   // tournament has been underway for a month with neither signal, treat it as
@@ -161,8 +183,7 @@ export function deriveStatus(
   ) {
     return "completed";
   }
-  if (startAt && startAt.getTime() <= now) return "active";
-  return "registration";
+  return underway ? "active" : "registration";
 }
 
 /**
@@ -200,6 +221,105 @@ export function rowEntrants(
     if (typeof value === "number" && Number.isFinite(value)) total = (total ?? 0) + value;
   }
   return total;
+}
+
+/** What the platform says about a tournament's sign-ups beyond the stored
+    closing time. */
+type SignUps = {
+  answer: SignUpAnswer | null;
+  opensAt: Date | null;
+  /** When entering the tournament's EVENTS closes, where start.gg has it apart
+      from the tournament's own closing time (which can be later: venue and
+      spectator passes). */
+  eventsCloseAt: Date | null;
+  /** When a start.gg tournament was last read in full (`deriveStatus`). */
+  startggReadAt: Date | null;
+};
+
+const NO_SIGN_UPS: SignUps = { answer: null, opensAt: null, eventsCloseAt: null, startggReadAt: null };
+
+/** One provider value kept in `details_json`, by its key. */
+const detail = (key: string) =>
+  sql<unknown>`CASE WHEN json_valid("details_json") THEN json_extract("details_json", ${`$.${key}`}) END`;
+
+/**
+ * The platform's sign-up answers for the rows `where` picks, by row id.
+ *
+ * - start.gg says it outright (`isRegistrationOpen`). Where that has not been
+ *   read, entrants are the evidence: someone entered means sign-ups are open,
+ *   nobody entered means the tournament is only announced.
+ * - FACEIT says when it is NOT open: subscriptions locked, or entry by
+ *   invitation only. Neither being set is no answer, and the dates decide.
+ * - LeagueOS gives only dates.
+ *
+ * "Not open" is split by whether anyone is entered in the TOURNAMENT
+ * (`num_attendees`), not in this row's game, so the games of one start.gg
+ * tournament always say the same thing.
+ *
+ * Read apart from the tournament itself, so a cen-sql without these columns
+ * (or a failed read) costs the answers and never the tournaments; the stage
+ * is then read from the stored dates alone.
+ */
+async function readSignUps(
+  db: NonNullable<ReturnType<typeof getCenDb>>,
+  where: SQL | undefined,
+): Promise<Map<string, SignUps>> {
+  const byId = new Map<string, SignUps>();
+  try {
+    const rows = await db
+      .select({
+        id: extTournaments.id,
+        source: extTournaments.source,
+        opensAt: sql<unknown>`${extTournaments.registrationOpensAt}`,
+        isOpen: detail("isRegistrationOpen"),
+        eventsClose: detail("eventRegistrationClosesAt"),
+        entered: extTournaments.numAttendees,
+        locked: detail("subscriptions_locked"),
+        joinPolicy: detail("join_checks.join_policy"),
+        readAt: sql<unknown>`${extTournaments.refreshedAt}`,
+      })
+      .from(extTournaments)
+      .where(where);
+    for (const row of rows) {
+      const flag = toNum(row.isOpen);
+      const entered = (row.entered ?? 0) > 0;
+      const open =
+        row.source === "startgg"
+          ? flag != null
+            ? flag === 1
+            : entered
+          : row.source === "faceit" && (toNum(row.locked) === 1 || row.joinPolicy === "invitedOnly")
+            ? false
+            : null;
+      const eventsClose = toNum(row.eventsClose);
+      byId.set(row.id, {
+        answer: open == null ? null : open ? "open" : entered ? "closed" : "unopened",
+        opensAt: toDate(row.opensAt),
+        // start.gg's own timestamp: seconds.
+        eventsCloseAt: row.source === "startgg" && eventsClose ? new Date(eventsClose * 1000) : null,
+        startggReadAt: row.source === "startgg" ? toDate(row.readAt) : null,
+      });
+    }
+  } catch (error) {
+    console.error("readSignUps: sign-up answers unavailable", error);
+  }
+  return byId;
+}
+
+/** When a player can no longer enter: the earlier of the two closing times. */
+function signUpsCloseAt(closesAt: Date | null, eventsCloseAt: Date | null): Date | null {
+  if (!closesAt || !eventsCloseAt) return closesAt ?? eventsCloseAt;
+  return eventsCloseAt < closesAt ? eventsCloseAt : closesAt;
+}
+
+/** The sign-up fields of a tournament, from its stored closing time and what
+    `readSignUps` found for it. */
+function signUpFields(closesAt: Date | null, { answer, opensAt, eventsCloseAt }: SignUps = NO_SIGN_UPS) {
+  return {
+    registrationOpensAt: opensAt,
+    registrationClosesAt: signUpsCloseAt(closesAt, eventsCloseAt),
+    signUps: answer,
+  };
 }
 
 /** Every external tournament, newest first — for the unified Tournaments list. */
@@ -305,8 +425,27 @@ export const listExternalTournaments = cache(async function listExternalTourname
     } catch (error) {
       console.error("listExternalTournaments: upload dates unavailable", error);
     }
+    // Only rows where it can still matter: not started, undated, taking late
+    // sign-ups, or due to have started and not over.
+    const soon = new Date();
+    const signUps = rows.length
+      ? await readSignUps(
+          db,
+          or(
+            gte(extTournaments.startAt, soon),
+            isNull(extTournaments.startAt),
+            gte(extTournaments.registrationClosesAt, soon),
+            and(
+              gte(extTournaments.startAt, new Date(soon.getTime() - STALE_TOURNAMENT_MS)),
+              isNull(extTournaments.endAt),
+            ),
+            gte(extTournaments.endAt, soon),
+          ),
+        )
+      : new Map<string, SignUps>();
     return rows.map(({ updatedAt, ...r }) => ({
       ...r,
+      ...signUpFields(r.registrationClosesAt, signUps.get(r.id)),
       numAttendees: rowEntrants(r.id, r.numAttendees, entrantsByTournament.get(r.id) ?? []),
       // Every address that leaves the site goes through
       // lib/outbound-links.ts here at the read, so nothing downstream (a
@@ -321,6 +460,7 @@ export const listExternalTournaments = cache(async function listExternalTourname
         statesByTournament.get(r.id),
         updatedAt,
         latestMatchByTournament.get(r.id),
+        signUps.get(r.id)?.startggReadAt,
       ),
     }));
   } catch (error) {
@@ -425,8 +565,21 @@ async function readTiles(
       states.set(event.tournamentId, [...(states.get(event.tournamentId) ?? []), event.state]);
       entrants.set(event.tournamentId, [...(entrants.get(event.tournamentId) ?? []), toNum(event.entrants)]);
     }
+    const soon = new Date();
+    const signUps = await readSignUps(
+      db,
+      and(
+        where,
+        or(
+          gte(extTournaments.startAt, new Date(soon.getTime() - STALE_TOURNAMENT_MS)),
+          gte(extTournaments.registrationClosesAt, soon),
+          gte(extTournaments.endAt, soon),
+        ),
+      ),
+    );
     return rows.map(({ updatedAt, sourceCreatedAt, ...r }) => ({
       ...r,
+      ...signUpFields(r.registrationClosesAt, signUps.get(r.id)),
       numAttendees: rowEntrants(r.id, r.numAttendees, entrants.get(r.id) ?? []),
       url: outboundLink(r.url),
       organizerUrl: outboundLink(r.organizerUrl),
@@ -434,7 +587,7 @@ async function readTiles(
       // When the platform says it was created; the scraper's own first
       // sighting of an old tournament says nothing about when it was posted.
       addedAt: sourceCreatedAt ?? null,
-      status: deriveStatus(r.startAt, r.endAt, states.get(r.id), updatedAt, null),
+      status: deriveStatus(r.startAt, r.endAt, states.get(r.id), updatedAt, null, signUps.get(r.id)?.startggReadAt),
     }));
   } catch (error) {
     console.error(`${label} failed:`, error);
@@ -533,6 +686,11 @@ export type ExternalTournamentDetail = {
   id: string;
   source: string;
   name: string;
+  /** True for a tile the scraper stored from an organizer's history
+      (`listed_only`): shown on the organizer's page, kept off the main list
+      and the sitemap, and out of search engines (lib/seo.ts). Read as exactly
+      1, so a cen-sql without the column says false. */
+  listedOnly?: boolean;
   slug: string | null;
   game: string | null;
   status: string;
@@ -555,8 +713,12 @@ export type ExternalTournamentDetail = {
   contactType: string | null;
   /** A "watch" link when the tournament has a live stream; null otherwise. */
   streamUrl: string | null;
-  /** When registration/check-in closes; null when the provider omits it. */
+  /** When sign-ups close; null when the provider omits it. For start.gg, the
+      earlier of its tournament and event closing times (`signUpsCloseAt`). */
   registrationClosesAt: Date | null;
+  /** The platform's own answer to "can people sign up?" (`readSignUps`); null
+      when it gives none. Read through `tournamentStage`, never alone. */
+  signUps?: SignUpAnswer | null;
   /** Prize pool as a display string; null when there's no structured prize. */
   prizePool: string | null;
   /** A promo/VOD video link (distinct from a live stream); null when none. */
@@ -590,18 +752,30 @@ export type ExternalTournamentDetail = {
       never to be shown as "free". */
   entryRequirement?: string | null;
   /** The rules as the provider's rules fields hold them (markdown): the
-      tournament's own, then each event's that has some. Empty when the
-      provider gave none; the Rules tab then links to the provider's page. */
-  rules?: { title: string | null; text: string }[];
+      tournament's own, then each event's that has some, then each event's
+      match rules, then the rulebooks it points at. Empty when the provider
+      gave none; the Rules tab then links to the provider's page. */
+  rules?: RuleSection[];
   /** More of what the provider's page says, for the Details panel. Every one
       is null when the provider gave nothing: an unknown fee is never "free". */
   facts?: {
     /** true online, false in person, null not said. */
     online: boolean | null;
+    /** The venue as the page shows it: its name, then its address. */
     venue: string | null;
+    /** The same two apart, each as the provider wrote it, for the Event
+        markup (lib/seo.ts), which names a place and gives its address. */
+    venueName?: string | null;
+    venueAddress?: string | null;
     /** The entry fees the provider states, lowest and highest (a start.gg
-        tournament charges per event). 0 means the provider says free. */
+        tournament charges per event). 0 means the provider says free, except
+        on a platform whose 0 says nothing (`zeroFeeUnstated`: LeagueOS),
+        where a 0 is left out. */
     fee: { min: number; max: number; currency: string | null } | null;
+    /** The provider answered a fee that says nothing (LeagueOS's 0) and no
+        other. `fee` is then null and the page links to the provider for it:
+        "Check on LeagueOS", never "Free". */
+    feeUnstated: boolean;
     /** Players a side, as the events state it. */
     teamSize: { min: number; max: number } | null;
     /** The most entrants accepted. */
@@ -669,6 +843,9 @@ async function buildUpcomingExternalScheduleEntries(): Promise<ScheduleEntry[]> 
   const staleCutoff = new Date(Date.now() - STALE_TOURNAMENT_MS);
 
   const matchEntries: ScheduleEntry[] = [];
+  // Which tournament each match entry belongs to, to give it that
+  // tournament's Commons page once the list is read below.
+  const tournamentOfEntry = new Map<string, string>();
   // Tournaments that already have a match on the calendar — they don't also get a
   // start-date window entry (that would double them).
   const tournamentsWithMatch = new Set<string>();
@@ -758,6 +935,7 @@ async function buildUpcomingExternalScheduleEntries(): Promise<ScheduleEntry[]> 
         groupKey: `${row.source}:${row.tournamentName}`,
         groupTitle: row.tournamentName,
       });
+      tournamentOfEntry.set(`public:${row.id}`, row.tournamentId);
       tournamentsWithMatch.add(row.tournamentId);
     }
   }
@@ -766,6 +944,16 @@ async function buildUpcomingExternalScheduleEntries(): Promise<ScheduleEntry[]> 
   // (bracket not generated / not scraped), so the calendar still mirrors the
   // Tournaments tab. Tournaments with matches show those matches instead.
   const tournaments = await listExternalTournaments(true);
+  // Every entry also carries its tournament's own page on the Commons, at the
+  // address that page calls canonical. The provider's link stays as `url`.
+  // Only for a tournament the list shows: a match of one kept off the list
+  // (an organizer's history tile) keeps just its provider link.
+  const pageOf = new Map(
+    tournaments.map((t) => [t.id, canonicalTournamentPath(t.id, t.name, t.game)]),
+  );
+  for (const entry of matchEntries) {
+    entry.tournamentHref = pageOf.get(tournamentOfEntry.get(entry.id) ?? "") ?? null;
+  }
   const windowEntries = tournaments.flatMap((tournament): ScheduleEntry[] => {
     // Same rule as the match layer above: no Discord on the calendar.
     if (!isScheduleProvider(tournament.source)) return [];
@@ -786,6 +974,7 @@ async function buildUpcomingExternalScheduleEntries(): Promise<ScheduleEntry[]> 
         dayAt: start.getTime(),
         url: tournament.url,
         href: null,
+        tournamentHref: pageOf.get(tournament.id) ?? null,
         groupKey: `${tournament.source}:${tournament.name}`,
         groupTitle: tournament.name,
       },
@@ -1026,6 +1215,7 @@ const PRE_0019_EVENT_COLUMNS = withoutColumns(
   "teamSizeMax",
   "prizes",
   "rules",
+  "details",
 );
 const PRE_0019_MATCH_COLUMNS = withoutColumns(
   getTableColumns(extMatches),
@@ -1057,7 +1247,7 @@ type TournamentSnapshot = {
     TournamentRow,
     "refreshedAt" | "refreshAttemptedAt" | "entryRequirement" | "forfeits" | "organizerId" | "isOnline" | "venueName" | "venueAddress" | "addrState" | "registrationOpensAt" | "checkinStartsAt" | "entrantCap" | "entryFee" | "currency" | "rules" | "listedOnly" | "tournamentId"
   >[];
-  events: Pre0019<typeof extEvents.$inferSelect, "entryFee" | "teamSizeMin" | "teamSizeMax" | "prizes" | "rules">[];
+  events: Pre0019<typeof extEvents.$inferSelect, "entryFee" | "teamSizeMin" | "teamSizeMax" | "prizes" | "rules" | "details">[];
   standings: Pre0019<
     StandingRow,
     | "wins"
@@ -1168,27 +1358,54 @@ function addedText(value: unknown, column: string): string | null {
 }
 
 /**
+ * One set of rules on a tournament's Rules tab, and whose it is: the
+ * tournament's own text, one event's, one event's match rules, or a rulebook
+ * the tournament points at. `title` is the event's or the rulebook's own
+ * name (null for the tournament's own, and where the provider gave none).
+ */
+export type RuleSection = {
+  kind: "tournament" | "event" | "match" | "rulebook";
+  title: string | null;
+  text: string;
+};
+
+/**
  * The rules a tournament's page shows: the tournament's own rules text, then
- * each event's own where it has some and it is not the same text again
- * (start.gg lets an organizer write rules on the tournament and on each
- * event; many paste one text into both).
+ * each event's own, then each event's match rules (start.gg lets an organizer
+ * write rules on the tournament, on each event, and for an event's matches;
+ * many paste one text into two or all three). A text that has been shown is
+ * not shown again under another name.
  */
 export function tournamentRules(
   own: string | null,
-  events: { name: string | null; rules: string | null }[],
-): { title: string | null; text: string }[] {
-  const out: { title: string | null; text: string }[] = [];
+  events: { name: string | null; rules: string | null; matchRules?: string | null }[],
+): RuleSection[] {
+  const out: RuleSection[] = [];
   const seen = new Set<string>();
-  if (own) {
-    out.push({ title: null, text: own });
-    seen.add(own);
-  }
-  for (const event of events) {
-    if (!event.rules || seen.has(event.rules)) continue;
-    seen.add(event.rules);
-    out.push({ title: event.name?.trim() || null, text: event.rules });
-  }
+  const add = (kind: RuleSection["kind"], title: string | null, text: string | null | undefined) => {
+    const body = text?.trim();
+    if (!body || seen.has(body)) return;
+    seen.add(body);
+    out.push({ kind, title: title?.trim() || null, text: body });
+  };
+  add("tournament", null, own);
+  for (const event of events) add("event", event.name, event.rules);
+  for (const event of events) add("match", event.name, event.matchRules);
   return out;
+}
+
+/** An event's match rules: start.gg's `matchRulesMarkdown`, which the scraper
+    keeps in the event's `details_json`. Null for anything else, including a
+    cen-sql without the column (D1 then answers the column's own name). */
+export function eventMatchRules(details: unknown): string | null {
+  const json = addedText(details, "details_json");
+  if (!json || json[0] !== "{") return null;
+  try {
+    const value = (JSON.parse(json) as { matchRulesMarkdown?: unknown }).matchRulesMarkdown;
+    return typeof value === "string" && value.trim() ? value.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A stored instant in milliseconds as a date, or null for anything else. */
@@ -1201,26 +1418,34 @@ function toDate(value: unknown): Date | null {
  * The page facts scraper migration 0020 stores, each through the coercion a
  * new column needs (on a cen-sql without it, D1 answers the column's name).
  * A fee is only what the provider states: its tournament fee, else the fees
- * of its events. No fee stated is null, which the page shows as nothing.
+ * of its events. No fee stated is null, which the page shows as nothing. A
+ * LeagueOS fee of 0 is not a stated fee (`zeroFeeUnstated`): it sets
+ * `feeUnstated`, which the page shows as a link to LeagueOS.
  */
 function tournamentFacts(
   t: TournamentSnapshot["tournaments"][number],
   events: TournamentSnapshot["events"],
 ): NonNullable<ExternalTournamentDetail["facts"]> {
   const online = toNum(t.isOnline);
-  const fees = [toNum(t.entryFee), ...events.map((event) => toNum(event.entryFee))].filter(
+  const stored = [toNum(t.entryFee), ...events.map((event) => toNum(event.entryFee))].filter(
     (fee): fee is number => fee != null && fee >= 0,
   );
+  const fees = zeroFeeUnstated(t.source) ? stored.filter((fee) => fee > 0) : stored;
   const sizes = events.flatMap((event) => {
     const min = toNum(event.teamSizeMin), max = toNum(event.teamSizeMax);
     const low = min ?? max, high = max ?? min;
     return low != null && high != null && low > 0 ? [{ min: low, max: high }] : [];
   });
   const cap = toNum(t.entrantCap);
+  const venueName = addedText(t.venueName, "venue_name");
+  const venueAddress = addedText(t.venueAddress, "venue_address");
   return {
     online: online === 1 ? true : online === 0 ? false : null,
-    venue: [addedText(t.venueName, "venue_name"), addedText(t.venueAddress, "venue_address")].filter(Boolean).join(", ") || null,
+    venue: [venueName, venueAddress].filter(Boolean).join(", ") || null,
+    venueName,
+    venueAddress,
     fee: fees.length ? { min: Math.min(...fees), max: Math.max(...fees), currency: addedText(t.currency, "currency") } : null,
+    feeUnstated: fees.length === 0 && stored.length > 0,
     teamSize: sizes.length ? { min: Math.min(...sizes.map((s) => s.min)), max: Math.max(...sizes.map((s) => s.max)) } : null,
     entrantCap: cap != null && cap > 0 ? cap : null,
     registrationOpensAt: toDate(t.registrationOpensAt),
@@ -1315,7 +1540,7 @@ export function organizerPagePath(
 async function tournamentRulebooks(
   db: NonNullable<ReturnType<typeof getCenDb>>,
   tournamentId: string,
-): Promise<{ title: string | null; text: string }[]> {
+): Promise<RuleSection[]> {
   try {
     const rows = await db
       .select({ name: extRulebooks.name, body: extRulebooks.body })
@@ -1324,7 +1549,7 @@ async function tournamentRulebooks(
       .where(eq(extTournamentRulebooks.tournamentId, tournamentId));
     return rows.flatMap((row) => {
       const text = typeof row.body === "string" ? row.body.trim() : "";
-      return text ? [{ title: typeof row.name === "string" && row.name.trim() ? row.name.trim() : null, text }] : [];
+      return text ? [{ kind: "rulebook" as const, title: typeof row.name === "string" && row.name.trim() ? row.name.trim() : null, text }] : [];
     });
   } catch {
     // Expected until the scraper's migration 0033 is applied.
@@ -1585,12 +1810,14 @@ export const readExternalTournament = cache(async function readExternalTournamen
     }
     for (const list of matchesByEvent.values()) list.sort(compareMatches);
 
-    const [supplement, league, organizerCard, rulebooks] = await Promise.all([
+    const [supplement, league, organizerCard, rulebooks, signUps] = await Promise.all([
       t.source === "discord" ? {notes:"",data:null} : discordSupplement(id),
       tournamentLeague(db, t),
       tournamentOrganizer(db, t),
       tournamentRulebooks(db, t.id),
+      readSignUps(db, eq(extTournaments.id, t.id)),
     ]);
+    const signUp = signUpFields(t.registrationClosesAt, signUps.get(t.id));
     const extra = supplement.data;
     const layout = parseAboutLayout(t.aboutLayout);
     if (supplement.notes) {
@@ -1605,6 +1832,7 @@ export const readExternalTournament = cache(async function readExternalTournamen
       id: t.id,
       source: t.source,
       name: t.name,
+      listedOnly: t.listedOnly === 1,
       slug: t.slug,
       game: t.game,
       status: deriveStatus(
@@ -1612,6 +1840,8 @@ export const readExternalTournament = cache(async function readExternalTournamen
         t.endAt,
         events.map((event) => event.state),
         t.updatedAt,
+        null,
+        signUps.get(t.id)?.startggReadAt,
       ),
       startAt: t.startAt,
       endAt: t.endAt,
@@ -1625,7 +1855,8 @@ export const readExternalTournament = cache(async function readExternalTournamen
       contact,
       contactType: t.contactType,
       streamUrl: outboundLink(t.streamUrl) ?? outboundLink(extra?.streamUrl),
-      registrationClosesAt: t.registrationClosesAt ?? (extra?.registrationClosesAt ? new Date(extra.registrationClosesAt) : null),
+      signUps: signUp.signUps,
+      registrationClosesAt: signUp.registrationClosesAt ?? (extra?.registrationClosesAt ? new Date(extra.registrationClosesAt) : null),
       prizePool: t.prizePool ?? extra?.prizePool ?? null,
       videoUrl: outboundLink(t.videoUrl),
       // The provider's organizer only. A Discord post never stands in for it:
@@ -1647,7 +1878,10 @@ export const readExternalTournament = cache(async function readExternalTournamen
       aboutLayout: layout,
       entryRequirement: addedText(t.entryRequirement, "entry_requirement"),
       rules: [
-        ...tournamentRules(addedText(t.rules, "rules"), events.map((e) => ({ name: e.name, rules: addedText(e.rules, "rules") }))),
+        ...tournamentRules(
+          addedText(t.rules, "rules"),
+          events.map((e) => ({ name: e.name, rules: addedText(e.rules, "rules"), matchRules: eventMatchRules(e.details) })),
+        ),
         ...rulebooks,
       ],
       facts: tournamentFacts(t, events),

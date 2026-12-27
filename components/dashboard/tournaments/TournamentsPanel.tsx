@@ -28,6 +28,7 @@ export function TournamentsPanel({
   follows = [],
   signedIn = true,
   preset = null,
+  urlPage = 1,
   syncUrl = false,
   ...source
 }: TournamentListSource & {
@@ -38,6 +39,8 @@ export function TournamentsPanel({
   signedIn?: boolean;
   /** The /tournaments/ page's `?game=`/`?region=` filter; never set on Home. */
   preset?: ListPresetFilters | null;
+  /** The page of the list that page rendered for `?page=`; never set on Home. */
+  urlPage?: number;
   /** Only the /tournaments/ page owns its URL — Home must never rewrite it. */
   syncUrl?: boolean;
 }) {
@@ -53,6 +56,7 @@ export function TournamentsPanel({
       follows={follows}
       signedIn={signedIn}
       preset={preset}
+      urlPage={urlPage}
       syncUrl={syncUrl}
       frame={(body) => (
         <Bubble title="Tournaments" titleHidden {...mergeChrome(chrome, { span: "full" })}>

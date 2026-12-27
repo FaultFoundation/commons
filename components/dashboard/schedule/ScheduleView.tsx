@@ -179,9 +179,12 @@ type DayGroup = {
   entries: ScheduleEntry[];
   earliestAt: number | null;
   /** A single-entry group links straight through; multi-match groups open the
-      day popup instead. */
+      day popup instead. The link is the tournament's Commons page where the
+      entry names one (`tournamentHref`), else the entry's own. */
   href: string | null;
   external: boolean;
+  /** The tournament's Commons page, for the popup's heading. */
+  tournamentHref: string | null;
 };
 
 function buildGroups(entries: ScheduleEntry[]): DayGroup[] {
@@ -204,14 +207,19 @@ function buildGroups(entries: ScheduleEntry[]): DayGroup[] {
         .sort((a, b) => (placeAt(a) ?? Infinity) - (placeAt(b) ?? Infinity));
       const first = list[0];
       const single = list.length === 1;
+      // Ours before the provider's: a chip is one link, and the tournament's
+      // Commons page is the one a search engine should find here. The
+      // provider's page is a click further, on that page and in the popup.
+      const internal = first.href ?? first.tournamentHref ?? null;
       return {
         key,
         title: first.groupTitle ?? first.title,
         entries: list,
         // Placement day for sorting the day's chips + the popup title.
         earliestAt: list.map(placeAt).find((v) => v != null) ?? null,
-        href: single ? (first.href ?? first.url ?? null) : null,
-        external: single ? !first.href && Boolean(first.url) : false,
+        href: single ? (internal ?? first.url ?? null) : null,
+        external: single ? !internal && Boolean(first.url) : false,
+        tournamentHref: first.tournamentHref ?? null,
       };
     })
     .sort((a, b) => (a.earliestAt ?? Infinity) - (b.earliestAt ?? Infinity));
@@ -433,8 +441,9 @@ function MonthCalendar({
   );
 }
 
-/** One calendar chip. A single-match group is a direct link; a tournament with
-    several matches is a button that opens the day popup where they expand. */
+/** One calendar chip. A single-match group is a direct link, to the
+    tournament's Commons page where it has one; a tournament with several
+    matches is a button that opens the day popup where they expand. */
 function DayChip({
   group,
   onOpen,
@@ -524,7 +533,15 @@ function DayPopup({
         <div className="ff-daypop__body">
           {groups.map((group) => (
             <section className="ff-daypop__group" key={group.key}>
-              <h3 className="ff-daypop__group-title">{group.title}</h3>
+              <h3 className="ff-daypop__group-title">
+                {group.tournamentHref ? (
+                  <Link href={group.tournamentHref} prefetch={false}>
+                    {group.title}
+                  </Link>
+                ) : (
+                  group.title
+                )}
+              </h3>
               <ol className="ff-daypop__matches">
                 {group.entries.map((entry) => (
                   <DayPopupMatch key={entry.id} entry={entry} />

@@ -1,5 +1,7 @@
 import type { MetadataRoute } from "next";
 
+import { SITEMAP_FILES, SITE_ORIGIN, sitemapFilePath } from "@/lib/seo-shared";
+
 export const dynamic = "force-static";
 
 export default function robots(): MetadataRoute.Robots {
@@ -39,6 +41,15 @@ export default function robots(): MetadataRoute.Robots {
         ],
       },
     ],
-    sitemap: "https://commons.fault.foundation/sitemap.xml",
+    // The index first, at the address this file has always named, then the
+    // three files it lists (lib/seo-shared.ts, "The sitemap's files"). The
+    // index alone would be enough for them to be read. They are named too
+    // because Search Console's page report filters by a sitemap submitted in
+    // its Sitemaps report or named here, and the point of the split is to
+    // filter by the `open` file.
+    sitemap: [
+      `${SITE_ORIGIN}/sitemap.xml`,
+      ...SITEMAP_FILES.map((file) => `${SITE_ORIGIN}${sitemapFilePath(file)}`),
+    ],
   };
 }

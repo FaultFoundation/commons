@@ -6,6 +6,7 @@ import { getCenDb } from "@/lib/cen-db";
 import { leagueRecordId } from "@/lib/discovery-shared";
 import { organizerNumberOf } from "@/lib/organizers";
 import { outboundLink } from "@/lib/outbound-links";
+import { zeroFeeUnstated } from "@/lib/tournaments-shared";
 
 /**
  * What a league says about itself, from the platform's own record of it.
@@ -167,7 +168,8 @@ export const getOrganizerRecord = cache(
  *
  * Nothing here is a total the data cannot support. A fee is the range of the
  * fees the platform STATES, with how many of the league's tournaments state
- * one (0 is the platform saying free; no fee stored is unknown, never free).
+ * one (0 is the platform saying free, except LeagueOS's 0, which says nothing:
+ * `zeroFeeUnstated`; no fee stored is unknown, never free).
  * Prize pools are added up only when they are plain amounts in ONE unit, and
  * the count of tournaments that have one always goes with the sum. Amounts
  * in different units, or a start.gg fee (it has no currency), are never
@@ -193,7 +195,7 @@ export async function getLeagueMoney(rowIds: string[]): Promise<LeagueMoney | nu
       const ids = rowIds.slice(i, i + 90);
       const [rows, events] = await db.batch([
         db
-          .select({ id: extTournaments.id, key: sql<string>`${extTournaments.source} || ':' || ${extTournaments.sourceTournamentId}`, fee: extTournaments.entryFee, currency: extTournaments.currency, prize: extTournaments.prizePool })
+          .select({ id: extTournaments.id, source: extTournaments.source, key: sql<string>`${extTournaments.source} || ':' || ${extTournaments.sourceTournamentId}`, fee: extTournaments.entryFee, currency: extTournaments.currency, prize: extTournaments.prizePool })
           .from(extTournaments)
           .where(inArray(extTournaments.id, ids)),
         db
@@ -206,7 +208,8 @@ export async function getLeagueMoney(rowIds: string[]): Promise<LeagueMoney | nu
       for (const row of rows) {
         const entry = seen.get(row.key) ?? { fees: [], currency: null, prize: null };
         const event = eventFees.get(row.id);
-        for (const fee of [num(row.fee), num(event?.low), num(event?.high)]) if (fee != null && fee >= 0) entry.fees.push(fee);
+        const zeroIsFree = !zeroFeeUnstated(row.source);
+        for (const fee of [num(row.fee), num(event?.low), num(event?.high)]) if (fee != null && (fee > 0 || (fee === 0 && zeroIsFree))) entry.fees.push(fee);
         if (typeof row.currency === "string" && row.currency.trim() && row.currency !== "currency") entry.currency ??= row.currency.trim();
         if (typeof row.prize === "string" && row.prize.trim()) entry.prize ??= row.prize.trim();
         seen.set(row.key, entry);

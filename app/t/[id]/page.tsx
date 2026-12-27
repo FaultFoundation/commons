@@ -12,11 +12,11 @@ import { gameName, internalTournamentSeo } from "@/lib/seo";
 import { getOrRefreshSnapshot, getTournament } from "@/lib/tournaments";
 import {
   TOURNAMENT_FORMAT_LABELS,
-  TOURNAMENT_STATUS_LABELS,
   isPublic,
   isTournamentId,
   type BracketSnapshot,
 } from "@/lib/tournaments-shared";
+import { TOURNAMENT_STAGE_LABELS, tournamentStage } from "@/lib/tournament-stage";
 import { outboundLink } from "@/lib/outbound-links";
 
 // Reads the per-request D1 binding.
@@ -99,7 +99,19 @@ export default async function PublicBracketPage({
         <p className="ff-bracket-page__sub">
           {TOURNAMENT_FORMAT_LABELS[tournament.format] ?? tournament.format}
           {" · "}
-          {TOURNAMENT_STATUS_LABELS[tournament.status] ?? tournament.status}
+          {
+            TOURNAMENT_STAGE_LABELS[
+              tournamentStage(
+                {
+                  status: tournament.status,
+                  registrationOpensAt: tournament.registrationOpensAt?.getTime(),
+                  registrationClosesAt: tournament.registrationClosesAt?.getTime(),
+                  signUps: tournament.status === "registration" ? "open" : null,
+                },
+                Date.now(),
+              )
+            ]
+          }
           {tournament.startsAt
             ? ` · ${tournament.startsAt.toLocaleDateString(undefined, {
                 month: "long",

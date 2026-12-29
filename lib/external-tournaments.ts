@@ -39,6 +39,7 @@ import {
   outboundLink,
 } from "@/lib/outbound-links";
 import { discordSupplement } from "@/lib/discord-tournaments";
+import { documentAddress, ruleLinksFromAbout } from "@/lib/rules-links";
 import {
   isScheduleProvider,
   type ScheduleEntry,
@@ -68,7 +69,13 @@ export type ExternalTournamentListItem = {
   organizer: string | null;
   organizerUrl: string | null;
   city: string | null;
+  /** The state or province as the platform writes it ("MO"). Null when it gave
+      none, or the row was last read before the scraper kept it. */
+  state: string | null;
   country: string | null;
+  /** The platform says it is played online: its city is then an address on
+      file, not where the tournament is. False when it does not say. */
+  online: boolean;
   registrationClosesAt: Date | null;
   registrationOpensAt: Date | null;
   /** The platform's own answer to "can people sign up?" (`readSignUps`). */
@@ -234,9 +241,12 @@ type SignUps = {
   eventsCloseAt: Date | null;
   /** When a start.gg tournament was last read in full (`deriveStatus`). */
   startggReadAt: Date | null;
+  /** Whether the platform's own record of the tournament is stored: the read
+      that asks for its rules fields has happened. */
+  detailsStored: boolean;
 };
 
-const NO_SIGN_UPS: SignUps = { answer: null, opensAt: null, eventsCloseAt: null, startggReadAt: null };
+const NO_SIGN_UPS: SignUps = { answer: null, opensAt: null, eventsCloseAt: null, startggReadAt: null, detailsStored: false };
 
 /** One provider value kept in `details_json`, by its key. */
 const detail = (key: string) =>
@@ -277,6 +287,7 @@ async function readSignUps(
         locked: detail("subscriptions_locked"),
         joinPolicy: detail("join_checks.join_policy"),
         readAt: sql<unknown>`${extTournaments.refreshedAt}`,
+        stored: sql<unknown>`CASE WHEN json_valid("details_json") THEN 1 END`,
       })
       .from(extTournaments)
       .where(where);
@@ -298,6 +309,7 @@ async function readSignUps(
         // start.gg's own timestamp: seconds.
         eventsCloseAt: row.source === "startgg" && eventsClose ? new Date(eventsClose * 1000) : null,
         startggReadAt: row.source === "startgg" ? toDate(row.readAt) : null,
+        detailsStored: toNum(row.stored) === 1,
       });
     }
   } catch (error) {
@@ -407,8 +419,10 @@ export const listExternalTournaments = cache(async function listExternalTourname
     // Upload dates (scraper migration 0018), read on their own so a cen-sql
     // that hasn't been migrated yet costs only the Weekly Roundup's "new" list,
     // never the tournament list itself — even under `strict`, since nothing
-    // strict callers do depends on them.
+    // strict callers do depends on them. The state and the online flag (0020)
+    // ride along for the same reason: without them a card names the city alone.
     const addedByTournament = new Map<string, Date | null>();
+    const placeByTournament = new Map<string, { state: string | null; online: boolean }>();
     try {
       const uploadRows = rows.length
         ? await db
@@ -416,11 +430,14 @@ export const listExternalTournaments = cache(async function listExternalTourname
               id: extTournaments.id,
               firstSeenAt: extTournaments.firstSeenAt,
               sourceCreatedAt: extTournaments.sourceCreatedAt,
+              addrState: extTournaments.addrState,
+              isOnline: extTournaments.isOnline,
             })
             .from(extTournaments)
         : [];
       for (const upload of uploadRows) {
         addedByTournament.set(upload.id, uploadedAt(upload));
+        placeByTournament.set(upload.id, placeFields(upload));
       }
     } catch (error) {
       console.error("listExternalTournaments: upload dates unavailable", error);
@@ -454,6 +471,7 @@ export const listExternalTournaments = cache(async function listExternalTourname
       organizerUrl: outboundLink(r.organizerUrl),
       firstMatchAt: firstMatchByTournament.get(r.id) ?? null,
       addedAt: addedByTournament.get(r.id) ?? null,
+      ...(placeByTournament.get(r.id) ?? { state: null, online: false }),
       status: deriveStatus(
         r.startAt,
         r.endAt,
@@ -469,6 +487,12 @@ export const listExternalTournaments = cache(async function listExternalTourname
     return [];
   }
 });
+
+/** The two place columns scraper migration 0020 added, each through the
+    coercion a new column needs. */
+function placeFields(row: { addrState: unknown; isOnline: unknown }): { state: string | null; online: boolean } {
+  return { state: addedText(row.addrState, "addr_state"), online: toNum(row.isOnline) === 1 };
+}
 
 /** The most history tiles one organizer page loads, newest first. The page
     renders its list on the server, so its size has to be bounded. */
@@ -549,6 +573,8 @@ async function readTiles(
         url: extTournaments.url,
         bannerUrl: extTournaments.bannerUrl,
         sourceCreatedAt: extTournaments.sourceCreatedAt,
+        addrState: extTournaments.addrState,
+        isOnline: extTournaments.isOnline,
       })
       .from(extTournaments)
       .where(where)
@@ -577,8 +603,9 @@ async function readTiles(
         ),
       ),
     );
-    return rows.map(({ updatedAt, sourceCreatedAt, ...r }) => ({
+    return rows.map(({ updatedAt, sourceCreatedAt, addrState, isOnline, ...r }) => ({
       ...r,
+      ...placeFields({ addrState, isOnline }),
       ...signUpFields(r.registrationClosesAt, signUps.get(r.id)),
       numAttendees: rowEntrants(r.id, r.numAttendees, entrants.get(r.id) ?? []),
       url: outboundLink(r.url),
@@ -672,15 +699,23 @@ export type ExternalStandingRecord = {
 
 /** One content widget in the start.gg About layout (mirrors the scraper). */
 export type AboutWidget =
-  | { type: "md"; content: string }
+  /** `title` (on any box) is the title start.gg shows over that box, kept
+      for rows scraped since the scraper stored every box's title. */
+  | { type: "md"; content: string; title?: string | null }
   /** `url` is the picture; `link` is where the organizer made it click
       through to, when they set one (rows scraped since December 2026). */
-  | { type: "img"; url: string; caption: string | null; link?: string | null }
-  | { type: "vid"; url: string };
+  | { type: "img"; url: string; caption: string | null; link?: string | null; title?: string | null }
+  | { type: "vid"; url: string; title?: string | null };
 /** One row of the About layout, preserving start.gg's column split. `title` is
     the section header start.gg shows above the row (its `widgetTitle`, e.g.
     "Format" / "Prizing"); null when the row has none. */
-export type AboutRow = { title: string | null; columns: AboutWidget[][] };
+export type AboutRow = {
+  title: string | null;
+  /** Whose title that is: the row's own, or its first titled box's (which
+      carries it too). Absent on rows stored before each box kept its title. */
+  titleFrom?: "row" | "box" | null;
+  columns: AboutWidget[][];
+};
 
 export type ExternalTournamentDetail = {
   id: string;
@@ -756,6 +791,13 @@ export type ExternalTournamentDetail = {
       match rules, then the rulebooks it points at. Empty when the provider
       gave none; the Rules tab then links to the provider's page. */
   rules?: RuleSection[];
+  /** Links the tournament's own page gives to its rules, for cards. */
+  ruleLinks?: RuleLink[];
+  /** True when the platform has been asked for this tournament's rules (so
+      an empty Rules tab means its rules fields are empty, not that nobody
+      looked). Never true for FACEIT, whose keyed API has no rules to ask
+      for. */
+  rulesAsked?: boolean;
   /** More of what the provider's page says, for the Details panel. Every one
       is null when the provider gave nothing: an unknown fee is never "free". */
   facts?: {
@@ -767,15 +809,19 @@ export type ExternalTournamentDetail = {
         markup (lib/seo.ts), which names a place and gives its address. */
     venueName?: string | null;
     venueAddress?: string | null;
-    /** The entry fees the provider states, lowest and highest (a start.gg
-        tournament charges per event). 0 means the provider says free, except
-        on a platform whose 0 says nothing (`zeroFeeUnstated`: LeagueOS),
-        where a 0 is left out. */
+    /** The entry fees the provider states above 0, lowest and highest (a
+        start.gg tournament charges per event). A 0 is left out: it says
+        nothing on start.gg or LeagueOS (`zeroFeeUnstated`). */
     fee: { min: number; max: number; currency: string | null } | null;
-    /** The provider answered a fee that says nothing (LeagueOS's 0) and no
-        other. `fee` is then null and the page links to the provider for it:
-        "Check on LeagueOS", never "Free". */
-    feeUnstated: boolean;
+    /** A fee is stated for some of the events and not for the rest (a
+        start.gg 0 or no fee beside a paid event): the page adds that the
+        other events' cost is not listed, so one event's price is not read as
+        every event's. */
+    feeOtherEventsNotListed: boolean;
+    /** The platform states no fee above 0, on a platform that stores a fee
+        (start.gg, LeagueOS): the page says "Cost not listed", never "Free".
+        FACEIT stores no fee and keeps its own "Check on FACEIT" lines. */
+    costNotListed: boolean;
     /** Players a side, as the events state it. */
     teamSize: { min: number; max: number } | null;
     /** The most entrants accepted. */
@@ -1061,8 +1107,9 @@ function parseAboutLayout(value: unknown): AboutRow[] {
         if (!Array.isArray(rawCell)) continue;
         const cell: AboutWidget[] = [];
         for (const w of rawCell) {
+          const own = typeof w?.title === "string" && w.title.trim() ? { title: w.title.trim() as string } : {};
           if (w?.type === "md" && typeof w.content === "string" && w.content) {
-            cell.push({ type: "md", content: w.content });
+            cell.push({ type: "md", content: w.content, ...own });
           } else if (w?.type === "img" && typeof w.url === "string") {
             const url = outboundImage(w.url);
             if (!url) continue;
@@ -1071,10 +1118,11 @@ function parseAboutLayout(value: unknown): AboutRow[] {
               url,
               caption: typeof w.caption === "string" ? w.caption : null,
               link: typeof w.link === "string" ? outboundLink(w.link) : null,
+              ...own,
             });
           } else if (w?.type === "vid" && typeof w.url === "string") {
             const url = outboundLink(w.url);
-            if (url) cell.push({ type: "vid", url });
+            if (url) cell.push({ type: "vid", url, ...own });
           }
         }
         if (cell.length) columns.push(cell);
@@ -1083,7 +1131,8 @@ function parseAboutLayout(value: unknown): AboutRow[] {
         typeof row?.title === "string" && row.title.trim()
           ? row.title.trim()
           : null;
-      if (columns.length) rows.push({ title, columns });
+      const titleFrom = row?.titleFrom === "row" || row?.titleFrom === "box" ? (row.titleFrom as "row" | "box") : null;
+      if (columns.length) rows.push(titleFrom && title ? { title, titleFrom, columns } : { title, columns });
     }
     return rows;
   } catch {
@@ -1364,10 +1413,66 @@ function addedText(value: unknown, column: string): string | null {
  * name (null for the tournament's own, and where the provider gave none).
  */
 export type RuleSection = {
-  kind: "tournament" | "event" | "match" | "rulebook";
+  kind: "tournament" | "event" | "match" | "rulebook" | "page";
   title: string | null;
   text: string;
+  /** For `page`: the pictures the organizer captioned as rules on the
+      tournament's own page, each under its caption. `text` is then the
+      captions together (for search). */
+  parts?: RulePart[];
 };
+
+/** One captioned rules picture from the tournament's own page. */
+export type RulePart = {
+  heading: string | null;
+  pictures: { url: string; link: string | null }[];
+};
+
+/** A link the tournament's page gives to its rules. `kind` says what is at
+    the other end: a Google Doc, a PDF, a Drive file or another page. */
+export type RuleLink = { url: string; label: string; kind: "gdoc" | "pdf" | "drive" | "page" };
+
+/**
+ * The rules links and rules pictures an organizer put on the tournament's
+ * own page (start.gg's Details page, a FACEIT or LeagueOS description),
+ * beside what the platform's rules fields hold: read from the stored page
+ * text by `ruleLinksFromAbout`, with no request to anyone. Pictures become
+ * one `page` section, each under its caption; links come back apart, for
+ * cards. Rules written out as text on the page are not read (see
+ * lib/rules-links.ts for why).
+ *
+ * - A link the platform's rules field already is (a rules field that is only
+ *   that address) is left out.
+ * - Every picture and link has been through the outbound rules: a blocked
+ *   address is dropped, here as everywhere.
+ * - Worked out when the page is drawn, from the About text the scraper
+ *   refreshes, so an organizer's edit shows on the next read and nothing
+ *   here can go stale by itself.
+ */
+export function pageRules(
+  layout: readonly AboutRow[],
+  description: string | null,
+  platform: readonly RuleSection[],
+): { sections: RuleSection[]; links: RuleLink[] } {
+  const found = ruleLinksFromAbout(layout, description);
+  const heldAddresses = new Set(platform.filter((section) => /^https?:\/\/\S+$/.test(section.text.trim())).map((section) => documentAddress(section.text.trim())));
+  const parts: RulePart[] = [];
+  for (const picture of found.pictures) {
+    const url = outboundImage(picture.url);
+    if (!url) continue;
+    parts.push({ heading: picture.label || null, pictures: [{ url, link: picture.link ? outboundLink(picture.link) : null }] });
+  }
+  const links: RuleLink[] = [];
+  for (const link of found.links) {
+    const url = outboundLink(link.url);
+    if (!url || heldAddresses.has(documentAddress(url))) continue;
+    links.push({ url, label: link.label, kind: link.kind });
+  }
+  const sections: RuleSection[] = parts.length
+    ? [{ kind: "page", title: null, text: parts.map((part) => part.heading ?? "").filter(Boolean).join("\n\n"), parts }]
+    : [];
+  return { sections, links };
+}
 
 /**
  * The rules a tournament's page shows: the tournament's own rules text, then
@@ -1394,6 +1499,20 @@ export function tournamentRules(
   return out;
 }
 
+/**
+ * Whether the platform was asked for this tournament's rules. start.gg and
+ * LeagueOS hand over their rules fields in the same read that stores the
+ * platform's record of the tournament (`details_json`), so a row with that
+ * record has been asked; a row without it has only ever been listed. Asked
+ * and empty is still NOT "none posted": the organizer may have written the
+ * rules out on the page, which this site does not read as rules. FACEIT's
+ * keyed API has no rules text at all (2026-12-25), so FACEIT is never
+ * "asked" and its tab keeps saying "Check on FACEIT".
+ */
+export function rulesWereAsked(source: string, detailsStored: boolean): boolean {
+  return detailsStored && (source === "startgg" || source === "leagueos");
+}
+
 /** An event's match rules: start.gg's `matchRulesMarkdown`, which the scraper
     keeps in the event's `details_json`. Null for anything else, including a
     cen-sql without the column (D1 then answers the column's own name). */
@@ -1417,10 +1536,10 @@ function toDate(value: unknown): Date | null {
 /**
  * The page facts scraper migration 0020 stores, each through the coercion a
  * new column needs (on a cen-sql without it, D1 answers the column's name).
- * A fee is only what the provider states: its tournament fee, else the fees
- * of its events. No fee stated is null, which the page shows as nothing. A
- * LeagueOS fee of 0 is not a stated fee (`zeroFeeUnstated`): it sets
- * `feeUnstated`, which the page shows as a link to LeagueOS.
+ * A fee is only what the provider states above 0: its tournament fee, else
+ * the fees of its events. A start.gg or LeagueOS 0 is not a stated fee
+ * (`zeroFeeUnstated`). Where the platform states none, the page says "Cost
+ * not listed" (`costNotListed`).
  */
 function tournamentFacts(
   t: TournamentSnapshot["tournaments"][number],
@@ -1445,7 +1564,11 @@ function tournamentFacts(
     venueName,
     venueAddress,
     fee: fees.length ? { min: Math.min(...fees), max: Math.max(...fees), currency: addedText(t.currency, "currency") } : null,
-    feeUnstated: fees.length === 0 && stored.length > 0,
+    // A fee for the whole tournament covers every event; otherwise each
+    // event must state its own.
+    feeOtherEventsNotListed:
+      fees.length > 0 && zeroFeeUnstated(t.source) && !((toNum(t.entryFee) ?? 0) > 0) && events.some((event) => !((toNum(event.entryFee) ?? 0) > 0)),
+    costNotListed: fees.length === 0 && zeroFeeUnstated(t.source),
     teamSize: sizes.length ? { min: Math.min(...sizes.map((s) => s.min)), max: Math.max(...sizes.map((s) => s.max)) } : null,
     entrantCap: cap != null && cap > 0 ? cap : null,
     registrationOpensAt: toDate(t.registrationOpensAt),
@@ -1820,6 +1943,16 @@ export const readExternalTournament = cache(async function readExternalTournamen
     const signUp = signUpFields(t.registrationClosesAt, signUps.get(t.id));
     const extra = supplement.data;
     const layout = parseAboutLayout(t.aboutLayout);
+    const platformRules: RuleSection[] = [
+      ...tournamentRules(
+        addedText(t.rules, "rules"),
+        events.map((e) => ({ name: e.name, rules: addedText(e.rules, "rules"), matchRules: eventMatchRules(e.details) })),
+      ),
+      ...rulebooks,
+    ];
+    // Read before the Discord notes are added below: they are ours, not the
+    // organizer's page.
+    const ownPage = pageRules(layout, layout.length ? null : t.description, platformRules);
     if (supplement.notes) {
       if (!layout.length && t.description) layout.push({title:null,columns:[[{type:"md",content:t.description}]]});
       layout.push({title:"Discord updates",columns:[[{type:"md",content:supplement.notes}]]});
@@ -1877,13 +2010,9 @@ export const readExternalTournament = cache(async function readExternalTournamen
       images: parseImageList(t.images),
       aboutLayout: layout,
       entryRequirement: addedText(t.entryRequirement, "entry_requirement"),
-      rules: [
-        ...tournamentRules(
-          addedText(t.rules, "rules"),
-          events.map((e) => ({ name: e.name, rules: addedText(e.rules, "rules"), matchRules: eventMatchRules(e.details) })),
-        ),
-        ...rulebooks,
-      ],
+      rules: [...platformRules, ...ownPage.sections],
+      ruleLinks: ownPage.links,
+      rulesAsked: rulesWereAsked(t.source, signUps.get(t.id)?.detailsStored ?? false),
       facts: tournamentFacts(t, events),
       forfeits: addedText(t.forfeits, "forfeits"),
       // Text in the column (a cen-sql without it: see PRE_0019_TOURNAMENT_COLUMNS)

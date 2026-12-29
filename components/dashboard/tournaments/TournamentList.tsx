@@ -21,6 +21,7 @@ import {
 } from "react";
 
 import {
+  cardPlace,
   gameSlug,
   listCrumbs,
   regionSlug,
@@ -77,6 +78,10 @@ export type TournamentListEntry = {
   sourceStartsAt?: number | null;
   country?: string | null;
   city?: string | null;
+  /** The platform's own state or province ("OH"); absent when it gave none. */
+  state?: string | null;
+  /** Set when the platform says it is played online and a city is on file. */
+  online?: boolean;
   registrationClosesAt?: number | null;
   registrationOpensAt?: number | null;
   /** The platform's own answer to "can people sign up?"; absent when it gave
@@ -1092,6 +1097,28 @@ function BrandMarks({ t }: { t: TournamentListEntry }) {
   );
 }
 
+/** A tile's place. A league tile stands for tournaments in several places and
+    counts its regions instead. */
+function placeFor(t: TournamentListEntry): string | null {
+  return t.league ? null : cardPlace(t);
+}
+
+/** The one line under a card's name: where it is, then how many entered
+    ("Akron, OH · 24 entrants"). One line on every card, so a row of cards
+    lines up whether or not a tournament has a place; a place too long for it
+    gives way to the count. */
+function CardMeta({ t }: { t: TournamentListEntry }) {
+  const place = placeFor(t);
+  const count = metaFor(t);
+  if (!place) return <span className="ff-tcard__meta">{count || "—"}</span>;
+  return (
+    <span className="ff-tcard__meta ff-tcard__meta--place">
+      <span className="ff-tcard__place" title={place}>{place}</span>
+      {count ? <span className="ff-tcard__count">{` · ${count}`}</span> : null}
+    </span>
+  );
+}
+
 function FeaturedHero({ tournament: t }: { tournament: TournamentListEntry }) {
   return (
     <TournamentLink tournament={t} className="ff-tcard ff-tcard--hero">
@@ -1102,7 +1129,7 @@ function FeaturedHero({ tournament: t }: { tournament: TournamentListEntry }) {
       <div className="ff-tcard__body">
         <span className="ff-tcard__date">{formatDate(t.startsAt)}</span>
         <h2 className="ff-tcard__title" title={t.name}>{t.name}</h2>
-        <span className="ff-tcard__meta">{metaFor(t) || "—"}</span>
+        <CardMeta t={t} />
       </div>
     </TournamentLink>
   );
@@ -1113,10 +1140,12 @@ function TournamentCard({
   when,
 }: {
   tournament: TournamentListEntry;
-  /** The phone tile's one line under the name ("3:00 PM · Overwatch"). Given,
-      it stands in for the date and meta lines, which the phone block hides. */
+  /** The phone tile's line under the name ("3:00 PM · Overwatch"). Given, it
+      and the place under it stand in for the date and meta lines, which the
+      phone block hides. */
   when?: string;
 }) {
+  const phonePlace = when !== undefined ? placeFor(t) : null;
   return (
     <TournamentLink tournament={t} className="ff-tcard">
       <div className="ff-tcard__banner">
@@ -1126,8 +1155,9 @@ function TournamentCard({
       <div className="ff-tcard__body">
         <span className="ff-tcard__date">{formatDate(t.startsAt)}</span>
         <h3 className="ff-tcard__title" title={t.name}>{t.name}</h3>
-        <span className="ff-tcard__meta">{metaFor(t) || "—"}</span>
+        <CardMeta t={t} />
         {when !== undefined ? <span className="ff-tcard__when">{when}</span> : null}
+        {phonePlace ? <span className="ff-tcard__when ff-tcard__where">{phonePlace}</span> : null}
       </div>
     </TournamentLink>
   );

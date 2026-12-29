@@ -315,7 +315,7 @@ test('the cached list names its build, and the list API serves exactly that buil
     ];
     const builtAt = Date.now() - 60_000;
     f.sqlite.prepare('INSERT INTO tournament_list_cache (id,payload,built_at) VALUES (?,?,?)')
-      .run('default', JSON.stringify({ version: 9, data: packTournamentEntries(entries) }), builtAt);
+      .run('default', JSON.stringify({ version: 10, data: packTournamentEntries(entries) }), builtAt);
 
     // A fresh row: the version is when it was built, so every reader of the
     // row names the same build.
@@ -365,10 +365,10 @@ test('tournament list cache rebuilds old discovery versions and reuses current s
         .run(JSON.stringify(old), Date.now(), 'default');
       assert.deepEqual(JSON.parse(JSON.stringify(await loadTournamentEntries())), []);
       const saved = JSON.parse(f.sqlite.prepare("SELECT payload FROM tournament_list_cache WHERE id = 'default'").get().payload);
-      assert.equal(saved.version, 9);
+      assert.equal(saved.version, 10);
     }
     f.sqlite.prepare('UPDATE tournament_list_cache SET payload = ? WHERE id = ?')
-      .run(JSON.stringify({ version: 9, data: packTournamentEntries(entries) }), 'default');
+      .run(JSON.stringify({ version: 10, data: packTournamentEntries(entries) }), 'default');
     assert.deepEqual(JSON.parse(JSON.stringify(await loadTournamentEntries())), entries);
   } finally { f.sqlite.close(); }
 });

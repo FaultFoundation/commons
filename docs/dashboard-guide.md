@@ -823,7 +823,8 @@ URL; the pinned Home tile keeps its bubble and head bar):
   matching the view and filters, of everything in the catalog
   (`ListView.catalog`). All / Active / Concluded fold into one dropdown beside
   it, with their counts (`ViewPills menu`).
-- Tiles are two across: banner, name (two lines), then "time · game". Later
+- Tiles are two across: banner, name (two lines), "time · game", then where
+  it is ("Akron, OH"), when there is a place. Later
   days get their own heading across both columns. The date, entrants, marks
   and "?" are left to the tournament's page; "Cancelled" stays on the tile.
   A member's compact-table choice is not applied on a phone.
@@ -1348,10 +1349,11 @@ listed, behind a warning, or blocked".
 
 On a FACEIT tournament the Details panel shows **Entry** and **Forfeits** as
 "Check on FACEIT ↗": FACEIT's API does not return either, and an unknown is
-never shown as "free" or as "no forfeits". A LeagueOS tournament whose stored
-fee is 0 shows **Entry fee** as "Check on LeagueOS ↗" for the same reason:
-LeagueOS answers 0 for every season, so its 0 is never "Free". A league page
-leaves that 0 out of its Entry fee stat.
+never shown as "free" or as "no forfeits". On a start.gg or LeagueOS
+tournament a stored fee of 0 is never "Free" either. **Entry fee** shows the
+platform's amount when it is above 0, and "Cost not listed" otherwise. Where
+only some events state a fee, the amount ends "; other events not listed". A
+league page leaves a 0 out of its Entry fee stat.
 
 ### Scores, forfeits and records on an external tournament
 
@@ -1763,6 +1765,16 @@ several screens long, so the Rules tab of a tournament is the pattern for it:
   what it is ("Tournament Rules", "Rules: {event}", "Match Rules", a
   rulebook's own name; just "Rules" when there is one). The title is
   interface text, so it follows the two-row rule.
+- **Rules links and rules pictures from the tournament's own page get
+  their own bubbles**: links are cards in a "Linked Rules" bubble ("Rules"
+  when it is the only one), a row of equal cards that stacks on a phone,
+  each saying what it opens; pictures the organizer captioned as rules sit
+  in one bubble ("Rules Pictures", or "Rules" alone), each under its
+  caption at the column's width.
+- **The empty state says what we know**, and never that no rules were
+  posted: "No rules to show here", with the link to the platform's page,
+  where the platform was asked; that the rules have not been read yet where
+  it was not; or "Check on FACEIT".
 - **A long one opens folded** to about a screen's worth, faded at the bottom,
   with "Show all rules" at the left edge under the text and "Posted on
   {platform} ↗" at the right edge of the same row. Symmetry: the row runs

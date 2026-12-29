@@ -168,7 +168,7 @@ export const getOrganizerRecord = cache(
  *
  * Nothing here is a total the data cannot support. A fee is the range of the
  * fees the platform STATES, with how many of the league's tournaments state
- * one (0 is the platform saying free, except LeagueOS's 0, which says nothing:
+ * one above 0 (a stored 0 says nothing on start.gg or LeagueOS:
  * `zeroFeeUnstated`; no fee stored is unknown, never free).
  * Prize pools are added up only when they are plain amounts in ONE unit, and
  * the count of tournaments that have one always goes with the sum. Amounts
@@ -199,7 +199,10 @@ export async function getLeagueMoney(rowIds: string[]): Promise<LeagueMoney | nu
           .from(extTournaments)
           .where(inArray(extTournaments.id, ids)),
         db
-          .select({ id: extEvents.tournamentId, low: min(extEvents.entryFee), high: max(extEvents.entryFee) })
+          // `paid` is the lowest fee above 0: where a 0 says nothing
+          // (zeroFeeUnstated), one 0-fee event must not hide the cheapest
+          // paid one behind it.
+          .select({ id: extEvents.tournamentId, low: min(extEvents.entryFee), paid: sql<number | null>`min(nullif(${extEvents.entryFee}, 0))`, high: max(extEvents.entryFee) })
           .from(extEvents)
           .where(inArray(extEvents.tournamentId, ids))
           .groupBy(extEvents.tournamentId),
@@ -209,7 +212,7 @@ export async function getLeagueMoney(rowIds: string[]): Promise<LeagueMoney | nu
         const entry = seen.get(row.key) ?? { fees: [], currency: null, prize: null };
         const event = eventFees.get(row.id);
         const zeroIsFree = !zeroFeeUnstated(row.source);
-        for (const fee of [num(row.fee), num(event?.low), num(event?.high)]) if (fee != null && (fee > 0 || (fee === 0 && zeroIsFree))) entry.fees.push(fee);
+        for (const fee of [num(row.fee), num(event?.low), num(event?.paid), num(event?.high)]) if (fee != null && (fee > 0 || (fee === 0 && zeroIsFree))) entry.fees.push(fee);
         if (typeof row.currency === "string" && row.currency.trim() && row.currency !== "currency") entry.currency ??= row.currency.trim();
         if (typeof row.prize === "string" && row.prize.trim()) entry.prize ??= row.prize.trim();
         seen.set(row.key, entry);

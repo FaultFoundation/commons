@@ -431,6 +431,11 @@ test("a league's cost and prizes say how much of the league they cover, and neve
     sqlite.exec("INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, start_at, updated_at, entry_fee) VALUES ('leagueos:x:1', 'leagueos', 'x:1', 'S', 'Overwatch', 1, 1, 0), ('leagueos:x:2', 'leagueos', 'x:2', 'S', 'Overwatch', 1, 1, 30)");
     eq(await getLeagueMoney(["leagueos:x:1"]), { tournaments: 1, fee: null, prize: null });
     eq((await getLeagueMoney(["leagueos:x:1", "leagueos:x:2"])).fee, { min: 30, max: 30, stated: 1, currency: null });
+    // A start.gg tournament with a 0-fee event: its cheapest paid event is the
+    // low end, as on the tournament's own page, and the 0 is not "Free".
+    sqlite.exec("INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, start_at, updated_at) VALUES ('startgg:9:g1', 'startgg', '9', 'T', 'Overwatch', 1, 1)");
+    sqlite.exec("INSERT INTO ext_events (id, tournament_id, source_event_id, entry_fee) VALUES ('s:1', 'startgg:9:g1', '1', 0), ('s:2', 'startgg:9:g1', '2', 5), ('s:3', 'startgg:9:g1', '3', 10)");
+    eq((await getLeagueMoney(["startgg:9:g1"])).fee, { min: 5, max: 10, stated: 1, currency: null });
     assert.equal(await getLeagueMoney([]), null);
   } finally {
     sqlite.close();

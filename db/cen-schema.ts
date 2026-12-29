@@ -192,8 +192,9 @@ export const extTournaments = sqliteTable(
     // More of 0020, read for the Details panel. Each is what the provider
     // returned for that exact thing, NULL when it returned nothing.
     // is_online: 1 online, 0 in person, NULL not said.
-    // entry_fee: a fee for the whole tournament; 0 = the provider SAYS free.
-    //   NULL is unknown, never free. (start.gg charges per event:
+    // entry_fee: a fee for the whole tournament. NULL is unknown, and a 0 is
+    //   read as not stated, never as free (zeroFeeUnstated,
+    //   lib/tournaments-shared.ts). (start.gg charges per event:
     //   ext_events.entry_fee.)
     // entrant_cap: the most entrants accepted, never a head count.
     // organizer_id: the account id at the provider; with `source` it is the
@@ -239,8 +240,8 @@ export const extEvents = sqliteTable(
     state: text("state"),
     numEntrants: integer("num_entrants"),
     phases: text("phases_json"),
-    // Scraper migration 0020: a start.gg event's own fee (0 = the provider
-    // says free, NULL unknown) and how many play a side.
+    // Scraper migration 0020: a start.gg event's own fee (NULL unknown, 0 read
+    // as not stated: zeroFeeUnstated) and how many play a side.
     entryFee: real("entry_fee"),
     teamSizeMin: integer("team_size_min"),
     teamSizeMax: integer("team_size_max"),

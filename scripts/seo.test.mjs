@@ -343,6 +343,22 @@ test("a page title says what the page is about first and the site's name last", 
   assert.equal(list("Overwatch", "north-america"), "Overwatch Tournaments in North America | Esports Commons");
 });
 
+test("a card's place: city and state in the US, city and country abroad, nothing guessed", () => {
+  const { cardPlace } = seo;
+  assert.equal(cardPlace({ city: "Akron", state: "OH", country: "US" }), "Akron, OH");
+  assert.equal(cardPlace({ city: "Niagara Falls", state: "ON", country: "CA" }), "Niagara Falls, Canada");
+  assert.equal(cardPlace({ city: "Wilhelmshaven", state: "NDS", country: "DE" }), "Wilhelmshaven, Germany");
+  // SA is Saudi Arabia in an address, not FACEIT's South America.
+  assert.equal(cardPlace({ city: "Riyadh", country: "SA" }), "Riyadh, Saudi Arabia");
+  // A state that was never stored is not worked out, and a bare "US" says nothing.
+  assert.equal(cardPlace({ city: "Rancho Cordova", state: null, country: "US" }), "Rancho Cordova");
+  assert.equal(cardPlace({ city: "Singapore", state: "Singapore", country: "SG" }), "Singapore");
+  // No city is no place: a country, or FACEIT's server region, is not one.
+  for (const t of [{}, { city: null, country: "US" }, { city: "  ", country: "US" }, { country: "NA" }]) assert.equal(cardPlace(t), null);
+  // Played online: the address on file is not where it happens.
+  assert.equal(cardPlace({ city: "Phoenix", state: "AZ", country: "US", online: true }), null);
+});
+
 test("tournament titles and descriptions use only structured facts", () => {
   assert.equal(seo.tournamentTitle("Winter Clash", "Overwatch"), "Overwatch – Winter Clash Results and Bracket | Esports Commons");
   assert.equal(seo.tournamentTitle("ECG Summerfest - Overwatch", "Overwatch"), "ECG Summerfest - Overwatch Results and Bracket | Esports Commons");

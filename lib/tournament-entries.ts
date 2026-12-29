@@ -46,6 +46,9 @@ function externalEntry(t: ExternalTournamentListItem): TournamentListEntry {
     organizerUrl: t.organizerUrl,
     country: t.country,
     city: t.city,
+    // Only where there is something to say: thousands of rows have neither.
+    state: t.state ?? undefined,
+    online: (t.online && Boolean(t.city)) || undefined,
     registrationClosesAt: t.registrationClosesAt?.getTime() ?? null,
     // Only where the platform gave one: most rows have neither.
     registrationOpensAt: t.registrationOpensAt?.getTime(),
@@ -152,7 +155,7 @@ function parseCached(payload: string): TournamentListEntry[] | null {
     // Earlier snapshots predate broader audience matching, test-name exclusion,
     // the external "cancelled" status, upload dates (`addedAt`) and stored
     // leagues, and what the platform says about sign-ups; rebuild them.
-    if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === 9 && "data" in parsed) {
+    if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === 10 && "data" in parsed) {
       return unpackTournamentEntries(parsed.data as PackedTournamentEntries);
     }
     return null;
@@ -261,7 +264,7 @@ export const loadTournamentList = cache(
     // Best-effort write-back: a cache we failed to store is a slow next request,
     // never a failed one.
     try {
-      const payload = JSON.stringify({ version: 9, data: packTournamentEntries(entries) });
+      const payload = JSON.stringify({ version: 10, data: packTournamentEntries(entries) });
       await getDb()
         .insert(tournamentListCache)
         .values({

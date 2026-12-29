@@ -101,7 +101,15 @@ scraper moved it, a public schedule entry's two links, and the session-less refr
 `busy` as "not refreshed"; the Rules tab's sections: tournament, event and
 match rules in order with repeats left out, a rulebook, the read on a
 cen-sql from before the match rules column, each bubble's title, and which
-texts open folded), `markdown` (the Markdown renderer on the shapes stored
+texts open folded; rules links and rules pictures from the page's own text:
+the pictures bubble, both through the outbound rules, a link the platform
+already gives left out, "asked" by platform, and a tournament's first read,
+an organizer's edit and the links taken away), `rules-links` (the reader
+itself on the shapes stored About text has: a link by its own words or its
+line's, an address under a "Ruleset:" line, a picture by its caption, its
+box title or a lone row title, and what it must leave: forms, waivers,
+sign-ups, chat and video sites, "format" links, hidden HTML comments,
+uncaptioned pictures, and every rule written out as text), `markdown` (the Markdown renderer on the shapes stored
 rules text has: a list under the line that introduces it, lists nested by
 tabs and spaces, tables with a heading row or a heading column, a table
 pasted as HTML, stars that are not italics, a 76 KB rulebook's render
@@ -1714,7 +1722,22 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   JSON-LD (`addressRegion`). Never worked out from the city. It is null on a
   tournament not read whole since 2026-12-23 and on tiles stored from a
   listing before 2026-12-26 (the scraper's listings did not ask for it);
-  opening the tournament's page reads it. Tiles on the list show no place.
+  opening the tournament's page reads it.
+- **A card says where the tournament is** (owner, 2026-12-27, on a call: "we
+  should have the city and state or city and country. If it's
+  international"). `cardPlace` (lib/seo-shared.ts) is the one rule: "Akron,
+  OH" in the United States, "Toronto, Canada" anywhere else, the city alone
+  where no state is stored. **No city is no place**: a country or FACEIT's
+  server region alone shows nothing, and so does a tournament the platform
+  says is played online (142 of those have a city on file, an address and not
+  a venue). On 2026-12-28 it covered every upcoming tournament with a city
+  but three, whose state is not stored yet. It sits in front of the entrants
+  on the card's one line ("Akron, OH · 24 entrants", `CardMeta`), so a row
+  of cards lines up whether or not a tournament has one, and a long place
+  gives way to the count. On a phone tile it is a line of its own under
+  "time · game". A league tile keeps its region count: its tournaments are in
+  several places. The list carries `state` and `online` for it (list cache
+  version 10); the compact table does not show it.
 - **An organizer's page is `/users/<number>/`** (owner: "we should use
   /users/OURID as a URL for organizers, not this random string"). The number
   is the scraper's, kept in cen-sql beside the rows tournaments already link
@@ -1803,6 +1826,61 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   name. It was one bubble with a small heading over each part, which a long
   rulebook buried. A bubble title follows the two-row rule (`fitScale` on a
   phone, then the clamp).
+- **Rules links and rules pictures on the tournament's own page are read
+  when the page is drawn** ([lib/rules-links.ts](lib/rules-links.ts), pure
+  and import-free; `pageRules` in `lib/external-tournaments.ts`; since
+  2026-12-27). Organizers point to their rules from the start.gg Details
+  page and from a FACEIT description far more often than they fill the
+  platform's rules field, and that text is already stored (`about_layout`,
+  else `description`). Nothing is written to the database and no AI is
+  involved: it is plain matching, so a new tournament has it from its first
+  read and an organizer's edit shows after the next refresh. It takes two
+  things, each of which says what it is in its own words:
+  - **a link whose own text, or whose own line, names rules** (rules,
+    ruleset, rulebook, stage list, code of conduct, and the same in the
+    pages' other languages), as a card in a "Linked Rules" bubble
+    (`RuleLink`), through `outboundLink` like every other link; a blocked
+    one is dropped. Never a form, a waiver, a sign-up, results, or a chat,
+    video, social, payment or bracket site. A link's line speaks for it only
+    when it has no words of its own (a bare address, "here") and is the only
+    link there: in "[Rules](a) | [Merch](b)" only the first is rules.
+    Measured on about 7,600 stored pages (2026-12-28): 865 links, the five that
+    were a schedule, a draft sheet or a store page gone, and two real
+    rulesets whose own words name only the game missed. **A link is shown as
+    a link**:
+    the linked document is not opened or copied (owner, 2026-12-27, put
+    off), so a document the organizer changes or deletes is never stale
+    here.
+  - **a picture whose own caption names rules** (or its box's title, or the
+    row's title when the picture is alone in the row): the stage list or
+    ruleset graphic, drawn under its caption through `outboundImage` in one
+    bubble, `RuleSection.kind` `page` ("Rules" when it is the only set,
+    else "Rules Pictures"). An uncaptioned picture is left, even under a
+    rules heading.
+  - **Rules written out as text on the page are NOT read, on purpose.**
+    Telling a rules passage from the text around it was built and measured
+    over nine hand-labeled rounds (2026-12-27): about 9 pages in 100 showed
+    something that is not rules, each from a new cause, which is under the
+    owner's bar ("We really shouldn't be pushing anything that isn't near
+    100%"). Links and captioned pictures were measured as a set on about 160
+    pages that showed something, with none clearly wrong. Do not widen this
+    reader to passages without a new measurement that meets the bar. The
+    About section still shows the whole page.
+  - What it shows on about 12 in 100 start.gg pages and 4 in 100 FACEIT
+    descriptions is what it finds; a miss shows nothing, which is the safe
+    side.
+- **An empty Rules tab never says that no rules were posted.** The rules
+  fields being empty does not mean the organizer has none: many write them
+  out on the page, which this site does not read as rules (above). A start.gg
+  or LeagueOS tournament that was asked (`rulesWereAsked`: `details_json` is
+  stored, and the rules fields come in that same read) says "No rules to show
+  here. Any the organizer posted are on the start.gg page", with the link. A
+  row not yet read whole says the rules "have not been read yet" with the
+  link; FACEIT says "Check on FACEIT" unless its description linked its
+  rules.
+- **Each About box shows its own title** ([AboutLayout](components/dashboard/tournaments/AboutLayout.tsx))
+  when the scraper stored one (`AboutWidget.title`), except the one already
+  drawn as the row's heading (`titleFrom === "box"`).
 - **A long ruleset opens folded** ([RulesFold](components/dashboard/tournaments/RulesFold.tsx),
   the tab's only client code). `rulesTextIsLong` (over 1,400 characters or
   22 lines) decides on the server, so the first HTML is already folded and
@@ -1942,22 +2020,25 @@ before the full rescrape would show blanks.
 `tournamentFacts` in lib/external-tournaments.ts) are more of `0020`, mirrored
 in drizzle-cen `0021`: played online or in person, venue, team size, entrant
 cap, entry fee, and when registration and check-in open. Each line shows only
-when the provider gave a value. **An entry fee is "Free" only when the
-provider stored 0**; no fee stored is no line. start.gg states a fee per event
-and without a currency, so a tournament shows the range across its events and
-the bare number with "currency on start.gg", never a guessed "$".
-**LeagueOS's 0 is not a fee** (2026-12-27, under the rule that an unknown is
-never shown as free). Its API answers a team fee of 0 for every season: all
-360 LeagueOS tournaments stored with a fee that day held 0 and none held an
-amount, leagues reported to charge (NECC, College CoD) among them.
+when the provider gave a value. **An entry fee is never "Free" from a stored
+0** (2026-12-27, under the rule that an unknown is never shown as free). A stored 0 is not a fee on either platform
+that stores one: LeagueOS answers 0 for every season (all 360 stored with a
+fee that day, leagues reported to charge among them), and start.gg's 0 is what
+an organizer who collects at the door leaves in place (of 180 zero-fee
+start.gg tournaments read by hand, 22% stated a real charge in their text).
 `zeroFeeUnstated` (lib/tournaments-shared.ts) is the one rule, applied at the
-read: `tournamentFacts` leaves that 0 out and sets `facts.feeUnstated`, so the
-panel shows "Entry fee: Check on LeagueOS ↗" (the FACEIT treatment), the
-Event data gives no price, and `getLeagueMoney` does not count it toward a
-league's Entry fee stat. An amount above 0 from LeagueOS is still shown.
-start.gg's zeros have not been checked against its pages and still read
-"Free". The stored value is untouched: this is a reading, not a scraper or
-database change.
+read: `tournamentFacts` leaves a 0 out, the Event data gives no price for it,
+and `getLeagueMoney` does not count it toward a league's Entry fee stat. The
+**Entry fee** line is then the platform's amount above 0 (start.gg states it
+per event and without a currency: the range across events and the bare number
+with "currency on start.gg", never a guessed "$"), and otherwise "Cost not
+listed" (`facts.costNotListed`). Where some events state a fee and others
+state none or 0, the amount is followed by "; other events not listed"
+(`facts.feeOtherEventsNotListed`), so one event's price is not read as the
+price of all. No table, column or scraper change is behind
+it. FACEIT stores no fee and shows no Entry fee line; its
+"Check on FACEIT" lines are the separate **Entry** and **Forfeits** facts. The
+stored values are untouched: this is a reading.
 
 The same panel lists **prizes by place** as each event states them
 (`ext_events.prizes_json`, drizzle-cen `0022`): an amount in the provider's
@@ -1965,7 +2046,7 @@ own unit, or only the share where that is all it gives; nothing is converted
 or summed. **A league page's Entry fee and Prize pools stats**
 (`getLeagueMoney`, lib/league.ts, one read per page for the league's own
 tournaments) follow two rules: a figure that does not cover every tournament
-says how many it covers ("Free to 10 (12 of 30 tournaments)"), and prize
+says how many it covers ("5 to 10 (12 of 30 tournaments)"), and prize
 pools are added only when all are plain amounts in ONE unit; otherwise the
 stat is just how many tournaments state one.
 

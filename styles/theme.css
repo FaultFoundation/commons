@@ -4452,6 +4452,19 @@ span.ff-pager__btn {
   font-size: var(--ff-dash-text-sm);
   color: var(--ff-text-dim);
 }
+/* "Akron, OH · 24 entrants": one line on every card, so cards in a row line
+   up. The place gives way with an ellipsis; the count never does. */
+.ff-tcard__meta--place {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+.ff-tcard__place {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ff-tcard__count { flex: none; }
 
 /* Tile chrome: the banner carries the status pill (top-right), positioned
    absolutely over the brand gradient / banner image. The source + game marks
@@ -4754,6 +4767,8 @@ span.ff-pager__btn {
 .ff-swiss-row__name,
 .ff-entry__name,
 .ff-hw-row__title,
+.ff-rulelink__label,
+.ff-rules__parttitle,
 .ff-rulesbubble .ff-bubble__title {
   display: -webkit-box;
   overflow: hidden;
@@ -4849,6 +4864,55 @@ span.ff-pager__btn {
   white-space: nowrap;
 }
 .ff-rules__source:hover { color: #fff; text-decoration: underline; }
+/* Rules pictures from the tournament's own page: each under the organizer's
+   caption, at reading width (a stage list is a picture as often as it is
+   text), never wider than the text column. */
+.ff-rules__part + .ff-rules__part { margin-top: 20px; }
+.ff-rules__parttitle {
+  margin: 0 0 8px;
+  font-size: var(--ff-dash-text-md);
+  font-weight: 700;
+  color: #fff;
+}
+.ff-rules__picture { max-width: 640px; margin-top: 10px; }
+/* Links the page gives to its rules: a raised card each, the same surface as
+   a tournament tile, in an even grid so neighbours line up. */
+.ff-rulelinks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+.ff-rulelinks li { display: flex; }
+.ff-rulelink {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 72px;
+  padding: 12px 14px;
+  border-radius: var(--ff-radius-md);
+  border: 1px solid var(--ff-border);
+  background: var(--ff-surface-2, rgba(255, 255, 255, 0.04));
+  box-shadow: var(--ff-shadow-card, 0 2px 8px rgba(0, 0, 0, 0.35));
+  text-decoration: none;
+  color: #fff;
+}
+.ff-rulelink:hover { border-color: rgba(255, 255, 255, 0.35); }
+.ff-rulelink__label {
+  font-weight: 700;
+  font-size: var(--ff-dash-text-sm);
+}
+.ff-rulelink__where {
+  color: var(--ff-text-dim);
+  font-size: var(--ff-dash-text-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .ff-thero__body {
   display: flex;
   flex-direction: column;
@@ -6594,6 +6658,10 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
   font-size: var(--ff-dash-text-xs);
   color: var(--ff-text-dim);
 }
+/* A box and the title start.gg shows over it: laid out as the box alone was
+   (the wrapper adds nothing), the title one step under the row's. */
+.ff-about-box { display: contents; }
+.ff-about-box__title { font-size: var(--ff-dash-text-md); margin: 0; }
 /* A VideoWidget: a responsive 16:9 embed. */
 .ff-about-video {
   position: relative;
@@ -11490,7 +11558,7 @@ label.ff-fopt__row:has(input:disabled) {
     font-size: 0.9375rem;
   }
 
-  /* Two tiles across: the banner, the name, then "time · game". */
+  /* Two tiles across: the banner, the name, "time · game", then the place. */
   .ff-tlist--page .ff-list-results {
     display: block;
   }
@@ -11528,8 +11596,10 @@ label.ff-fopt__row:has(input:disabled) {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The tile says three things. The date is the heading above it; entrants,
-     the platform and game marks and the "?" are on the tournament's page.
+  /* The tile says four things: the name, when, the game, and where on a line
+     of its own (.ff-tcard__where), when there is a place. The date is the
+     heading above it; entrants, the platform and game marks and the "?" are
+     on the tournament's page.
      "Cancelled" stays: it is the one status a tile cannot leave out. */
   .ff-tlist--page .ff-tcard__date,
   .ff-tlist--page .ff-tcard__meta,

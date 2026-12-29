@@ -18,17 +18,19 @@ import { outboundLink } from "@/lib/outbound-links";
     it, and must not print an unknown as "free" or as "no forfeits". */
 export const SITE_ONLY = "site only";
 
-/** Whether a stored entry fee of 0 from this platform says nothing. LeagueOS
-    answers a team fee of 0 for every season: on 2026-12-27 all 360 of its
-    tournaments stored with a fee held 0 and none held an amount, leagues
-    reported to charge (NECC, College CoD) among them. So its 0 is "not
-    stated", like a fee that was never stored: a tournament page links to
-    the season on LeagueOS for it, and nothing prints "Free" or gives a price
-    of 0. An amount above 0 from LeagueOS is still an amount. start.gg's
-    zeros have not been checked against its pages and are still read as
-    free. */
+/** Whether a stored entry fee of 0 from this platform says nothing. It does
+    on both platforms that store one, so a 0 is never read as "Free":
+    - LeagueOS answers a team fee of 0 for every season: on 2026-12-27 all 360
+      of its tournaments stored with a fee held 0 and none held an amount,
+      leagues reported to charge (NECC, College CoD) among them.
+    - start.gg's 0 is what an organizer who collects at the door leaves in
+      place: of 180 zero-fee start.gg tournaments read by hand that day, 22%
+      stated a real charge in their description and 18% said free.
+    A 0 is "not stated", like a fee that was never stored, and the page shows
+    "Cost not listed" for it. An amount above 0 is still an amount. FACEIT
+    stores no fee at all. */
 export function zeroFeeUnstated(source: string | null | undefined): boolean {
-  return source === "leagueos";
+  return source === "leagueos" || source === "startgg";
 }
 
 // ---------------------------------------------------------------------------

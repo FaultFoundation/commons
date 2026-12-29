@@ -426,6 +426,29 @@ test("a LeagueOS tournament links back to its league, unless it is alone in it",
   }
 });
 
+test("the list carries the state and the online flag a card's place is read from", async () => {
+  const insert = (sqlite, id, city, state, online) => sqlite
+    .prepare("INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, city, country, addr_state, is_online, start_at, updated_at) VALUES (?, 'startgg', ?, 'T', 'Overwatch', ?, 'US', ?, ?, 1000, 2000)")
+    .run(id, id, city, state, online);
+  const sqlite = cenSqlite();
+  try {
+    insert(sqlite, "startgg:1", "Akron", " OH ", 0);
+    insert(sqlite, "startgg:2", "Phoenix", "AZ", 1);
+    insert(sqlite, "startgg:3", "Troy", null, null);
+    // What D1 answers for a column a cen-sql does not have: its own name.
+    insert(sqlite, "startgg:4", "Dayton", "addr_state", null);
+    const list = new Map((await cenFixture(sqlite).listExternalTournaments()).map((t) => [t.id, [t.city, t.state, t.online]]));
+    eq([...list].sort(([a], [b]) => a.localeCompare(b)), [
+      ["startgg:1", ["Akron", "OH", false]],
+      ["startgg:2", ["Phoenix", "AZ", true]],
+      ["startgg:3", ["Troy", null, false]],
+      ["startgg:4", ["Dayton", null, false]],
+    ]);
+  } finally {
+    sqlite.close();
+  }
+});
+
 test("the page facts are what the provider states, and an unknown fee is never free", async () => {
   const sqlite = cenSqlite();
   try {
@@ -448,19 +471,25 @@ test("the page facts are what the provider states, and an unknown fee is never f
     const f = cenFixture(sqlite);
     const facts = async (id) => plain((await f.readExternalTournament(id)).facts);
     eq(await facts("startgg:1"), {
-      online: false, venue: "Arena, 1 Main St", venueName: "Arena", venueAddress: "1 Main St", fee: { min: 0, max: 10, currency: null }, feeUnstated: false, teamSize: { min: 1, max: 5 },
+      online: false, venue: "Arena, 1 Main St", venueName: "Arena", venueAddress: "1 Main St", fee: { min: 10, max: 10, currency: null }, feeOtherEventsNotListed: true, costNotListed: false, teamSize: { min: 1, max: 5 },
       entrantCap: 64, registrationOpensAt: new Date(5000).toISOString(), checkinStartsAt: null,
       prizes: [{ event: "Teams", places: [{ placement: 1, amount: 35, percent: 60, unit: "CAD" }, { placement: 2, amount: null, percent: 30, unit: "CAD" }] }],
     });
-    // Nothing stated: nothing known. Not free, not online.
-    eq(await facts("startgg:2"), { online: null, venue: null, venueName: null, venueAddress: null, fee: null, feeUnstated: false, teamSize: null, entrantCap: null, registrationOpensAt: null, checkinStartsAt: null, prizes: [] });
-    // LeagueOS answers 0 for every season, the ones that charge included: its
-    // 0 is no fee at all, flagged so the page links to LeagueOS for it. An
-    // amount from LeagueOS is an amount, and start.gg's 0 still says free.
-    const fee = async (id) => { const { fee, feeUnstated } = await facts(id); return { fee, feeUnstated }; };
-    eq(await fee("leagueos:x:3"), { fee: null, feeUnstated: true });
-    eq(await fee("leagueos:x:4"), { fee: { min: 25, max: 25, currency: "USD" }, feeUnstated: false });
-    eq(await fee("startgg:5"), { fee: { min: 0, max: 0, currency: null }, feeUnstated: false });
+    // Nothing stated: nothing known. Not free, not online, and the page says
+    // "Cost not listed".
+    eq(await facts("startgg:2"), { online: null, venue: null, venueName: null, venueAddress: null, fee: null, feeOtherEventsNotListed: false, costNotListed: true, teamSize: null, entrantCap: null, registrationOpensAt: null, checkinStartsAt: null, prizes: [] });
+    // A stored 0 is no fee at all on LeagueOS or start.gg: LeagueOS answers 0
+    // for every season, the ones that charge included, and start.gg's 0 is
+    // what an organizer who collects at the door leaves in place. The page
+    // says "Cost not listed", never "Free". An amount above 0 is an amount,
+    // and a 0 beside it (startgg:1, above) is left out of the range.
+    // The 0 event beside it is flagged (startgg:1: "other events not listed");
+    // a fee for the whole tournament (leagueos:x:4) covers every event.
+    eq((await facts("leagueos:x:4")).feeOtherEventsNotListed, false);
+    const fee = async (id) => { const { fee, costNotListed } = await facts(id); return { fee, costNotListed }; };
+    eq(await fee("leagueos:x:3"), { fee: null, costNotListed: true });
+    eq(await fee("leagueos:x:4"), { fee: { min: 25, max: 25, currency: "USD" }, costNotListed: false });
+    eq(await fee("startgg:5"), { fee: null, costNotListed: true });
   } finally {
     sqlite.close();
   }
@@ -476,7 +505,7 @@ test("before the scraper's league tables exist a start.gg tournament still opens
     const detail = await cenFixture(sqlite).readExternalTournament("startgg:500:g1");
     eq([detail.name, detail.league], ["Week 1", null]);
     // The page facts are not in this cen-sql either: all unknown.
-    eq(detail.facts, { online: null, venue: null, venueName: null, venueAddress: null, fee: null, feeUnstated: false, teamSize: null, entrantCap: null, registrationOpensAt: null, checkinStartsAt: null, prizes: [] });
+    eq(detail.facts, { online: null, venue: null, venueName: null, venueAddress: null, fee: null, feeOtherEventsNotListed: false, costNotListed: true, teamSize: null, entrantCap: null, registrationOpensAt: null, checkinStartsAt: null, prizes: [] });
   } finally {
     sqlite.close();
   }
@@ -725,6 +754,105 @@ test("a set of rules is headed by what it is, then whose", () => {
   eq(titles([book]), ["Fall 2026 Rulebook"]);
   eq(titles([{ ...book, title: null }]), ["Rules"]);
   eq(titles([own, { ...book, title: null }]), ["Tournament Rules", "Rulebook"]);
+});
+
+test("rules pictures from the page have their own title, and alone they are simply the rules", () => {
+  const { ruleSectionTitle } = view;
+  const own = { kind: "tournament", title: null, text: "a" };
+  const page = { kind: "page", title: null, text: "b" };
+  const titles = (all) => all.map((section) => ruleSectionTitle(section, all));
+  eq(titles([page]), ["Rules"]);
+  eq(titles([own, page]), ["Tournament Rules", "Rules Pictures"]);
+});
+
+test("rules links and rules pictures from the tournament's own page: through the outbound rules, a link the platform already gives left out, text never taken", () => {
+  const { pageRules } = pureLib;
+  const layout = [
+    {
+      title: null,
+      columns: [[
+        { type: "md", content: "# Ruleset\n3 stock, 7 minutes, hazards off.\n\n![Stage List](https://i.imgur.com/stages.png)\n\n# Code of Conduct\nBe respectful to players and staff at all times." },
+        { type: "md", content: "Full [rulebook](https://docs.google.com/document/d/1abc/edit) and a [phishing ruleset](https://verifyourfaceit.com/rules)." },
+        { type: "img", url: "https://images.start.gg/images/x.png", caption: "Stage list for Melee", link: null },
+        { type: "img", url: "https://images.start.gg/images/y.png", caption: "Our sponsors", link: null },
+      ]],
+    },
+  ];
+  const { sections, links } = pageRules(layout, null, []);
+  // One bubble of pictures, each under its caption; the passages of text are not read.
+  eq(sections.map((section) => [section.kind, section.parts.map((part) => part.heading)]), [["page", ["Stage List", "Stage list for Melee"]]]);
+  eq(sections[0].parts[1].pictures, [{ url: "https://images.start.gg/images/x.png", link: null }]);
+  assert.doesNotMatch(sections[0].text, /3 stock|respectful/);
+  // The blocked site's link is not a card; the Google Doc is.
+  eq(links, [{ url: "https://docs.google.com/document/d/1abc/edit", label: "rulebook", kind: "gdoc" }]);
+  // The platform's rules field is that same document: not shown twice.
+  eq(pageRules(layout, null, [{ kind: "tournament", title: null, text: "https://docs.google.com/document/d/1abc/edit?usp=sharing" }]).links, []);
+  // Nothing on the page: nothing added.
+  eq(pageRules([{ title: null, columns: [[{ type: "md", content: "See you Friday!\n\n# Format\nDouble elimination." }]] }], null, []), { sections: [], links: [] });
+  // A FACEIT or LeagueOS description is the page.
+  eq(pageRules([], "Rulebook: https://docs.google.com/document/d/1xyz/edit", []).links, [{ url: "https://docs.google.com/document/d/1xyz/edit", label: "Rulebook", kind: "gdoc" }]);
+});
+
+test("an empty Rules tab knows whether the platform was asked, and FACEIT is never asked", () => {
+  const { rulesWereAsked } = pureLib;
+  assert.equal(rulesWereAsked("startgg", true), true);
+  assert.equal(rulesWereAsked("leagueos", true), true);
+  assert.equal(rulesWereAsked("startgg", false), false);
+  assert.equal(rulesWereAsked("faceit", true), false);
+  assert.equal(rulesWereAsked("discord", true), false);
+});
+
+test("a new tournament's rules links and pictures show on its first read, follow an organizer's edit on the next, and each box's own title is kept", async () => {
+  const sqlite = cenSqlite();
+  try {
+    const layout = (text) => JSON.stringify([{ title: null, columns: [[{ type: "md", content: text }]] }]);
+    sqlite.exec(`
+      INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, start_at, updated_at)
+        VALUES ('startgg:9:g1', 'startgg', '9', 'Friday Fights', 'Super Smash Bros. Melee', 1000, 2000),
+               ('startgg:10:g1', 'startgg', '10', 'Listed Only', 'Super Smash Bros. Melee', 1000, 2000),
+               ('faceit:f', 'faceit', 'f', 'Cup', 'CS2', 1000, 2000);
+    `);
+    // The Commons mirror does not declare ext_tournaments.details_json (the
+    // scraper's own migration adds it; live cen-sql has it).
+    sqlite.exec("ALTER TABLE ext_tournaments ADD details_json TEXT");
+    // A tournament stored from a listing: nothing asked yet, nothing on its page.
+    const f = cenFixture(sqlite);
+    let detail = await f.readExternalTournament("startgg:10:g1");
+    eq([plain(detail.rules), plain(detail.ruleLinks), detail.rulesAsked], [[], [], false]);
+    // First full read: the platform's record and the Details page are stored.
+    sqlite.prepare("UPDATE ext_tournaments SET details_json = ?, about_layout = ? WHERE id = 'startgg:9:g1'").run(
+      JSON.stringify({ slug: "tournament/friday-fights" }),
+      layout("# Ruleset\n4 stocks, 8 minutes, items off.\n\n![Stagelist](https://i.imgur.com/week1.png)\n\n# Rules doc\n[Full ruleset](https://docs.google.com/document/d/1abc/edit)"),
+    );
+    detail = await f.readExternalTournament("startgg:9:g1");
+    eq(detail.rules.map((section) => [section.kind, section.parts.map((part) => [part.heading, part.pictures.map((picture) => picture.url)])]), [["page", [["Stagelist", ["https://i.imgur.com/week1.png"]]]]]);
+    eq(plain(detail.ruleLinks), [{ url: "https://docs.google.com/document/d/1abc/edit", label: "Full ruleset", kind: "gdoc" }]);
+    assert.equal(detail.rulesAsked, true);
+    // The organizer edits the page; the next refresh stores the new text and
+    // the Rules tab follows it, with nothing kept from the old page.
+    sqlite.prepare("UPDATE ext_tournaments SET about_layout = ? WHERE id = 'startgg:9:g1'").run(layout("# Ruleset\n3 stocks, 7 minutes this week.\n\n![Stagelist](https://i.imgur.com/week2.png)\n\n# Schedule\n6pm"));
+    detail = await f.readExternalTournament("startgg:9:g1");
+    eq(detail.rules.map((section) => section.parts.map((part) => part.pictures.map((picture) => picture.url))), [[["https://i.imgur.com/week2.png"]]]);
+    eq(plain(detail.ruleLinks), []);
+    // The organizer takes them away: asked, and nothing to show.
+    sqlite.prepare("UPDATE ext_tournaments SET about_layout = ? WHERE id = 'startgg:9:g1'").run(layout("# Schedule\n6pm"));
+    detail = await f.readExternalTournament("startgg:9:g1");
+    eq([plain(detail.rules), detail.rulesAsked], [[], true]);
+    // Rows scraped with every box's title: the title reaches the page, and a
+    // picture box titled as rules is a rules picture.
+    sqlite.prepare("UPDATE ext_tournaments SET about_layout = ? WHERE id = 'startgg:9:g1'").run(JSON.stringify([
+      { title: "Welcome", titleFrom: "box", columns: [[{ type: "md", content: "Come play every Friday.", title: "Welcome" }, { type: "img", url: "https://images.start.gg/images/s.png", caption: null, link: null, title: "Ruleset" }]] },
+    ]));
+    detail = await f.readExternalTournament("startgg:9:g1");
+    eq(plain(detail.aboutLayout), [{ title: "Welcome", titleFrom: "box", columns: [[{ type: "md", content: "Come play every Friday.", title: "Welcome" }, { type: "img", url: "https://images.start.gg/images/s.png", caption: null, link: null, title: "Ruleset" }]] }]);
+    eq(detail.rules.map((section) => section.parts.map((part) => part.heading)), [["Ruleset"]]);
+    // FACEIT: its description is read, and it is never "asked".
+    sqlite.prepare("UPDATE ext_tournaments SET details_json = ?, description = ? WHERE id = 'faceit:f'").run(JSON.stringify({ id: "f" }), "**Format**\n\n* Single Elimination\n\n[Rulebook](https://docs.google.com/document/d/1fff/edit)");
+    detail = await f.readExternalTournament("faceit:f");
+    eq([plain(detail.rules), detail.ruleLinks.map((link) => link.label), detail.rulesAsked], [[], ["Rulebook"], false]);
+  } finally {
+    sqlite.close();
+  }
 });
 
 test("rules open folded past about a screen of text, by length or by lines", () => {

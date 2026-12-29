@@ -744,6 +744,29 @@ export function placeText(city: string, state: string | null | undefined): strin
   return region && region.toLowerCase() !== city.trim().toLowerCase() ? `${city}, ${region}` : city;
 }
 
+/**
+ * Where a tournament is, for its card: city and state in the United States
+ * ("Akron, OH"), city and country anywhere else ("Toronto, Canada"). Owner,
+ * 2026-12-27: "we should have the city and state or city and country. If it's
+ * international." Only what the platform stored: no city is no place (a
+ * country or a server region alone is not one), a city whose state is not
+ * stored is the city alone, and a tournament the platform says is played
+ * online has none, whatever address is on file for it.
+ */
+export function cardPlace(t: {
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+  online?: boolean | null;
+}): string | null {
+  const city = t.city?.trim();
+  if (!city || t.online) return null;
+  const country = t.country?.trim();
+  if (!country || country.toUpperCase() === "US") return placeText(city, t.state);
+  const name = countryLabel(country);
+  return name.toLowerCase() === city.toLowerCase() ? city : `${city}, ${name}`;
+}
+
 function venueText(venue: TournamentVenue): string {
   if (venue.kind === "online") return "online";
   // A venue's country comes from a source that writes countries.

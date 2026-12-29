@@ -226,7 +226,7 @@ export function formatDateRange(
     lib/external-tournaments.ts): the tournament's own, one event's, one
     event's match rules, or a rulebook the tournament points at. */
 export type RuleSectionView = {
-  kind: "tournament" | "event" | "match" | "rulebook";
+  kind: "tournament" | "event" | "match" | "rulebook" | "page";
   title: string | null;
   text: string;
 };
@@ -239,6 +239,9 @@ export type RuleSectionView = {
  * keeps the name its league gave it.
  */
 export function ruleSectionTitle(section: RuleSectionView, all: readonly RuleSectionView[]): string {
+  // Pictures the organizer captioned as rules on the tournament's own page,
+  // beside the platform's rules fields: alone they are simply the rules.
+  if (section.kind === "page") return all.length === 1 ? "Rules" : "Rules Pictures";
   if (section.kind === "rulebook") return section.title ?? (all.length === 1 ? "Rules" : "Rulebook");
   if (section.kind === "match") {
     const several = all.filter((other) => other.kind === "match").length > 1;

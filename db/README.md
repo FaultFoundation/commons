@@ -122,11 +122,11 @@ The Details panel also reads more of `0020` (drizzle-cen `0021`):
 `ext_tournaments.is_online`, `venue_name`, `venue_address`,
 `registration_opens_at`, `checkin_starts_at`, `entrant_cap`, `entry_fee`,
 `currency`, and `ext_events.entry_fee`, `team_size_min`, `team_size_max`. A
-fee of 0 is the provider saying free; NULL is unknown and is shown as nothing.
-LeagueOS is the exception: its API answers 0 for every season, the ones that
-charge included, so its 0 is read as not stated (`zeroFeeUnstated`,
-lib/tournaments-shared.ts) and the page shows "Check on LeagueOS" for it. The
-stored 0 is left as it is.
+fee of 0 is read as not stated on both platforms that store one
+(`zeroFeeUnstated`, lib/tournaments-shared.ts): LeagueOS answers 0 for every
+season, the ones that charge included, and start.gg's 0 is what an organizer
+who collects at the door leaves in place. The page then shows "Cost not
+listed". The stored 0 is left as it is.
 
 Not mirrored, because nothing here reads them: `league_sources` (the platform
 records a league is made of), `league_organizers`, `match_evidence` (the

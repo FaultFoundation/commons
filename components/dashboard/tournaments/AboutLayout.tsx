@@ -74,6 +74,13 @@ function Widget({ widget }: { widget: AboutWidget }) {
 }
 
 export function AboutLayout({ rows }: { rows: AboutRow[] }) {
+  // The box whose title each row shows as its heading, if it is a box's.
+  const headed = new Map<number, AboutWidget>();
+  rows.forEach((row, rowIndex) => {
+    if (row.titleFrom !== "box" || !row.title) return;
+    const first = row.columns.flat().find((widget) => widget.title === row.title);
+    if (first) headed.set(rowIndex, first);
+  });
   return (
     <div className="ff-about-layout">
       {rows.map((row, rowIndex) => (
@@ -87,9 +94,18 @@ export function AboutLayout({ rows }: { rows: AboutRow[] }) {
           >
             {row.columns.map((cell, colIndex) => (
               <div key={colIndex} className="ff-about-col">
-                {cell.map((widget, widgetIndex) => (
-                  <Widget key={widgetIndex} widget={widget} />
-                ))}
+                {cell.map((widget, widgetIndex) => {
+                  // A box's own title (rows scraped since each box kept
+                  // its title). The first box's is already the row's
+                  // heading when the row took its title from it.
+                  const own = widget.title && widget !== headed.get(rowIndex) ? widget.title : null;
+                  return (
+                    <div key={widgetIndex} className="ff-about-box">
+                      {own ? <h4 className="ff-about-section__title ff-about-box__title">{own}</h4> : null}
+                      <Widget widget={widget} />
+                    </div>
+                  );
+                })}
               </div>
             ))}
           </div>

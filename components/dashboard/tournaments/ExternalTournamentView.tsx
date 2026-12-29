@@ -46,7 +46,7 @@ import {
 import { resolveExternalFormat, externalFormatStages } from "@/lib/tournament-format";
 import { readRegion, storedRegionLabel } from "@/lib/regions-shared";
 import { profilePath } from "@/lib/discovery-shared";
-import { outboundLink } from "@/lib/outbound-links";
+import { outboundHost, outboundLink, outboundRel } from "@/lib/outbound-links";
 import { placeText, tournamentListPath, type Crumb } from "@/lib/seo-shared";
 import { StageTabs, type StageTab } from "@/components/dashboard/tournaments/StageTabs";
 import {
@@ -121,6 +121,9 @@ const SCRAPER_SHORTEST_LEASE_MS = 2 * 60 * 1000;
     shared month/year. Falls back to a single date, or null when there's none. */
 
 /** True when the whole blurb is just a single URL (no prose around it). */
+/** What a rules link opens, said on its card before the click. */
+const RULE_LINK_KIND = { gdoc: "Google Doc", pdf: "PDF", drive: "Google Drive file", page: "Web page" } as const;
+
 function isBareUrl(text: string): boolean {
   return /^https?:\/\/\S+$/i.test(text.trim());
 }
@@ -662,9 +665,8 @@ export function ExternalTournamentView({
   }
   if (location) details.push({ label: "Location", node: location });
   // Facts the provider shows on its website and does not return through its
-  // API (FACEIT's entry requirements and forfeits, and a LeagueOS fee, whose
-  // API answers 0 for every season): never "free", never "no forfeits", but
-  // a link to the page that does say. See SITE_ONLY and zeroFeeUnstated.
+  // API (FACEIT's entry requirements and forfeits): never "free", never "no
+  // forfeits", but a link to the page that does say. See SITE_ONLY.
   const checkOnProvider = tournament.url ? (
     <a href={tournament.url} target="_blank" rel="noreferrer noopener" data-ga-link="provider">
       Check on {sourceLabel} ↗
@@ -705,7 +707,8 @@ export function ExternalTournamentView({
     details.push({ label: "Entrants", node: String(tournament.numAttendees) });
   }
   // What else the provider's page states. Each line shows only when the
-  // provider gave a value: no fee stated is no line, never "Free".
+  // provider gave a value. The fee is the exception: on start.gg and LeagueOS
+  // no fee above 0 reads "Cost not listed", never "Free" and never nothing.
   const facts = tournament.facts;
   if (facts?.online != null) {
     details.push({ label: "Played", node: facts.online ? "Online" : "In person" });
@@ -721,19 +724,16 @@ export function ExternalTournamentView({
     // start.gg states a fee without its currency: the number alone, and
     // where to find the rest, never a guessed "$".
     const money = (n: number) => (currency ? `${n} ${currency}` : `${n} (currency on ${sourceLabel})`);
+    // Some events state no fee: say so, or one event's price reads as the
+    // price of all of them.
+    const others = facts.feeOtherEventsNotListed ? "; other events not listed" : "";
     details.push({
       label: "Entry fee",
-      node:
-        max === 0
-          ? "Free"
-          : min === max
-            ? money(max)
-            : min === 0
-              ? `Free to ${money(max)}, by event`
-              : `${money(min)} to ${money(max)}, by event`,
+      node: (min === max ? money(max) : `${money(min)} to ${money(max)}, by event`) + others,
     });
-  } else if (facts?.feeUnstated) {
-    details.push({ label: "Entry fee", node: checkOnProvider });
+  } else if (facts?.costNotListed) {
+    // The platform states no fee above 0. Never "Free".
+    details.push({ label: "Entry fee", node: "Cost not listed" });
   }
   const checkinAt = facts?.checkinStartsAt;
   if (checkinAt && checkinAt.getTime() > Date.now()) {
@@ -1130,16 +1130,40 @@ export function ExternalTournamentView({
     </a>
   ) : null;
 
+  // Links the tournament's own page gives to its rules: a card each, in a
+  // bubble of their own, so a ruleset kept in a document is one click from
+  // the Rules tab. Every address has been through the outbound rules
+  // (pageRules), and the click is reported like any other rules link.
+  const ruleLinks = tournament.ruleLinks ?? [];
+  const ruleLinksBubble =
+    ruleLinks.length > 0 ? (
+      <Bubble title={ruleSections.length > 0 ? "Linked Rules" : "Rules"} span="full" className="ff-rulesbubble">
+        <ul className="ff-rulelinks">
+          {ruleLinks.map((link) => (
+            <li key={link.url}>
+              <a className="ff-rulelink" href={link.url} target="_blank" rel={outboundRel(link.url)} data-ga-link="rules">
+                <span className="ff-rulelink__label" title={link.label}>{link.label}</span>
+                <span className="ff-rulelink__where">
+                  {RULE_LINK_KIND[link.kind]} · {outboundHost(link.url) ?? "link"} ↗
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </Bubble>
+    ) : null;
+
   const rules =
     ruleSections.length > 0 ? (
-      // The provider's own rules text, a bubble for each set: the
-      // tournament's, an event's, an event's match rules, a rulebook. A long
-      // one opens folded (RulesFold), so every set is on the first screen. A
-      // set that is only an address is shown as a link, like a description
-      // that is one.
+      // A bubble for each set: the tournament's, an event's, an event's match
+      // rules, a rulebook, then the pictures the organizer captioned as rules
+      // on the tournament's own page. A long one opens folded
+      // (RulesFold), so every set is on the first screen. A set that is only
+      // an address is shown as a link, like a description that is one.
       <div className="ff-tpanel">
         {ruleSections.map((section, i) => {
           const title = ruleSectionTitle(section, ruleSections);
+          const parts = section.parts;
           return (
             <Bubble
               key={i}
@@ -1148,7 +1172,29 @@ export function ExternalTournamentView({
               className="ff-rulesbubble"
               style={{ "--ff-fit": fitScale(title) } as CSSProperties}
             >
-              {isBareUrl(section.text) ? (
+              {parts ? (
+                <RulesFold long={parts.length > 1} footer={rulesSource}>
+                  {parts.map((part, partIndex) => (
+                    <section key={partIndex} className="ff-rules__part">
+                      {part.heading && !(parts.length === 1 && part.heading.toLowerCase() === title.toLowerCase()) ? (
+                        <h3 className="ff-rules__parttitle" title={part.heading}>{part.heading}</h3>
+                      ) : null}
+                      {part.pictures.map((picture) => (
+                        <a
+                          key={picture.url}
+                          className="ff-about-img ff-rules__picture"
+                          href={picture.link ?? picture.url}
+                          target="_blank"
+                          rel={outboundRel(picture.link ?? picture.url)}
+                          data-ga-link="rules"
+                        >
+                          <img src={picture.url} alt={part.heading ?? "Rules"} loading="lazy" />
+                        </a>
+                      ))}
+                    </section>
+                  ))}
+                </RulesFold>
+              ) : isBareUrl(section.text) ? (
                 outboundLink(section.text) ? (
                   <p className="ff-ext-about">
                     <a href={outboundLink(section.text) as string} target="_blank" rel="noreferrer noopener" data-ga-link="rules">
@@ -1166,7 +1212,10 @@ export function ExternalTournamentView({
             </Bubble>
           );
         })}
+        {ruleLinksBubble}
       </div>
+    ) : ruleLinksBubble ? (
+      <div className="ff-tpanel">{ruleLinksBubble}</div>
     ) : (
       <Bubble title="Rules" span="full">
         {rulesUrl ? (
@@ -1184,16 +1233,35 @@ export function ExternalTournamentView({
               Check on FACEIT ↗
             </a>
           </p>
-        ) : tournament.url ? (
+        ) : tournament.rulesAsked ? (
+          // Asked, and nothing came back (rulesWereAsked). Never "no rules
+          // posted": the organizer may have written them out on the page, and
+          // only links and captioned pictures are read from there.
           <p className="ff-auth__hint">
-            Full rules and eligibility are posted on the tournament&apos;s{" "}
+            No rules to show here.
+            {tournament.url ? (
+              <>
+                {" "}
+                Any the organizer posted are on the{" "}
+                <a href={tournament.url} target="_blank" rel="noreferrer noopener" data-ga-link="provider">
+                  {sourceLabel} page ↗
+                </a>
+                .
+              </>
+            ) : null}
+          </p>
+        ) : tournament.url ? (
+          // Not asked yet (a tournament only ever read from a listing): the
+          // honest answer is where to look, not that there are none.
+          <p className="ff-auth__hint">
+            Rules for this tournament have not been read yet. Check its{" "}
             <a href={tournament.url} target="_blank" rel="noreferrer noopener" data-ga-link="provider">
               {sourceLabel} page ↗
             </a>
             .
           </p>
         ) : (
-          <p className="ff-auth__hint">No rules have been posted.</p>
+          <p className="ff-auth__hint">Rules for this tournament have not been read yet.</p>
         )}
       </Bubble>
     );

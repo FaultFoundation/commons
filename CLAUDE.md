@@ -2273,7 +2273,15 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
   platform says "not open", someone entered means closed early and nobody
   entered means not open yet, because start.gg gives no opening time. Where
   start.gg's answer was not read, someone entered is Sign Up and nobody
-  entered is Announced. **Live needs start.gg's bracket to have started**:
+  entered is Announced. **start.gg answers for the tournament AND for each event**: Sign Up needs
+  both, because an organizer can close or never open an event while the
+  tournament still says open (17 of 95 tags were wrong that way on
+  2026-12-28). The events' answers (`isRegistrationOpen`,
+  `registrationDeadline` in `ext_events.details_json`) come from start.gg's
+  own page request, which the scraper already made; the keyed API does not
+  have them. A game read in full with no event has nothing to enter. Never
+  guess it from an event's own start time: organizers leave old dates there
+  while sign-ups are open. **Live needs start.gg's bracket to have started**:
   `deriveStatus` keeps a start.gg tournament at `"registration"` past its
   start time when a read at least an hour later still found every event
   CREATED. Before such a read the start time decides, since rows are re-read
@@ -2282,7 +2290,11 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
   earlier of start.gg's tournament and event times. Never label a tournament
   from `status` on a public page, and never test `status ===
   "registration"` to mean "open": ask `tournamentStage` or `signUpsOpen`.
-  `TOURNAMENT_STATUS_LABELS` is for the staff pages. List enrichment reads the indexed event
+  `TOURNAMENT_STATUS_LABELS` is for the staff pages. **Templates are not
+  listed** (owner, 2026-12-27): `isTemplateTournament`
+  (`lib/discovery-audience.ts`) takes the word "template" in the name AND
+  nobody entered, drops it where test names are dropped (`enrichDiscovery`),
+  and its page stays reachable but noindex. List enrichment reads the indexed event
   projection and grouped match timestamps directly; never expand the full
   tournament catalog into a D1 `IN (...)` clause, which exceeds D1's bind limit
   as the scraper projection grows and causes the degraded empty-list fallback.

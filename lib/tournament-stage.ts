@@ -32,8 +32,9 @@ export const TOURNAMENT_STAGE_LABELS: Record<TournamentStage, string> = {
 /**
  * The platform's own answer to "can people sign up?", as of the last read:
  *
- * - `open`: yes. start.gg's `isRegistrationOpen` (or, where that was not
- *   read, someone being entered), or our own staff opening a tournament.
+ * - `open`: yes. start.gg says so for the tournament and for at least one
+ *   event of this game (or, where that was not read, someone is entered), or
+ *   our own staff opened the tournament.
  * - `closed`: no, and someone is entered, so sign-ups have been open.
  * - `unopened`: no, and nobody is entered.
  *

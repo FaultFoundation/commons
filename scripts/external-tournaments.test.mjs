@@ -891,6 +891,8 @@ test("what the platform says about sign-ups is read for the page and the list al
     const say = (id, details) => sqlite.prepare("UPDATE ext_tournaments SET details_json = ? WHERE id = ?")
       .run(typeof details === "string" ? details : JSON.stringify(details), id);
     say("startgg:1:g1", { isRegistrationOpen: true, eventRegistrationClosesAt: Math.floor((now + hour) / 1000) });
+    sqlite.prepare("INSERT INTO ext_events (id, tournament_id, source_event_id, name, state, details_json) VALUES ('startgg:1:e', 'startgg:1:g1', 'e', 'Singles', 'CREATED', ?)")
+      .run(JSON.stringify({ isRegistrationOpen: true, registrationDeadline: Math.floor((now + 2 * hour) / 1000) }));
     for (const game of ["g1", "g2"]) say(`startgg:2:${game}`, { isRegistrationOpen: false });
     say("startgg:3:g1", { isRegistrationOpen: false });
     say("startgg:4:g1", "not json");
@@ -901,13 +903,43 @@ test("what the platform says about sign-ups is read for the page and the list al
     sqlite.prepare("UPDATE ext_tournaments SET start_at = ?, end_at = ?, refreshed_at = ? WHERE id = 'startgg:9:g1'")
       .run(now - 48 * hour, now + hour, now - hour);
     sqlite.prepare("INSERT INTO ext_events (id, tournament_id, source_event_id, name, state) VALUES ('startgg:9:e', 'startgg:9:g1', 'e', 'Singles', 'CREATED')").run();
+    // Read in full, sign-ups switched on: one game has an event to enter, the
+    // other has none; and one not read in full, where no event is no answer.
+    for (const id of ["startgg:10:g1", "startgg:10:g2", "startgg:11:g1"]) {
+      row(id, { entered: id === "startgg:11:g1" ? 0 : 7 });
+      say(id, { isRegistrationOpen: true });
+    }
+    sqlite.prepare("UPDATE ext_tournaments SET refreshed_at = ? WHERE source_tournament_id = '10'").run(now);
+    sqlite.prepare("INSERT INTO ext_events (id, tournament_id, source_event_id, name, state) VALUES ('startgg:10:e', 'startgg:10:g1', 'e', 'Singles', 'CREATED')").run();
+    // start.gg's answer for each event, under a tournament that says open.
+    const soon = Math.floor((now + 5 * hour) / 1000), past = Math.floor((now - hour) / 1000);
+    const events = (id, entered, answers) => {
+      row(id, { entered });
+      say(id, { isRegistrationOpen: true });
+      sqlite.prepare("UPDATE ext_tournaments SET refreshed_at = ? WHERE id = ?").run(now, id);
+      answers.forEach((details, i) => sqlite.prepare("INSERT INTO ext_events (id, tournament_id, source_event_id, name, state, details_json) VALUES (?, ?, ?, 'Singles', 'CREATED', ?)")
+        .run(`${id}:e${i}`, id, `e${i}`, details && JSON.stringify(details)));
+    };
+    const open = { isRegistrationOpen: true, registrationDeadline: soon }, shut = { isRegistrationOpen: false, registrationDeadline: soon };
+    events("startgg:12:g1", 0, [shut, open]);
+    events("startgg:13:g1", 0, [shut, shut]);
+    events("startgg:14:g1", 7, [shut]);
+    events("startgg:15:g1", 0, [{ isRegistrationOpen: false, registrationDeadline: past }]);
+    // Not answered: someone entered is the evidence, and nobody entered is not.
+    events("startgg:16:g1", 7, [{ slug: "x" }, null]);
+    events("startgg:17:g1", 0, [shut, { slug: "x" }]);
+    // The scraper's last answer was open, and its deadline has since passed.
+    events("startgg:18:g1", 0, [{ isRegistrationOpen: true, registrationDeadline: past }]);
     say("faceit:5", { subscriptions_locked: true, join_checks: { join_policy: "public" } });
     say("faceit:6", { subscriptions_locked: false, join_checks: { join_policy: "public" } });
 
     const f = cenFixture(sqlite);
     const want = {
       "startgg:1:g1": "open", "startgg:2:g1": "closed", "startgg:2:g2": "closed", "startgg:3:g1": "unopened",
-      "startgg:4:g1": "unopened", "startgg:8:g1": "open", "faceit:5": "unopened", "faceit:6": null, "leagueos:7": null,
+      "startgg:4:g1": "unopened", "startgg:8:g1": "open", "startgg:10:g1": "open", "startgg:10:g2": "unopened",
+      "startgg:11:g1": "unopened", "startgg:12:g1": "open", "startgg:13:g1": "unopened", "startgg:14:g1": "closed",
+      "startgg:15:g1": "unopened", "startgg:16:g1": "open", "startgg:17:g1": "unopened", "startgg:18:g1": "open",
+      "faceit:5": "unopened", "faceit:6": null, "leagueos:7": null,
     };
     const list = new Map((await f.listExternalTournaments()).map((t) => [t.id, t]));
     for (const [id, answer] of Object.entries(want)) {
@@ -918,6 +950,11 @@ test("what the platform says about sign-ups is read for the page and the list al
     assert.equal((await f.readExternalTournament("startgg:9:g1")).status, "registration");
     // start.gg closes entry to its events before the tournament's own time.
     assert.equal(list.get("startgg:1:g1").registrationClosesAt.getTime(), Math.floor((now + hour) / 1000) * 1000);
+    // An event's own deadline: the last open one's, or when the last one closed.
+    for (const [id, closes] of [["12", soon], ["13", null], ["15", past], ["18", past]]) {
+      const { registrationClosesAt } = list.get(`startgg:${id}:g1`);
+      assert.equal(registrationClosesAt.getTime(), closes == null ? start - hour : closes * 1000, `closing of ${id}`);
+    }
     assert.equal(list.get("leagueos:7").registrationOpensAt.getTime(), now + hour);
   } finally {
     sqlite.close();

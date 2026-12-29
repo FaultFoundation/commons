@@ -237,7 +237,8 @@ type SignUps = {
   opensAt: Date | null;
   /** When entering the tournament's EVENTS closes, where start.gg has it apart
       from the tournament's own closing time (which can be later: venue and
-      spectator passes). */
+      spectator passes): its one time for all events, or the last open event's
+      own, whichever is first. */
   eventsCloseAt: Date | null;
   /** When a start.gg tournament was last read in full (`deriveStatus`). */
   startggReadAt: Date | null;
@@ -253,11 +254,48 @@ const detail = (key: string) =>
   sql<unknown>`CASE WHEN json_valid("details_json") THEN json_extract("details_json", ${`$.${key}`}) END`;
 
 /**
+ * What a start.gg game's events say about their own sign-ups, from
+ * `[isRegistrationOpen, registrationDeadline]` for each (the deadline in
+ * seconds; null for what the scraper has not read).
+ *
+ * `open`: true when any event is open, false when none is, null when that is
+ * not known. A tournament read in full with no event has nothing to enter
+ * (`none`): whoever is entered is in another of its games.
+ * `closeAt`: when the last open event closes; with none open, when the last
+ * one closed, if all of them have.
+ */
+function eventSignUps(
+  stored: unknown,
+  readInFull: boolean,
+): { open: boolean | null; closeAt: Date | null; none?: boolean } {
+  if (typeof stored !== "string") return { open: null, closeAt: null };
+  const events = (JSON.parse(stored) as [number | null, number | null][]).map(([open, deadline]) => ({
+    open,
+    closes: deadline ? deadline * 1000 : null,
+  }));
+  if (events.length === 0) return { open: readInFull ? false : null, closeAt: null, none: readInFull };
+  const openOnes = events.filter((event) => event.open === 1);
+  const last = (of: typeof events) =>
+    of.some((event) => event.closes == null) ? null : Math.max(...of.map((event) => event.closes ?? 0));
+  if (openOnes.length > 0) {
+    const closes = last(openOnes);
+    return { open: true, closeAt: closes == null ? null : new Date(closes) };
+  }
+  if (events.some((event) => event.open == null)) return { open: null, closeAt: null };
+  const closed = last(events);
+  return { open: false, closeAt: closed != null && closed <= Date.now() ? new Date(closed) : null };
+}
+
+/**
  * The platform's sign-up answers for the rows `where` picks, by row id.
  *
- * - start.gg says it outright (`isRegistrationOpen`). Where that has not been
- *   read, entrants are the evidence: someone entered means sign-ups are open,
- *   nobody entered means the tournament is only announced.
+ * - start.gg says it twice: for the tournament (`isRegistrationOpen`), and for
+ *   each event, which an organizer can close, or never open, on its own. "No"
+ *   for the tournament is no. "Yes" needs an event of this game that is open
+ *   too, so a game with no event has nothing to enter (`eventSignUps`). Where
+ *   the events' own answer has not been read, entrants are the evidence:
+ *   someone entered means sign-ups are open, nobody entered means the
+ *   tournament is only announced.
  * - FACEIT says when it is NOT open: subscriptions locked, or entry by
  *   invitation only. Neither being set is no answer, and the dates decide.
  * - LeagueOS gives only dates.
@@ -288,27 +326,36 @@ async function readSignUps(
         joinPolicy: detail("join_checks.join_policy"),
         readAt: sql<unknown>`${extTournaments.refreshedAt}`,
         stored: sql<unknown>`CASE WHEN json_valid("details_json") THEN 1 END`,
+        // Only where the tournament says yes, which few past ones still do, so
+        // the list does not read every stored event. Spelled out: Drizzle drops
+        // the table from a column in a one-table select, and both have an `id`.
+        events: sql<unknown>`CASE WHEN "source" = 'startgg' AND json_valid("details_json") AND json_extract("details_json", '$.isRegistrationOpen') = 1 THEN (SELECT json_group_array(json_array(json_extract(e."details_json", '$.isRegistrationOpen'), json_extract(e."details_json", '$.registrationDeadline'))) FROM "ext_events" e WHERE e."tournament_id" = "ext_tournaments"."id") END`,
       })
       .from(extTournaments)
       .where(where);
     for (const row of rows) {
       const flag = toNum(row.isOpen);
       const entered = (row.entered ?? 0) > 0;
+      const startggReadAt = row.source === "startgg" ? toDate(row.readAt) : null;
+      const events = eventSignUps(row.events, startggReadAt != null);
       const open =
         row.source === "startgg"
-          ? flag != null
-            ? flag === 1
-            : entered
+          ? flag === 0
+            ? false
+            : (events.open ?? entered)
           : row.source === "faceit" && (toNum(row.locked) === 1 || row.joinPolicy === "invitedOnly")
             ? false
             : null;
       const eventsClose = toNum(row.eventsClose);
       byId.set(row.id, {
-        answer: open == null ? null : open ? "open" : entered ? "closed" : "unopened",
+        answer: open == null ? null : open ? "open" : entered && !events.none ? "closed" : "unopened",
         opensAt: toDate(row.opensAt),
         // start.gg's own timestamp: seconds.
-        eventsCloseAt: row.source === "startgg" && eventsClose ? new Date(eventsClose * 1000) : null,
-        startggReadAt: row.source === "startgg" ? toDate(row.readAt) : null,
+        eventsCloseAt: signUpsCloseAt(
+          row.source === "startgg" && eventsClose ? new Date(eventsClose * 1000) : null,
+          events.closeAt,
+        ),
+        startggReadAt,
         detailsStored: toNum(row.stored) === 1,
       });
     }

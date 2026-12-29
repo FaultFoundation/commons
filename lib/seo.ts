@@ -17,7 +17,7 @@ import { cache } from "react";
 
 import { sourceKey } from "@/components/brand/SourceLogo";
 import { SOURCE_LABELS } from "@/components/dashboard/tournaments/tournament-view-shared";
-import { isTestTournamentName } from "@/lib/discovery-audience";
+import { isTemplateTournament, isTestTournamentName } from "@/lib/discovery-audience";
 import {
   readExternalTournament,
   type ExternalTournamentDetail,
@@ -301,7 +301,7 @@ export type TournamentSeo = {
 };
 
 /** Discord-sourced tournaments are experimental and series-only; test events
-    are dropped from the list. Both stay reachable by URL, out of the index.
+    and templates are dropped from the list. All stay reachable by URL, out of the index.
     So does a history-only tile (`listedOnly`, by decision 2026-12-27): it
     fills out an organizer's page, is not on the list or in the sitemap, and
     nearly always has no description, so indexed it would be thousands of thin
@@ -403,7 +403,7 @@ export function externalTournamentSeo(t: ExternalTournamentDetail): TournamentSe
         url: canonical,
         image: banner ? { url: banner, alt: t.name } : null,
       }),
-      ...(isDiscordSourced(t) || isTestTournamentName(t.name) || t.listedOnly ? NOINDEX : {}),
+      ...(isDiscordSourced(t) || isTestTournamentName(t.name) || isTemplateTournament(t.name, t.numAttendees) || t.listedOnly ? NOINDEX : {}),
     },
     jsonLd: [...(event ? [event] : []), breadcrumbJsonLd(crumbs)],
   };

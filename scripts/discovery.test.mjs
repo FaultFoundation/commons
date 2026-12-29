@@ -244,7 +244,8 @@ test("audit all stored start.gg and FACEIT parents without inventing missing ide
   const rows=JSON.parse(readFileSync(resolve(root,"scripts/fixtures/provider-parents-3610.json"),"utf8"));
   const parent=f.load("@/lib/discovery-shared").providerParent;
   const result=await f.load("@/lib/discovery").enrichDiscovery(rows);
-  assert.equal(result.length,3571);
+  // Two templates nobody entered are dropped: HyperX Arena and CCT EE.
+  assert.equal(result.length,3569);
   for (const [source,expectedRows,expectedParents] of [["startgg",1188,610],["faceit",252,125]]) {
     const direct=rows.filter(t=>t.source===source && parent(t));
     assert.equal(direct.length,expectedRows);
@@ -1055,6 +1056,19 @@ test("test names are omitted before discovery grouping", async () => {
   for (const name of visible) assert.equal(isTestTournamentName(name), false, name);
   const result = await f.load("@/lib/discovery").enrichDiscovery([...hidden, ...visible].map((name,i)=>f.entry(String(i),name)));
   assert.equal(result.length, visible.length);
+});
+test("a template nobody has entered is omitted; the word alone hides nothing", async () => {
+  const f = fixture(), { isTemplateTournament } = f.load("@/lib/discovery-audience");
+  for (const name of ["HyperX Arena - Wingman Wednesday Template", "CCT EE | CS2 Template", "weekly_template"]) {
+    assert.equal(isTemplateTournament(name, 0), true, name);
+    assert.equal(isTemplateTournament(name, null), true, name);
+    assert.equal(isTemplateTournament(name, 1), false, `${name}, someone entered`);
+  }
+  for (const name of ["Hold That L #8", "Templeton Open", "Contemplate Cup"]) assert.equal(isTemplateTournament(name, 0), false, name);
+  const result = await f.load("@/lib/discovery").enrichDiscovery([
+    f.entry("1", "Weekly Template", { entrantCount: 0 }), f.entry("2", "Template Open", { entrantCount: 4 }), f.entry("3", "Weekly #5", { entrantCount: 0 }),
+  ]);
+  assert.deepEqual(Array.from(result, (t) => t.name), ["Template Open", "Weekly #5"]);
 });
 test("only a LeagueOS league has a record of its own, and a platform's league list never regroups tournaments", async () => {
   const f = fixture();

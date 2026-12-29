@@ -1268,7 +1268,8 @@ lazy TTL). Portal conventions specific to this surface:
   Concluded. Sign Up and Live are the green "go" pill (`--live`). The Details
   panel lists the dates in that order (sign-ups open, sign-ups close, starts,
   ends), and an Announced tournament with no opening time links to the
-  platform's page instead. A start.gg tournament past its start time is not
+  platform's page instead. On start.gg, Sign Up also needs at least
+  one open event in that game. A start.gg tournament past its start time is not
   Live if start.gg, read an hour or more after that, still has no bracket
   started. `TOURNAMENT_STATUS_LABELS` names the staff
   lifecycle on the admin pages only. **Cancelled** is the red pill

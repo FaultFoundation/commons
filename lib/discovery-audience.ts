@@ -88,3 +88,15 @@ export function isTestTournamentName(name: string): boolean {
   const normalized = plain(name.replace(/([a-z])([A-Z])/g, "$1 $2")).replace(/[_-]+/g, " ");
   return /\b(?:test(?:ing|er|ers|s)?\d*|dummy|sandbox|placeholder)\b/i.test(normalized);
 }
+
+/**
+ * A template an organizer copies to make each new tournament ("HyperX Arena -
+ * Wingman Wednesday Template", dated 2035). The platforms do not mark them, so
+ * it takes both the word in the name and nobody entered: a real tournament
+ * with the word in its name shows as soon as one person signs up. A far-off
+ * date is not used, because real ones have those too ("Hold That L #8", 2077,
+ * with entrants).
+ */
+export function isTemplateTournament(name: string, entrants: number | null | undefined): boolean {
+  return !entrants && /\btemplates?\b/i.test(plain(name).replace(/[_-]+/g, " "));
+}

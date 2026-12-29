@@ -998,7 +998,7 @@ test("the list, an organizer's tiles and the page give a tournament the same sta
     add("leagueos:silent", { start: -45 });
     add("startgg:dated", { start: -90, end: 5, matches: [[-60, 1]] });
     // Deleted by their platform (scraper migration 0038).
-    add("startgg:gone", { start: 5, end: 6 });
+    add("startgg:gone", { start: 5, end: 6, matches: [[5, null]] });
     add("startgg:gone-past", { start: -6, end: -5, state: "CREATED" });
     add("startgg:gone-played", { start: -6, end: -5, matches: [[-5, 1]] });
     add("startgg:missed-twice", { start: 5, end: 6 });
@@ -1026,9 +1026,12 @@ test("the list, an organizer's tiles and the page give a tournament the same sta
     await check("before 0038");
     sqlite.exec("ALTER TABLE ext_tournaments ADD source_missing_count INTEGER");
     await check("nothing missed");
+    const onCalendar = async () => (await cenFixture(sqlite).listUpcomingExternalScheduleEntries()).some((e) => e.id.startsWith("public:startgg:gone:"));
+    assert.equal(await onCalendar(), true);
     sqlite.exec("UPDATE ext_tournaments SET source_missing_count = 3 WHERE id LIKE 'startgg:gone%'; UPDATE ext_tournaments SET source_missing_count = 2 WHERE id = 'startgg:missed-twice'");
     want["startgg:gone"] = want["startgg:gone-past"] = "cancelled";
     await check("deleted");
+    assert.equal(await onCalendar(), false, "a cancelled tournament's matches leave the calendar");
   } finally {
     sqlite.close();
   }

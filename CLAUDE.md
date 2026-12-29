@@ -2203,8 +2203,8 @@ page reads them**; when step 5 has the Commons read `ext_entrants`, it reads
 the name, logo and school, not this column, until the owner asks for it.
 Live cen-sql has the columns since 2026-12-27, 02:37 UTC.
 
-**Scraper migration `0038` ("missing tournaments") is bookkeeping for the
-scraper alone**: `source_missing_count` and `source_missing_since` on
+**Scraper migration `0038` ("missing tournaments") says what a platform has
+deleted**: `source_missing_count` and `source_missing_since` on
 `ext_tournaments` count the times a platform has answered "no such
 tournament", so the refresh pass checks a deleted one once a day instead of
 every pass. The stored row is never removed or changed by it. **Neither is

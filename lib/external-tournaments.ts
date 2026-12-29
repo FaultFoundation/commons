@@ -122,7 +122,7 @@ export type ExternalTournamentListItem = {
  * for a result would keep a one-evening event from ever being "active".
  *
  * A tournament with no end date is over 30 days after it was last played, on
- * every platform (owner, 2026-12-29). `lastPlayAt` says when that was. A match
+ * every platform (owner, 2026-12-29). `playedAt` says when that was. A match
  * still on the schedule does not keep it going: FACEIT organizers leave
  * matches nobody will play dated months ahead.
  */
@@ -1173,7 +1173,10 @@ async function buildUpcomingExternalScheduleEntries(): Promise<ScheduleEntry[]> 
     ];
   });
 
-  return [...matchEntries, ...windowEntries].sort(
+  // A cancelled tournament's matches are off too, whatever each still says.
+  const cancelled = new Set(tournaments.filter((t) => t.status === "cancelled").map((t) => t.id));
+  const matches = matchEntries.filter((entry) => !cancelled.has(tournamentOfEntry.get(entry.id) ?? ""));
+  return [...matches, ...windowEntries].sort(
     (a, b) =>
       (a.dayAt ?? a.scheduledAt ?? Infinity) -
       (b.dayAt ?? b.scheduledAt ?? Infinity),

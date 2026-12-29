@@ -1271,12 +1271,15 @@ lazy TTL). Portal conventions specific to this surface:
   platform's page instead. On start.gg, Sign Up also needs at least
   one open event in that game. A start.gg tournament past its start time is not
   Live if start.gg, read an hour or more after that, still has no bracket
-  started. `TOURNAMENT_STATUS_LABELS` names the staff
+  started. On FACEIT, Sign Up goes by FACEIT's own status. A tournament with no
+  end date is Concluded 30 days after its last played match, on every platform.
+  `TOURNAMENT_STATUS_LABELS` names the staff
   lifecycle on the admin pages only. **Cancelled** is the red pill
   (`ff-tcard__status--cancelled`, `ff-thero__status--cancelled`, and
   `ff-badge--cancelled` in the compact table), filed under Concluded. An
   internal tournament gets it from its lifecycle; an external one when the
-  provider called off every event (CLAUDE.md, "External tournaments").
+  provider called off every event or deleted the tournament (CLAUDE.md,
+  "External tournaments").
   Everything else is the neutral pill.
 - **The list** (`/tournaments/`, `TournamentList`) filters and pages entirely
   in the browser: view tabs (All / Active / Concluded, each

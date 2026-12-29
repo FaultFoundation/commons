@@ -930,8 +930,19 @@ test("what the platform says about sign-ups is read for the page and the list al
     events("startgg:17:g1", 0, [shut, { slug: "x" }]);
     // The scraper's last answer was open, and its deadline has since passed.
     events("startgg:18:g1", 0, [{ isRegistrationOpen: true, registrationDeadline: past }]);
-    say("faceit:5", { subscriptions_locked: true, join_checks: { join_policy: "public" } });
-    say("faceit:6", { subscriptions_locked: false, join_checks: { join_policy: "public" } });
+    // FACEIT: its own status says whether it takes entries. The lock does not.
+    const faceit = (id, state, { entered, policy = "public", ...details } = {}) => {
+      if (id > 6) row(`faceit:${id}`, { opens: now - hour, entered });
+      say(`faceit:${id}`, { ...details, join_checks: { join_policy: policy } });
+      if (state) sqlite.prepare("INSERT INTO ext_events (id, tournament_id, source_event_id, name, state) VALUES (?, ?, 'e', 'Cup', ?)")
+        .run(`faceit:${id}:e`, `faceit:${id}`, state);
+    };
+    faceit(5, "join", { subscriptions_locked: true });
+    faceit(6, null, { subscriptions_locked: true });
+    faceit(20, "CHECKIN", { subscriptions_locked: true });
+    faceit(21, "adjustment", { entered: 4, subscriptions_locked: false });
+    faceit(22, "join", { entered: 4, full: true });
+    faceit(23, "join", { policy: "invitedOnly" });
 
     const f = cenFixture(sqlite);
     const want = {
@@ -939,7 +950,8 @@ test("what the platform says about sign-ups is read for the page and the list al
       "startgg:4:g1": "unopened", "startgg:8:g1": "open", "startgg:10:g1": "open", "startgg:10:g2": "unopened",
       "startgg:11:g1": "unopened", "startgg:12:g1": "open", "startgg:13:g1": "unopened", "startgg:14:g1": "closed",
       "startgg:15:g1": "unopened", "startgg:16:g1": "open", "startgg:17:g1": "unopened", "startgg:18:g1": "open",
-      "faceit:5": "unopened", "faceit:6": null, "leagueos:7": null,
+      "faceit:5": "open", "faceit:6": null, "faceit:20": "open", "faceit:21": "closed", "faceit:22": "closed",
+      "faceit:23": "unopened", "leagueos:7": null,
     };
     const list = new Map((await f.listExternalTournaments()).map((t) => [t.id, t]));
     for (const [id, answer] of Object.entries(want)) {
@@ -956,6 +968,67 @@ test("what the platform says about sign-ups is read for the page and the list al
       assert.equal(registrationClosesAt.getTime(), closes == null ? start - hour : closes * 1000, `closing of ${id}`);
     }
     assert.equal(list.get("leagueos:7").registrationOpensAt.getTime(), now + hour);
+  } finally {
+    sqlite.close();
+  }
+});
+
+// A tile once said Live over a page that said Concluded, because each read the
+// matches its own way (2026-12-29).
+test("the list, an organizer's tiles and the page give a tournament the same status", async () => {
+  const sqlite = cenSqlite(null, true);
+  try {
+    const now = Date.now(), day = 86_400_000;
+    const add = (id, { start, end = null, state = null, matches = [] }) => {
+      const source = id.split(":")[0];
+      sqlite.prepare("INSERT INTO ext_tournaments (id, source, source_tournament_id, name, game, start_at, end_at, updated_at, organizer_id, listed_only) VALUES (?, ?, ?, 'Cup', 'Overwatch', ?, ?, ?, 'org', 0)")
+        .run(id, source, id.split(":")[1], start && now + start * day, end && now + end * day, now);
+      sqlite.prepare("INSERT INTO ext_events (id, tournament_id, source_event_id, name, state) VALUES (?, ?, 'e', 'Cup', ?)").run(`${id}:e`, id, state);
+      matches.forEach(([at, winner, matchState = null], i) => sqlite.prepare("INSERT INTO ext_matches (id, event_id, source_match_id, scheduled_at, winner, state) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(`${id}:e:${i}`, `${id}:e`, String(i), now + at * day, winner, matchState));
+    };
+    // Last played 40 days ago; what nobody played is still dated months ahead.
+    add("faceit:left", { start: -90, state: "started", matches: [[-40, 1], [60, null, "SCHEDULED"]] });
+    add("faceit:going", { start: -90, state: "started", matches: [[-29, 2], [60, null]] });
+    // A match closed without a winner was played; one never closed was not.
+    add("leagueos:tie", { start: -90, matches: [[-60, 1], [-5, null, "finished"]] });
+    add("leagueos:unplayed", { start: -90, matches: [[-60, 1], [-5, null, "scheduled"]] });
+    // Nothing played yet: the first match counts, not the season's start.
+    add("leagueos:late", { start: -45, matches: [[3, null]] });
+    add("leagueos:silent", { start: -45 });
+    add("startgg:dated", { start: -90, end: 5, matches: [[-60, 1]] });
+    // Deleted by their platform (scraper migration 0038).
+    add("startgg:gone", { start: 5, end: 6 });
+    add("startgg:gone-past", { start: -6, end: -5, state: "CREATED" });
+    add("startgg:gone-played", { start: -6, end: -5, matches: [[-5, 1]] });
+    add("startgg:missed-twice", { start: 5, end: 6 });
+    const want = {
+      "faceit:left": "completed", "faceit:going": "active", "leagueos:tie": "active", "leagueos:unplayed": "completed",
+      "leagueos:late": "active", "leagueos:silent": "completed", "startgg:dated": "active",
+      "startgg:gone": "registration", "startgg:gone-past": "completed", "startgg:gone-played": "completed",
+      "startgg:missed-twice": "registration",
+    };
+    const check = async (when) => {
+      const f = cenFixture(sqlite);
+      const list = new Map((await f.listExternalTournaments()).map((t) => [t.id, t.status]));
+      // The tiles are the rows kept off the main list, so the same rows again.
+      sqlite.exec("UPDATE ext_tournaments SET listed_only = 1");
+      const tiles = new Map((await Promise.all(["faceit", "leagueos", "startgg"].map((source) => f.listOrganizerHistory(source, "org"))))
+        .flat().map((t) => [t.id, t.status]));
+      sqlite.exec("UPDATE ext_tournaments SET listed_only = 0");
+      for (const [id, status] of Object.entries(want)) {
+        assert.equal(list.get(id), status, `list ${id}, ${when}`);
+        assert.equal(tiles.get(id), status, `tile ${id}, ${when}`);
+        assert.equal((await f.readExternalTournament(id)).status, status, `page ${id}, ${when}`);
+      }
+    };
+    // D1 answers a column it lacks with its name, which is not a count.
+    await check("before 0038");
+    sqlite.exec("ALTER TABLE ext_tournaments ADD source_missing_count INTEGER");
+    await check("nothing missed");
+    sqlite.exec("UPDATE ext_tournaments SET source_missing_count = 3 WHERE id LIKE 'startgg:gone%'; UPDATE ext_tournaments SET source_missing_count = 2 WHERE id = 'startgg:missed-twice'");
+    want["startgg:gone"] = want["startgg:gone-past"] = "cancelled";
+    await check("deleted");
   } finally {
     sqlite.close();
   }

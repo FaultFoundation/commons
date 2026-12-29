@@ -3,6 +3,7 @@ import { cachedPublicSchedule } from "@/lib/public-schedule-cache";
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   getTableColumns,
@@ -119,6 +120,11 @@ export type ExternalTournamentListItem = {
  * tournament has not begun, whatever the clock says. Until it has been read
  * that late the start time decides: rows are re-read hours apart, and waiting
  * for a result would keep a one-evening event from ever being "active".
+ *
+ * A tournament with no end date is over 30 days after it was last played, on
+ * every platform (owner, 2026-12-29). `lastPlayAt` says when that was. A match
+ * still on the schedule does not keep it going: FACEIT organizers leave
+ * matches nobody will play dated months ahead.
  */
 const NOT_STARTED_GRACE_MS = 60 * 60 * 1000;
 const STALE_TOURNAMENT_DAYS = 30;
@@ -137,7 +143,7 @@ export function deriveStatus(
   endAt: Date | null,
   eventStates: (string | null)[] = [],
   lastObservedAt: Date | null = null,
-  latestMatchAt: Date | null = null,
+  playedAt: Date | null = null,
   startggReadAt: Date | null = null,
 ): string {
   const now = Date.now();
@@ -166,24 +172,16 @@ export function deriveStatus(
       knownStates.every((state) => state === "created")
     );
   if (endAt && endAt.getTime() < now) return "completed";
-  if (!endAt && latestMatchAt) {
-    if (latestMatchAt.getTime() < now - STALE_TOURNAMENT_MS) {
-      return "completed";
-    }
-    return underway ? "active" : "registration";
-  }
-  // Some providers omit an end date and leave their event state stale. Once a
-  // tournament has been underway for a month with neither signal, treat it as
-  // concluded in the read model rather than leaving it Active forever.
-  if (
-    !endAt &&
-    startAt &&
-    startAt.getTime() < now - STALE_TOURNAMENT_MS
-  ) {
+  // Some providers omit an end date and leave their event state stale. The
+  // month runs from the last match played, or from the start while none has
+  // been.
+  const lastSign = Math.max(startAt?.getTime() ?? -Infinity, playedAt?.getTime() ?? -Infinity);
+  if (!endAt && Number.isFinite(lastSign) && lastSign < now - STALE_TOURNAMENT_MS) {
     return "completed";
   }
   if (
     !startAt &&
+    !playedAt &&
     !endAt &&
     lastObservedAt &&
     lastObservedAt.getTime() < now - STALE_TOURNAMENT_MS
@@ -191,6 +189,95 @@ export function deriveStatus(
     return "completed";
   }
   return underway ? "active" : "registration";
+}
+
+/** What the stored matches say about when a tournament has been played. */
+type Play = {
+  /** Earliest match on the schedule. */
+  firstMatchAt: Date | null;
+  /** When it was last played, or is first due to be while nothing has been:
+      what `deriveStatus` counts its 30 days from. */
+  playedAt: Date | null;
+  /** Whether any match has a winner. */
+  decided: boolean;
+};
+
+/**
+ * When each tournament `where` picks was played, by id. The one reading of it
+ * for the list, an organizer's tiles and the tournament's own page: they once
+ * read it differently, and a tile said Live over a page that said Concluded.
+ *
+ * Played means a winner, or a finished state (LeagueOS closes some matches
+ * without one), at a time that has passed. Throws like any read; a caller
+ * decides what a failure costs.
+ */
+async function readPlay(
+  db: NonNullable<ReturnType<typeof getCenDb>>,
+  where?: SQL,
+): Promise<Map<string, Play>> {
+  const rows = await db
+    .select({
+      tournamentId: extEvents.tournamentId,
+      firstMatchAt: min(extMatches.scheduledAt),
+      lastPlayedAt: sql<unknown>`MAX(CASE WHEN ${extMatches.scheduledAt} <= ${Date.now()} AND (${extMatches.winner} IS NOT NULL OR LOWER(${extMatches.state}) IN ('finished', 'completed', 'complete')) THEN ${extMatches.scheduledAt} END)`,
+      winners: count(extMatches.winner),
+    })
+    .from(extMatches)
+    .innerJoin(extEvents, eq(extEvents.id, extMatches.eventId))
+    .where(where)
+    .groupBy(extEvents.tournamentId);
+  return new Map(
+    rows.map((row) => [
+      row.tournamentId,
+      {
+        firstMatchAt: row.firstMatchAt,
+        playedAt: toDate(row.lastPlayedAt) ?? row.firstMatchAt,
+        decided: row.winners > 0,
+      },
+    ]),
+  );
+}
+
+/** Reads in a row that must answer "no such tournament" before it counts as
+    deleted: the scraper's own rule (its `SOURCE_MISSING_AFTER`). */
+const DELETED_AFTER_MISSES = 3;
+
+/**
+ * The tournaments their platform has deleted, by id (scraper migration 0038).
+ * They stay on the site (owner, 2026-12-29); `listedStatus` says how.
+ *
+ * The type is tested because on a cen-sql without the column D1 answers its
+ * name as text, and text compares above any number.
+ */
+async function readDeleted(db: NonNullable<ReturnType<typeof getCenDb>>, where?: SQL): Promise<Set<string>> {
+  try {
+    const rows = await db
+      .select({ id: extTournaments.id })
+      .from(extTournaments)
+      .where(
+        and(
+          where,
+          sql`typeof("source_missing_count") = 'integer' AND "source_missing_count" >= ${DELETED_AFTER_MISSES}`,
+        ),
+      );
+    return new Set(rows.map((row) => row.id));
+  } catch (error) {
+    console.error("readDeleted: deleted tournaments unavailable", error);
+    return new Set();
+  }
+}
+
+/** A tournament's status, given whether its platform has deleted it: a deleted
+    one is cancelled (owner, 2026-12-29), unless it was played and is over. */
+function listedStatus(status: string, deleted: boolean, eventStates: (string | null)[] = [], play?: Play): string {
+  if (!deleted) return status;
+  const happened =
+    play?.decided ||
+    eventStates.some((state) => {
+      const known = state?.trim().toLowerCase() ?? "";
+      return TERMINAL_EVENT_STATES.has(known) && !CANCELLED_EVENT_STATES.has(known);
+    });
+  return status === "completed" && happened ? status : "cancelled";
 }
 
 /**
@@ -249,6 +336,9 @@ type SignUps = {
 
 const NO_SIGN_UPS: SignUps = { answer: null, opensAt: null, eventsCloseAt: null, startggReadAt: null, detailsStored: false };
 
+/** The FACEIT championship statuses in which it takes entries. */
+const FACEIT_ENTRY_STATUSES = new Set(["join", "checkin"]);
+
 /** One provider value kept in `details_json`, by its key. */
 const detail = (key: string) =>
   sql<unknown>`CASE WHEN json_valid("details_json") THEN json_extract("details_json", ${`$.${key}`}) END`;
@@ -296,8 +386,11 @@ function eventSignUps(
  *   the events' own answer has not been read, entrants are the evidence:
  *   someone entered means sign-ups are open, nobody entered means the
  *   tournament is only announced.
- * - FACEIT says when it is NOT open: subscriptions locked, or entry by
- *   invitation only. Neither being set is no answer, and the dates decide.
+ * - FACEIT says it with the championship's own status: it takes entries while
+ *   that is "join" or "checkin", unless it is full or by invitation only. A
+ *   status not stored is no answer, and the dates decide. Never read its
+ *   `subscriptions_locked` as closed: tournaments gain entrants with the lock
+ *   on (13 of 187 within hours, 2026-12-29).
  * - LeagueOS gives only dates.
  *
  * "Not open" is split by whether anyone is entered in the TOURNAMENT
@@ -322,7 +415,8 @@ async function readSignUps(
         isOpen: detail("isRegistrationOpen"),
         eventsClose: detail("eventRegistrationClosesAt"),
         entered: extTournaments.numAttendees,
-        locked: detail("subscriptions_locked"),
+        full: detail("full"),
+        faceitStatus: sql<unknown>`CASE WHEN "source" = 'faceit' THEN (SELECT LOWER(e."state") FROM "ext_events" e WHERE e."tournament_id" = "ext_tournaments"."id" LIMIT 1) END`,
         joinPolicy: detail("join_checks.join_policy"),
         readAt: sql<unknown>`${extTournaments.refreshedAt}`,
         stored: sql<unknown>`CASE WHEN json_valid("details_json") THEN 1 END`,
@@ -343,8 +437,10 @@ async function readSignUps(
           ? flag === 0
             ? false
             : (events.open ?? entered)
-          : row.source === "faceit" && (toNum(row.locked) === 1 || row.joinPolicy === "invitedOnly")
-            ? false
+          : row.source === "faceit" && typeof row.faceitStatus === "string"
+            ? FACEIT_ENTRY_STATUSES.has(row.faceitStatus) &&
+              toNum(row.full) !== 1 &&
+              row.joinPolicy !== "invitedOnly"
             : null;
       const eventsClose = toNum(row.eventsClose);
       byId.set(row.id, {
@@ -441,24 +537,9 @@ export const listExternalTournaments = cache(async function listExternalTourname
       counts.push(event.entrants);
       entrantsByTournament.set(event.tournamentId, counts);
     }
-    const latestMatchByTournament = new Map<string, Date | null>();
-    const firstMatchByTournament = new Map<string, Date | null>();
+    let playByTournament = new Map<string, Play>();
     try {
-      const matchRows = rows.length
-        ? await db
-            .select({
-              tournamentId: extEvents.tournamentId,
-              latestMatchAt: max(extMatches.scheduledAt),
-              firstMatchAt: min(extMatches.scheduledAt),
-            })
-            .from(extMatches)
-            .innerJoin(extEvents, eq(extEvents.id, extMatches.eventId))
-            .groupBy(extEvents.tournamentId)
-        : [];
-      for (const match of matchRows) {
-        latestMatchByTournament.set(match.tournamentId, match.latestMatchAt);
-        firstMatchByTournament.set(match.tournamentId, match.firstMatchAt);
-      }
+      if (rows.length) playByTournament = await readPlay(db);
     } catch (error) {
       if (strict) throw error;
       // Older cen-sql schema: start/end and event-state derivation still works.
@@ -507,6 +588,7 @@ export const listExternalTournaments = cache(async function listExternalTourname
           ),
         )
       : new Map<string, SignUps>();
+    const deleted = rows.length ? await readDeleted(db) : new Set<string>();
     return rows.map(({ updatedAt, ...r }) => ({
       ...r,
       ...signUpFields(r.registrationClosesAt, signUps.get(r.id)),
@@ -516,16 +598,21 @@ export const listExternalTournaments = cache(async function listExternalTourname
       // card, the calendar, the JSON-LD) can link a blocked one.
       url: outboundLink(r.url),
       organizerUrl: outboundLink(r.organizerUrl),
-      firstMatchAt: firstMatchByTournament.get(r.id) ?? null,
+      firstMatchAt: playByTournament.get(r.id)?.firstMatchAt ?? null,
       addedAt: addedByTournament.get(r.id) ?? null,
       ...(placeByTournament.get(r.id) ?? { state: null, online: false }),
-      status: deriveStatus(
-        r.startAt,
-        r.endAt,
+      status: listedStatus(
+        deriveStatus(
+          r.startAt,
+          r.endAt,
+          statesByTournament.get(r.id),
+          updatedAt,
+          playByTournament.get(r.id)?.playedAt,
+          signUps.get(r.id)?.startggReadAt,
+        ),
+        deleted.has(r.id),
         statesByTournament.get(r.id),
-        updatedAt,
-        latestMatchByTournament.get(r.id),
-        signUps.get(r.id)?.startggReadAt,
+        playByTournament.get(r.id),
       ),
     }));
   } catch (error) {
@@ -638,6 +725,13 @@ async function readTiles(
       states.set(event.tournamentId, [...(states.get(event.tournamentId) ?? []), event.state]);
       entrants.set(event.tournamentId, [...(entrants.get(event.tournamentId) ?? []), toNum(event.entrants)]);
     }
+    const [play, deleted] = await Promise.all([
+      readPlay(
+        db,
+        sql`${extEvents.tournamentId} IN (SELECT ${extTournaments.id} FROM ${extTournaments} WHERE ${where})`,
+      ),
+      readDeleted(db, where),
+    ]);
     const soon = new Date();
     const signUps = await readSignUps(
       db,
@@ -661,7 +755,12 @@ async function readTiles(
       // When the platform says it was created; the scraper's own first
       // sighting of an old tournament says nothing about when it was posted.
       addedAt: sourceCreatedAt ?? null,
-      status: deriveStatus(r.startAt, r.endAt, states.get(r.id), updatedAt, null, signUps.get(r.id)?.startggReadAt),
+      status: listedStatus(
+        deriveStatus(r.startAt, r.endAt, states.get(r.id), updatedAt, play.get(r.id)?.playedAt, signUps.get(r.id)?.startggReadAt),
+        deleted.has(r.id),
+        states.get(r.id),
+        play.get(r.id),
+      ),
     }));
   } catch (error) {
     console.error(`${label} failed:`, error);
@@ -1980,13 +2079,19 @@ export const readExternalTournament = cache(async function readExternalTournamen
     }
     for (const list of matchesByEvent.values()) list.sort(compareMatches);
 
-    const [supplement, league, organizerCard, rulebooks, signUps] = await Promise.all([
+    const [supplement, league, organizerCard, rulebooks, signUps, play, deleted] = await Promise.all([
       t.source === "discord" ? {notes:"",data:null} : discordSupplement(id),
       tournamentLeague(db, t),
       tournamentOrganizer(db, t),
       tournamentRulebooks(db, t.id),
       readSignUps(db, eq(extTournaments.id, t.id)),
+      readPlay(db, eq(extEvents.tournamentId, t.id)).then(
+        (byId) => byId.get(t.id),
+        (error) => void console.error("getExternalTournament: match times unavailable", error),
+      ),
+      readDeleted(db, eq(extTournaments.id, t.id)),
     ]);
+    const eventStates = events.map((event) => event.state);
     const signUp = signUpFields(t.registrationClosesAt, signUps.get(t.id));
     const extra = supplement.data;
     const layout = parseAboutLayout(t.aboutLayout);
@@ -2015,13 +2120,11 @@ export const readExternalTournament = cache(async function readExternalTournamen
       listedOnly: t.listedOnly === 1,
       slug: t.slug,
       game: t.game,
-      status: deriveStatus(
-        t.startAt,
-        t.endAt,
-        events.map((event) => event.state),
-        t.updatedAt,
-        null,
-        signUps.get(t.id)?.startggReadAt,
+      status: listedStatus(
+        deriveStatus(t.startAt, t.endAt, eventStates, t.updatedAt, play?.playedAt, signUps.get(t.id)?.startggReadAt),
+        deleted.has(t.id),
+        eventStates,
+        play,
       ),
       startAt: t.startAt,
       endAt: t.endAt,

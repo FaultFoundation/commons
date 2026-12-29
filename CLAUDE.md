@@ -2208,8 +2208,11 @@ scraper alone**: `source_missing_count` and `source_missing_since` on
 `ext_tournaments` count the times a platform has answered "no such
 tournament", so the refresh pass checks a deleted one once a day instead of
 every pass. The stored row is never removed or changed by it. **Neither is
-mirrored and no page reads them**: whether a page hides or labels a
-tournament its platform dropped is not decided. Live cen-sql has the columns
+mirrored.** A tournament its platform has deleted (a count of 3, the
+scraper's own rule) stays on the site with the **Cancelled** tag (owner,
+2026-12-29: never delete one, and no tag of its own), unless it was played
+and is over, which stays Concluded. `readDeleted` and `listedStatus` in
+[lib/external-tournaments.ts](lib/external-tournaments.ts) do it. Live cen-sql has the columns
 since 2026-12-27, 02:38 UTC.
 
 Data changes that came with it and need no code here, but explain what a
@@ -2251,8 +2254,13 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
   over [lib/cen-db.ts](lib/cen-db.ts) `getCenDb()`): no `CEN` binding, an
   empty table, or a query error returns nothing, so the tab renders the internal
   tournaments alone. Tournament `status` is **derived**, never written: terminal
-  event states first, then the end date, then a 30-day fallback only when the
-  provider omitted an end date. This keeps stale rows out of Active without
+  event states first, then the end date, then, only when the provider omitted
+  an end date, **30 days after the last match played, on every platform with no
+  exceptions** (owner, 2026-12-29; from the first match or the start while
+  nothing has been played). A match still on the schedule does not keep a
+  tournament Live: FACEIT organizers leave unplayed ones dated months ahead.
+  `readPlay` is the one reading of the matches for the list, the organizer
+  tiles and the tournament's page, so they cannot disagree. This keeps stale rows out of Active without
   mutating the scraper's source data. A tournament whose **every** known event
   state is cancelled (FACEIT writes its championship status into
   `ext_events.state`) is `"cancelled"` rather than `"completed"`. That gives it
@@ -2268,8 +2276,8 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
   `tournamentStage` splits that time: an opening time ahead is Announced; a
   closing time passed is Sign Up Closed; then the platform's own answer
   (`signUps`, from `readSignUps`: start.gg's `isRegistrationOpen`, FACEIT's
-  `subscriptions_locked` or an invite-only `join_policy`, out of the
-  scraper's `details_json`); then a closing time ahead is Sign Up. Where the
+  championship status, which takes entries while `join` or `checkin` unless
+  `full` or an invite-only `join_policy`); then a closing time ahead is Sign Up. Where the
   platform says "not open", someone entered means closed early and nobody
   entered means not open yet, because start.gg gives no opening time. Where
   start.gg's answer was not read, someone entered is Sign Up and nobody
@@ -2286,6 +2294,8 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
   start time when a read at least an hour later still found every event
   CREATED. Before such a read the start time decides, since rows are re-read
   hours apart.
+  **Never read FACEIT's `subscriptions_locked` as closed**: 13 of 187 locked
+  tournaments gained entrants within hours on 2026-12-29.
   Nothing known is Announced, never Sign Up. The closing time used is the
   earlier of start.gg's tournament and event times. Never label a tournament
   from `status` on a public page, and never test `status ===

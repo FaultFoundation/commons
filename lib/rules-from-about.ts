@@ -379,7 +379,7 @@ function headingOf(line: string, alone: boolean): Heading | null {
   return null;
 }
 
-const POINTER_TITLE = /\brules? (?:are|is) (?:down |listed |found )*(?:below|here)\b|\b(?:please |must )?(?:read|see|check|find|visit|scroll)\b.*\b(?:rules?|page|below|bottom|here)\b|^(?:verifique|confira|leia|lee|lean|lea|consulta|consulte|lisez|consultez|lest|bitte)\b/;
+const POINTER_TITLE = /^\W*(?:rules?|rule ?set|regeln|reglas)\b.{0,12}\babove\b|\brules? (?:are|is) (?:down |listed |found )*(?:below|here)\b|\b(?:please |must )?(?:read|see|check|find|visit|scroll)\b.*\b(?:rules?|page|below|bottom|here)\b|^(?:verifique|confira|leia|lee|lean|lea|consulta|consulte|lisez|consultez|lest|bitte)\b/;
 
 /** What a heading names, or null. Long headings are sentences an organizer
     made large, not titles. */
@@ -1998,6 +1998,7 @@ function topicOf(title: string, content: string): Block["topic"] {
   if (STAGES_TITLE.test(words)) return "rules";
   // "Game rules are at the bottom of this page" says where, and is over none.
   if (/\b(?:rules?|ruleset|stage ?list)\b.{0,25}\b(?:at the bottom|can be found|found (?:below|here)|further down|see below)\b/.test(words)) return null;
+  if (/^\W*(?:rules?|rule ?set|regeln|reglas)\b.{0,12}\babove\b/.test(words)) return null;
   const kind = ruleHeadingKind(title, content);
   if (kind) return kind;
   if (/^\W*(?:(?:general |tournament )?terms (?:and|&) conditions|prohibited (?:actions?|behaviou?rs?|conduct)\b.{0,30}|(?:player |team )?streaming (?:guidelines|rules)|l[eé]gislation(?: des tournois)?|(?:just )?(?:(?:a few|some|our|the|general|event|tournament|basic) )?guidelines|acciones prohibidas)\W*$/.test(words) && ruleEvidence(content) >= 2) return "conduct";
@@ -2602,9 +2603,10 @@ function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSectio
     const chapter = rulebook && chapterOf(box.title) !== null;
     const RULE_NAME = /\b(?:rules?|rule ?set|r[eè]gles?|r[eè]glement|reglas?|reglamento|normas?|regeln|regelwerk|regole|regolamento|regras)\b|(?<!\p{L})(?:kural(?:lar[ıi]?)?|правила|регламент|regulamin|zasady|pravidla|pravila)(?!\p{L})/u;
     // "Rules and info", "Rules & schedule": not the rules alone.
-    const BESIDES = /\binfo\w*\b|\bdetails?\b|\bschedule\b|\bprizes?\b|\bpayouts?\b|\bfees?\b|\bregistration\b|\binscri\w*|\bd[eé]roulement\b|\blocation\b|\bprem\w*\b|\bfaq\b/;
+    const BESIDES = /\bhoraires?\b|\bhorarios?\b|\bzeitplan\b|\binfo\w*\b|\bdetails?\b|\bschedule\b|\bprizes?\b|\bpayouts?\b|\bfees?\b|\bregistration\b|\binscri\w*|\bd[eé]roulement\b|\blocation\b|\bprem\w*\b|\bfaq\b/;
     const named = (title: string, body: string): boolean => {
       if (ROUND_TITLE.test(title.trim())) return true;
+      if (/^\W*(?:\p{L}+ ){0,2}guidelines\W*$/u.test(plainWords(title)) && ruleEvidence(body) >= 1 && !body.split("\n").some((line) => opensPrizes(line))) return true;
       if (STAGES_TITLE.test(plainWords(title)) && body.split("\n").filter((line) => LIST_ITEM.test(line)).length >= 2) return true;
       if ((ruleHeadingKind(title) === null && !(isMixedRulesTitle(title) && RULE_NAME.test(plainWords(title)))) || BESIDES.test(plainWords(title))) return false;
       if (plainWords(title).split(" ").length > 6 && !/^\W*(?:the |our |las? |les |los |le |die )?(?:\p{L}+ )?(?:rules?|rule ?set|r[eè]gles?|r[eè]glement|reglas?|reglamento|normas?|regeln|regole|regras)\b/u.test(plainWords(title)) && !clearRule(body.split("\n"))) return false;
@@ -2618,12 +2620,15 @@ function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSectio
     const settings = every.length >= 4 && every.length <= 24 && every.every((line) => plainWords(line).length <= 200 && !offTopicPart(line) && !HOUR.test(plainWords(line)) && !SOCIAL_LINE.test(line) && !OTHER_TOPIC.test(plainWords(line)) && !/[?？]\s*$/.test(line)) && every.filter((line) => plainWords(line).length <= 80 && (playEvidence(line) >= 1 || kindsIn(line) >= 1 || /\b(?:on|off|only)\W*$|\b\d(?:\.\d)?x\b/.test(plainWords(line)))).length >= Math.max(4, every.length * 0.6);
     const copied = (block: Block): boolean => {
       if (chapter || settings) return true;
-      const inside = [...block.over.map((index) => blocks[index]), block];
-      if (boxTopic === "rules" && box.title !== null && named(box.title, box.content) && !inside.some((one) => one.topic === "other" || (one.title !== null && offTopicPart(one.title)))) return true;
+      // A box is a section from end to end, whatever it holds.
+      if ((boxTopic === "rules" || boxTopic === "conduct") && box.title !== null && named(box.title, box.content)) return true;
       const chain = [...block.over.map((index) => blocks[index]), block];
-      const at = chain.map((one) => one.topic).lastIndexOf("rules");
+      const at = chain.map((one) => one.topic === "rules" || (one.topic === "conduct" && one.level <= 6)).lastIndexOf(true);
       return at >= 0 && chain[at].title !== null && !away(blocks.indexOf(chain[at])) && named(chain[at].title as string, bodyOf(blocks.indexOf(chain[at]))) && !chain.slice(at + 1).some((one) => one.topic === "other" || (one.title !== null && offTopicPart(one.title)));
     };
+    // A box titled as rules is one section, word for word.
+    const wholeBox = boxed && box.title !== null && !chapter && named(box.title, box.content);
+    const filled = new Set<number>();
     // A box about something else with no title of rules inside.
     const elsewhere = box.title !== null && /\b(?:winners?|losers?|finals|series|season|league|ranking|circuit) ?(?:side )?points?\b/.test(plainWords(box.title)) && !blocks.some((one) => one.topic === "rules" && one.title !== null);
     const keep = blocks.map((block) => {
@@ -2636,7 +2641,8 @@ function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSectio
       const flat = block.paragraphs.flat();
       const stages = block.title !== null && block.paragraphs.length >= 3 && block.paragraphs.every((one) => one.length === 1) && listsStages(flat.map((index) => lines[index]).join("\n"));
       return block.paragraphs.map((paragraph, place): number[] => {
-        if (never || elsewhere) return [];
+        if (elsewhere) return [];
+        if (never && !(box.title !== null && copied(block))) return [];
         if (copied(block)) {
           const label = (at: number) => /^\W*([\p{L}][\p{L} ]{1,24})(?:[:：]|\W*$)/u.exec(plainWords(lines[block.paragraphs[at][0]]))?.[1]?.trim() ?? "";
           const ended = !chapter && !boxed && block.level >= 7 && block.paragraphs.slice(1, place + 1).some((_, at) => { const said = label(at + 1); return /^(?:precios?|costo|cuotas?|inscripci[oó]n|material|tarifs?|prix|kosten|date|time|datum|fecha|hora|entry fees?|venue fee|registration|payouts?|premios?|preise|gebühren|ort|adresse|address|location|lieu|lugar|luogo|venue|schedule|prizes?|prize pool)$/.test(said); });
@@ -2702,6 +2708,18 @@ function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSectio
           keep[index][place] = [...keep[index][place], before].sort((a, b) => a - b);
         }
       });
+    });
+    // A titled section is copied through: a part of it about something else,
+    // with more of the section after it, is not cut out of the middle.
+    blocks.forEach((block, index) => {
+      if (block.title === null || block.level > 6 || !copied(block) || !keep[index].concat(...blocks.map((one, at) => (one.over.includes(index) ? keep[at] : []))).some((shown) => shown.length)) return;
+      const under = blocks.flatMap((one, at) => (one.over.includes(index) && one.level >= 7 ? [at] : []));
+      const last = Math.max(-1, ...under.filter((at) => keep[at].some((shown) => shown.length)));
+      for (const at of under) if (at < last && !keep[at].some((shown) => shown.length)) {
+        filled.add(at);
+        keep[at] = blocks[at].paragraphs.map((paragraph) => [...paragraph]);
+        for (const line of blocks[at].paragraphs.flat()) asWritten.add(line);
+      }
     });
     // A picture on a line of its own under a rules title, right after rules
     // that are shown ("Stagelist" as a picture), is part of them.
@@ -2901,6 +2919,7 @@ function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSectio
       if (current.root === null && !boxed && current.heading === "Rules") { current.lines = untitled(current.lines); if (!clearRule(current.lines)) current.lines = []; }
       if (STAGES_TITLE.test(plainWords(current.heading)) || /^\W*(?:starters?|counter ?-?picks?|neutrals?|stage ?list)(?: stages?)?\W*$/.test(plainWords(current.heading))) current.lines = stagesOnly(current.lines);
       current.lines = hanging(current.lines);
+      if (wholeBox) current.lines = lines;
       const text = bareTags(current.lines.join("\n")).replace(/\n{3,}/g, "\n\n").trim();
       // "Seasonal format": how the year is laid out, with nothing on how to play.
       const plan = /\b(?:format|formato|formats)\b/.test(plainWords(current.heading)) && !isMixedRulesTitle(current.heading) && playEvidence(text) === 0 && gameEvidence(text) === 0;
@@ -2941,7 +2960,7 @@ function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSectio
       // A label in the middle of a list ("Stage Selection:") opens no part.
       if (current && root === index && block.level === 8 && index > 0 && lines[(block.at as number) - 1]?.trim() && current.first < (block.at as number)) root = (current as Current).root;
       const game = chain.map((at) => gameOf(blocks[at].title ?? "")).filter(Boolean).pop() ?? (box.title ? gameOf(box.title) : null);
-      if (!current || (root !== null && current.root !== root) || (root === null && game !== null && current.game !== null && current.game !== game)) {
+      if (!current || (!wholeBox && ((root !== null && current.root !== root) || (root === null && game !== null && current.game !== null && current.game !== game)))) {
         push();
         const from = texts.flatMap(({ paragraph }) => paragraph).map((at) => anchor.get(at)).find((section) => section !== undefined);
         const sole = chain[chain.length - 1];
@@ -2949,7 +2968,8 @@ function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSectio
         let heading = named !== null ? bare(blocks[named].title ?? "") : boxed && box.title ? headingLabel(box.title) : "Rules";
         // "Singles: 12:00 PM", "Stream here: …": not what the rules are called.
         if (!heading || (!boxed && (offTopicPart(heading) || CLOCK.test(plainWords(heading)) || /https?:/.test(heading) || topicOf(heading, "") === "other"))) heading = "Rules";
-        if (game && games.size >= 2 && !gameOf(heading)) heading = `${game}: ${heading}`;
+        const within = new Set(blocks.map((one) => gameOf(one.title ?? "")).filter(Boolean));
+        if (game && games.size >= 2 && !gameOf(heading) && !(wholeBox && within.size >= 2)) heading = `${game}: ${heading}`;
         const topic = root !== null ? blocks[root].topic : boxed ? boxTopic : null;
         current = { heading, game, kind: topic === "conduct" ? "conduct" : topic === "rules" ? "rules" : (from?.kind ?? "rules"), root, lines: [], first: block.at ?? texts[0]?.paragraph[0] ?? 0, over: chain.filter((at) => at < (named ?? 0) && blocks[at].topic === null).map((at) => bare(blocks[at].title ?? "")).pop() ?? null, found: new Set() };
         if (named !== null) written.add(named);
@@ -2967,6 +2987,7 @@ function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSectio
         if (late && !event && !(whole && at === index && blocks[at].topic === null && (carried.has(at) || ruleEvidence(blocks[at].title ?? "") >= 1 || (blocks[at].level === 8 && /[:：]\W*$/.test(plainWords(blocks[at].title ?? "")))) && !/!\W*$/.test(plainWords(blocks[at].title ?? ""))) && blocks[at].topic !== "rules" && blocks[at].topic !== "conduct" && !RULE_EVIDENCE[8].test(plainWords(blocks[at].title ?? "")) && !anchor.has(blocks[at].at as number)) continue;
         if (written.has(at) || (top !== null && at < top)) continue;
         written.add(at);
+        if (filled.has(at)) { now.lines.push("", lines[blocks[at].at as number]); continue; }
         // The page's own name and its slogans are not part of the rules.
         const title = blocks[at].title ?? "";
         const own = anchor.has(blocks[at].at as number) && !NEVER.test(plainWords(title));
@@ -3173,7 +3194,9 @@ export function rulesFromAbout(given: readonly AboutRulesRow[] | null | undefine
   };
   // Only a title, with nothing under it.
   const titleOnly = (section: AboutRuleSection) => !section.pictures.length && plainWords(section.text).length <= 30 && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(section.text) && !/!\[|<img|https?:/.test(section.text) && section.text.split("\n").filter((line) => line.trim()).every((line) => /^\s*#{1,6}\s/.test(line) && (!saysOne(line) || /\brule ?set\W*$/.test(plainWords(line))) && playEvidence(line) === 0 && kindsIn(line) === 0 && ruleEvidence(line) === 0);
-  const shown = sections.filter((section) => !way(section) && !linkOnly(section) && !titleOnly(section));
+  // A box titled "Ruleset & Prizing" that holds the prizes alone.
+  const prizesOnly = (section: AboutRuleSection) => !section.pictures.length && !/https?:|!\[/.test(section.text) && section.text.split("\n").filter((line) => plainWords(line)).every((line) => (/%|\b\d{2}\/\d{2}\b|[$€£¥]/.test(line) && plainWords(line).length <= 90 && ruleEvidence(line) === 0) || (/[:：]\W*$/.test(line) && ruleEvidence(line) === 0));
+  const shown = sections.filter((section) => !way(section) && !prizesOnly(section) && !linkOnly(section) && !titleOnly(section));
   // The same list given twice, for two events, is one list.
   const once = shown.filter((section, at) => !shown.slice(Math.max(0, at - 1), at).some((other) => other.heading === section.heading && other.text === section.text && other.pictures.length === section.pictures.length && section.pictures.length === 0));
   return { sections: once.length || sections.some(linkOnly) ? once : inPassing(rows), links: found.links };

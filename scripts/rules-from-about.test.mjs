@@ -21,11 +21,22 @@ const read = (...widgets) => rulesFromAbout(page(...widgets), null).sections;
 const headings = (sections) => [...sections].map((section) => section.heading);
 const all = (sections) => sections.map((section) => section.text).join("\n");
 
-test("a box titled Rules is read, and its prizes and schedule are left out", () => {
-  const sections = read(md("- 3 stocks, 7 minutes\n- Best of 3 until top 8\n- Players 10 minutes late are disqualified\n\n## Prizes\n1st: $50\n2nd: $20\n\n## Schedule\n6:00 PM doors open", "Rules"));
+test("a box titled Rules is copied whole, with its prizes and schedule", () => {
+  const rules = "- 3 stocks, 7 minutes\n- Best of 3 until top 8\n- Players 10 minutes late are disqualified\n\n## Prizes\n1st: $50\n2nd: $20\n\n## Schedule\n6:00 PM doors open";
+  const sections = read(md(rules, "Rules"));
   assert.deepEqual(headings(sections), ["Rules"]);
-  assert.match(all(sections), /3 stocks, 7 minutes[\s\S]*disqualified/);
-  assert.doesNotMatch(all(sections), /\$50|doors open/);
+  assert.equal(all(sections), rules);
+});
+
+test("a Rules heading on a longer page ends where the next part begins", () => {
+  const text = all(read(md("# Rules\n- 3 stocks, 7 minutes\n- Best of 3 until top 8\n\n# Prizes\n1st: $50\n2nd: $20\n\n# Schedule\n6:00 PM doors open")));
+  assert.match(text, /3 stocks/);
+  assert.doesNotMatch(text, /\$50|doors open/);
+});
+
+test("a box with rules for two games is not named after one of them", () => {
+  const box = "## Ultimate\n- 3 stocks\n- 7 minutes\n- Best of 3\n\n## Melee\n- 4 stocks\n- 8 minutes\n- Best of 3";
+  assert.deepEqual(headings(read(md(box, "Rulesets"))), ["Rulesets"]);
 });
 
 test("a rules title over something that is not rules shows nothing", () => {
@@ -68,7 +79,7 @@ test("a box about something else under a rules row is left out", () => {
 });
 
 test("a passage does not end on the title of a part that was left out", () => {
-  const text = all(read(md("- 3 stocks, 7 minutes\n- Best of 3 until top 8\n\n**Cost**\n- $5 venue fee\n- $5 entry fee", "Rules")));
+  const text = all(read(md("- 3 stocks, 7 minutes\n- Best of 3 until top 8\n\n**Cost**\n- $5 venue fee\n- $5 entry fee")));
   assert.match(text, /3 stocks/);
   assert.doesNotMatch(text, /Cost|venue fee/);
 });
@@ -100,7 +111,7 @@ test("a contact line beside untitled rules is not taken in", () => {
 });
 
 test("an invitation inside a passage is left out", () => {
-  const text = all(read(md("- 3 stocks\n- 7 minutes\n- Best of 3 until top 8\n\n## Why play at our fest?\n- **Community:** Connect with fellow players and cheer on your friends.\n- **Glory:** Prove your skills in front of a crowd.", "Rules")));
+  const text = all(read(md("- 3 stocks\n- 7 minutes\n- Best of 3 until top 8\n\n## Why play at our fest?\n- **Community:** Connect with fellow players and cheer on your friends.\n- **Glory:** Prove your skills in front of a crowd.")));
   assert.match(text, /7 minutes/);
   assert.doesNotMatch(text, /Community|Glory|Why play/);
 });

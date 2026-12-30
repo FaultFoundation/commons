@@ -194,3 +194,14 @@ test("a long rulebook renders in a blink", () => {
   assert.ok(performance.now() - started < 1500, "rendered in under 1.5 s");
   assert.equal(html.match(/<table/g).length, 500);
 });
+
+test("a document's own list numbers are kept where the count starts again or skips", () => {
+  const source = lines("1. Definitions", "2. Event Rules", "", "1. **Definitions**", "", "   1. Best of 3", "   1. Best of 5", "", "2. **Event Rules**", "4. **Forfeits**");
+  const html = renderToStaticMarkup(createElement(Markdown, { source, numbered: true }));
+  assert.match(html, /<li value="1"><strong>Definitions/);
+  assert.match(html, /<li value="1">Best of 5/);
+  assert.match(html, /<li><strong>Event Rules/);
+  assert.match(html, /<li value="4"><strong>Forfeits/);
+  // Typed by hand, "1. 1. 1." still counts up.
+  assert.doesNotMatch(render(source), /value=/);
+});

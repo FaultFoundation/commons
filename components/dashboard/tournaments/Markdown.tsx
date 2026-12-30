@@ -400,7 +400,7 @@ function table(lines: string[], key: number): ReactNode {
   );
 }
 
-type ListItem = { lines: string[]; lists: List[] };
+type ListItem = { lines: string[]; lists: List[]; number: number };
 /** `marker`: the bullet character, or the "." or ")" after a number. */
 type List = { ordered: boolean; marker: string; start: number; indent: number; items: ListItem[] };
 
@@ -408,11 +408,11 @@ type List = { ordered: boolean; marker: string; start: number; indent: number; i
     Two columns is the least anyone writes ("  - "); a tab is four. */
 const NEST_INDENT = 2;
 
-function renderList(list: List, key: number): ReactNode {
+function renderList(list: List, key: number, numbered: boolean): ReactNode {
   const items = list.items.map((item, i) => (
-    <li key={i}>
+    <li key={i} value={numbered && list.ordered && item.number !== (i ? list.items[i - 1].number + 1 : list.start) ? item.number : undefined}>
       {softLines(item.lines)}
-      {item.lists.map((child, c) => renderList(child, c))}
+      {item.lists.map((child, c) => renderList(child, c, numbered))}
     </li>
   ));
   return list.ordered ? (
@@ -470,7 +470,7 @@ function readList(lines: string[], from: number): { list: List; next: number } {
       } else if (list === root && markerOf(item) !== root.marker) {
         break;
       }
-      list.items.push({ lines: [item[5]], lists: [] });
+      list.items.push({ lines: [item[5]], lists: [], number: Number(item[3] ?? 0) });
     } else if (indent >= root.indent + NEST_INDENT && !startsBlock(lines, i)) {
       // More of the item above: the deepest open one this line sits under.
       let list = open[open.length - 1];
@@ -484,7 +484,7 @@ function readList(lines: string[], from: number): { list: List; next: number } {
   return { list: root, next: i };
 }
 
-function renderBlocks(lines: string[]): ReactNode[] {
+function renderBlocks(lines: string[], numbered: boolean): ReactNode[] {
   const out: ReactNode[] = [];
   let key = 0;
   let i = 0;
@@ -524,7 +524,7 @@ function renderBlocks(lines: string[]): ReactNode[] {
     }
     if (ITEM.test(line)) {
       const { list, next } = readList(lines, i);
-      out.push(renderList(list, key++));
+      out.push(renderList(list, key++, numbered));
       i = next;
       continue;
     }
@@ -539,7 +539,10 @@ function renderBlocks(lines: string[]): ReactNode[] {
   return out;
 }
 
-export function Markdown({ source }: { source: string }) {
+/** `numbered`: the text's list numbers are the document's own, so each item
+    keeps its number where the count starts again or skips. Off for text typed
+    by hand, where "1. 1. 1." means 1, 2, 3. */
+export function Markdown({ source, numbered = false }: { source: string; numbered?: boolean }) {
   const lines = htmlToMarkdown(source)
     .replace(/\r\n?/g, "\n")
     .split("\n")
@@ -547,5 +550,5 @@ export function Markdown({ source }: { source: string }) {
     // already break where they are written, so it is only taken off; a line
     // of nothing else is a blank one.
     .map((line) => line.replace(/[ \t]*\\$/, ""));
-  return <>{renderBlocks(lines)}</>;
+  return <>{renderBlocks(lines, numbered)}</>;
 }

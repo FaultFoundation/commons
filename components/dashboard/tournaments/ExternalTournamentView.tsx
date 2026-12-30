@@ -1228,7 +1228,7 @@ export function ExternalTournamentView({
                     </p>
                   ) : null}
                   {section.document?.pictures ? <p className="ff-rules__note">The original also has pictures, which are not shown here.</p> : null}
-                  <Markdown source={section.text} />
+                  <Markdown source={section.text} numbered={section.document != null} />
                 </RulesFold>
               )}
             </Bubble>

@@ -87,7 +87,8 @@ const RULES_WORDS: RegExp[] = [
   /\bpravila\b/,
   /\bzasady\b/,
   /правил/,
-  /\bkurallar\b/,
+  /регламент/,
+  /\bkural(?:lar|ları)\b/,
   /ルール/,
   /ステージリスト|スターターステージ|カウンター(?:ピック)?ステージ|ステージ選択/,
   /\bstage ?lists?\b/,
@@ -135,6 +136,8 @@ const CONDUCT_WORDS: RegExp[] = [
   /\bverhaltens(?:kodex|regeln)\b/,
   /\b(?:venue|house|building|library|store|shop|bar) rules\b/,
   /\breglas de la casa\b/,
+  /\b(?:reglas|normas|regole|regras) (?:del|de la|do|da) (?:venue|local|lugar|recinto|establecimiento|sala|bar)\b/,
+  /\br[eè]gles (?:du|de la|de) (?:venue|lieu|local|salle|bar)\b/,
   /\bhuisregels\b/,
   /\bhausordnung\b/,
   /\bnormas de convivencia\b/,
@@ -303,17 +306,18 @@ type Heading = { level: number; text: string; rest: string };
 // Plain lines count only when the label names rules: an ordinary sentence
 // with a colon is not a heading.
 function headingOf(line: string, alone: boolean): Heading | null {
+  line = line.replace(/^\s*\(([^()]*:[^()]*)\)\s*$/, "$1");
   const hash = /^\s{0,3}(#{1,6})\s*(\S.*?)\s*#*\s*$/.exec(line);
   if (hash) return { level: hash[1].length, text: hash[2], rest: "" };
   const html = /^\s*(?:<(?:div|center|p|span)[^>]*>\s*)*<h([1-6])[^>]*>(.*?)<\/h\1>(.*)$/i.exec(line);
   if (html) return { level: Number(html[1]), text: html[2], rest: html[3].replace(/^(?:\s*<br\s*\/?>)+/i, "").trim() };
-  const bold = /^\s*(?:[-*•]\s+)?(\*\*|__)(.+?)\1\s*:?\s*$/.exec(line);
+  const bold = /^\s*(?:[-*•●]\s+)?(\*\*|__)(.+?)\1\s*:?\s*$/.exec(line);
   if (bold && !/\*\*|__/.test(bold[2])) return { level: 7, text: bold[2], rest: "" };
   const halfBold = /^\s*(\*\*|__)([^*_]{3,60})\s*$/.exec(line);
   if (halfBold && ruleHeadingKind(halfBold[2])) return { level: 7, text: halfBold[2], rest: "" };
-  const label = /^\s*(?:[-*•]\s+)?(\*\*|__)([^*_]{2,40}?):?\1\s*:?\s+(\S.*)$/.exec(line);
+  const label = /^\s*(?:[-*•●]\s+)?(\*\*|__)([^*_]{2,40}?):?\1\s*:?\s+(\S.*)$/.exec(line);
   if (label && /:/.test(line.slice(0, line.indexOf(label[3])))) return { level: 8, text: label[2], rest: label[3] };
-  const plainLabel = /^\s*(?:[-*•]\s+)?([^:*_#<>|\[\]]{3,28}):\s+(\S.{2,})$/.exec(line);
+  const plainLabel = /^\s*(?:[-*•●]\s+)?([^:*_#<>|\[\]]{3,28}):\s+(\S.{2,})$/.exec(line);
   if (plainLabel && !/https?$/i.test(plainLabel[1]) && ruleHeadingKind(plainLabel[1])) return { level: 8, text: plainLabel[1], rest: plainLabel[2] };
   // "Rules! 📄": a mark or a pictograph after the label is still the label.
   // Three words at most: a sentence with a mark after it stays a sentence.
@@ -354,7 +358,7 @@ export function ruleHeadingKind(heading: string, around?: string): AboutRuleSect
   if (CONDUCT_WORDS.some((pattern) => pattern.test(words))) return "conduct";
   // A word that is also an ordinary word or a name ("$100 Forfeit Veyl 3v3
   // Launch Tournament") names rules only in a short heading.
-  if (/\bpr eligib|\beligible\b/.test(words) && !/\bplayers?\b/.test(words)) return null;
+  if (/\bpr\b.*\beligib|\b(?:power )?rankings?\b.*\beligib|\beligible\b/.test(words) && !/\bplayers?\b/.test(words)) return null;
   const count = words.split(/[^\p{L}]+/u).filter(Boolean).length;
   if (count > 4 && !STRONG_WORDS.test(words) && WEAK_WORDS.test(words)) {
     return RULES_WORDS.some((pattern) => pattern.test(words.replace(new RegExp(WEAK_WORDS.source, "g"), " "))) ? "rules" : null;
@@ -398,8 +402,8 @@ const RULE_EVIDENCE: RegExp[] = [
   /\bitems?\b|\bhazards?\b|\bobjetos\b|\bobjets\b|\bfinal smash\b|\bspirits?\b|\bhandicap\b|\blaunch rate\b|アイテム|ギミック|チャージ切り札/,
   /\bstarters?\b|\bcounter[- ]?picks?\b|\bstage ?(?:list|strik|select|ban|hazard)|\bneutral stages?\b|\blegal stages?\b|\bescenarios?\b|\bstages? (?:legal|starter|inicial)|ステージ/,
   /\bbattlefield\b|\bfinal destination\b|\bsmashville\b|\btown (?:and|&|y) city\b|\bpok[eé]mon stadium\b|\bkalos\b|\bhollow bastion\b|\byoshi'?s\b|\bdream ?land\b|\bfountain of dreams\b|\bgreen hill\b|\bcampo de batalla\b|\bdestino final\b|\bps2\b|\bt&c\b|戦場|終点/,
-  /\bban(?:s|ned|ning|near|nea|neo|neos|nir|nis|nen)?\b|\bbane(?:a|an|ar|o|os|ara)\b|\bstrik(?:e|es|ing)\b|\bveto|\bdsr\b|\bblind ?picks?\b|\bbanla|\bprohib[eií]|\bproibid|\binterdit|\bverboten\b|\bgebannt\b|\bnicht (?:erlaubt|gestattet)\b|\bforbidden\b|\bprohibited\b|\bnot (?:be )?(?:allowed|permitted|tolerated|legal)\b|\billegal\b|\bno (?:se )?(?:permit|toler|pued)|\bno est[aá][a-záéíóú]* permit|запрещ|\bpas (?:autoris|permis|le droit)|禁止|不可|금지|拒否/,
-  /\bdq(?:'?e?d|s)?\b|\bdisq\w+|\bdescalific|\bdesqualific|\bdescalif|\bforfeit|\bloss of (?:the )?(?:game|set|match|stock)|\bgame loss\b|\blose (?:a|the|one) (?:game|set|stock|match)|\bpenalt|\bpenaliz|\bwarning\b|\badvertencia|\bsanci[oó]n|\bsanction\w*|\bavertissement|\bkick(?:ed)?\b|\bexpuls|\bdyskwalifik|дисквалиф|поражени|\bdiskvalif|\bdiskalif|失格|不戦敗|退場|敗北|\bviolat|\bdisciplin|\bsuspen[ds]|\bremov(?:ed|al) from\b|\bfinal (?:say|decision)|\bdecisions? (?:is|are) final/,
+  /\bban(?:s|ned|ning|near|nea|neo|neos|nir|nis|nen)?\b|\bbane(?:a|an|ar|o|os|ara)\b|\bstrik(?:e|es|ing)\b|\bveto|\bdsr\b|\bblind ?picks?\b|\bbanla|\bprohib[eií]|\bproibid|\binterdit|\bverboten\b|\bgebannt\b|\bnicht (?:erlaubt|gestattet)\b|\bforbidden\b|\bprohibited\b|\bnot (?:be )?(?:allowed|permitted|tolerated|legal)\b|\billegal\b|\bnon (?:è|sono) (?:permess|consentit|ammess)|\bvietat|\bno (?:se )?(?:permit|toler|pued)|\bno est[aá][a-záéíóú]* permit|запрещ|\bpas (?:autoris|permis|le droit)|禁止|不可|금지|拒否/,
+  /\bdq(?:'?e?d|s)?\b|\bdisq\w+|\bdescalific|\bdesqualific|\bdescalif|\bsqualific|\bforfeit|\bloss of (?:the )?(?:game|set|match|stock)|\bgame loss\b|\blose (?:a|the|one) (?:game|set|stock|match)|\bpenalt|\bpenaliz|\bwarning\b|\badvertencia|\bsanci[oó]n|\bsanction\w*|\bavertissement|\bkick(?:ed)?\b|\bexpuls|\bdyskwalifik|дисквалиф|поражени|\bdiskvalif|\bdiskalif|失格|不戦敗|退場|敗北|\bviolat|\bdisciplin|\bsuspen[ds]|\bremov(?:ed|al) from\b|\bfinal (?:say|decision)|\bdecisions? (?:is|are) final/,
   /\bmust\b|\bhave to\b|\bmay not\b|\bcan ?not\b|\bcan't\b|\bdo not\b|\bdon't\b|\brequired\b|\bshould\b|\bdebe(?:n|r[aá]n?)?\b|\bdeve(?:m|r[aã]o)?\b|\bdoit\b|\bdoivent\b|\bmuss\b|\bm[uü]ssen\b|\bd[uü]rfen\b|\bdarf\b|\bobligat|\ballowed\b|\bpermitid|\bautoris[ée]|\berlaubt\b|\breserves? the right\b|\breserva el derecho|\bmusi(?:cie|sz)?\b|\bmuszą\b|\bzakaz|\bmora(?:ju|jo)?\b|\bzorunlu|\byasak|должн|обязат|только|\bdevem\b|してください|しないで|とします|許可|認め|必ず/,
   /\bcontrollers?\b|\bcontrol(?:es)?\b|\bmandos?\b|\bmanettes?\b|\badapters?\b|\bkeyboards?\b|\bmacros?\b|\bturbo\b|\bwired\b|\bethernet\b|\blan (?:connection|cable|adapter)|\bdelay ?mod\b|\binputs?\b|\bteam attack\b|コントローラー?|アダプター?|有線/,
   /\bharass|\bbigot|\bdiscriminat|\bracis[mt]|\bsexis[mt]|\bhomophob|\btransphob|\bslurs?\b|\bhate ?speech|\bt[oó]xic|\bunsportsman|\b(?:dis)?respect|\brespekt|\bfair ?play\b|\bbeleidig|\bacoso\b|\binsult|\bcheat|\bhack|\btrampa|\btriche|\bcollu|\bmatch[- ]?fix|\bsmurf|誹謗|迷惑行為|暴言|チート/,
@@ -409,7 +413,7 @@ const RULE_EVIDENCE: RegExp[] = [
   // A house rule: what may be done in the room.
   /\bno (?:smoking|vaping|alcohol|outside (?:food|drinks?)|weapons?|drugs|food|drinks?|refunds?|pets)\b|\b(?:smoking|vaping|alcohol|weapons|drugs)\b|\bclean up\b|\b(?:valid|government|photo) id\b|\b(?:be|sean) (?:kind|nice|respectful|amables)\b|\bhygiene\b|\bdeodorant\b|\bbring your own\b|\bfumar\b|\bfumer\b|\brauchen\b|飲酒|喫煙|禁酒|禁煙|飲食|ゴミ/,
   // A ruleset named instead of written out ("We use the standard UKIE ruleset").
-  /\bcompetitive settings\b|\b(?:standard(?:i[sz]ed)?|official|same|follow(?:s|ing)?|uses?|using|under|usaremos|usamos|utilisons|selon|nach dem)\b.{0,60}\b(?:rule ?set|rules|rulebook|stage ?list|reglamento|reglas|r[eè]glement|r[eè]gles|regelwerk)\b/,
+  /\bcompetitive settings\b|\b(?:standard(?:i[sz]ed)?|official|offiziell\w*|officiel\w*|same|follow(?:s|ing)?|uses?|using|under|usaremos|usamos|utilisons|selon|nach dem)\b.{0,60}\b(?:rule ?set|rules|rulebook|stage ?list|reglamento|reglas|r[eè]glement|r[eè]gles|regelwerk)\b/,
   /\b(?:team|player|equipo|jugador|winner|loser|ganador|perdedor|gagnant|perdant) (?:[ab12] )?(?:bans?|picks?|removes?|chooses?|selects?|elige|escoge|banea|choisit)\b|\bhigher seed\b|\brock,? paper|\bpiedra,? papel|\bpierre,? (?:papier|feuille)|\bcoin ?(?:flip|toss)\b|じゃんけん/,
   /\bchampionship ?points?\b|\bpoints? (?:per|for) |\bpts?\b|\bpuntos\b|\bplacement\b|\bkills?\b|\btie-?break|\bround(?:s)?\b.{0,16}\d|\b\d+ ?rounds?\b|\brondas?\b|\bラウンド|ラウンド|\bversion\b|\bpatch\b|\bdlc\b|\bmods?\b/,
 ];
@@ -505,7 +509,7 @@ function shortRules(text: string): string | null {
     }
     // The rest of the same list belongs to it ("These steps continue until a
     // player has won the set").
-    const same = run.length >= 3 && !ended && /^\s*(?:[-*•]|\d+[.)])\s/.test(line) && /^\s*(?:[-*•]|\d+[.)])\s/.test(run[run.length - 1]);
+    const same = run.length >= 3 && !ended && /^\s*(?:[-*•●]|\d+[.)])\s/.test(line) && /^\s*(?:[-*•●]|\d+[.)])\s/.test(run[run.length - 1]);
     if (same && !OTHER_TOPIC.test(words) && !isPrizeLine(line) && !CLOCK.test(words) && !SOCIAL_LINE.test(line)) {
       run.push(line);
       continue;
@@ -615,6 +619,83 @@ function prohibitions(text: string): string | null {
   return best;
 }
 
+/** The number a point begins with ("3.", "3)", "3️⃣"), or null. */
+function pointNumber(line: string): number | null {
+  const match = /^\s*(?:#{1,6}\s*)?(?:\*\*|__)?(\d{1,2})(?:[.)](?!\d)|\u{FE0F}?\u{20E3})/u.exec(line);
+  return match ? Number(match[1]) : null;
+}
+
+const BULLET = /^\s*(?:[-*•●・])\s?[^\s\-*]/;
+
+/**
+ * A list shown with a point missing from its middle reads as if the organizer
+ * wrote it that way, so a point left out for its words goes back when the
+ * points on both sides of it were kept: the numbers say it belongs, or the
+ * whole gap is points of the same list. The same for the one text under a
+ * heading that was kept with nothing under it.
+ */
+function wholeLists(out: string, text: string): string {
+  const source = text.split("\n");
+  const shown = out.split("\n");
+  const at: number[] = [];
+  let from = 0;
+  for (const line of shown) {
+    if (!line.trim()) continue;
+    const found = source.indexOf(line, from);
+    if (found < 0) return out;
+    at.push(found);
+    from = found + 1;
+  }
+  if (!at.length) return out;
+  const keep = new Set(at);
+  const fill = (start: number, end: number) => {
+    for (let index = start; index < end; index += 1) if (!/^\s*(?:[-*_=~—–]\s*)+$/.test(source[index])) keep.add(index);
+  };
+  const aside = (line: string) => isPrizeLine(line) || SOCIAL_LINE.test(line) || CLOCK.test(plainWords(line));
+  let last: { at: number; number: number } | null = null;
+  for (let index = 0; index < at.length; index += 1) {
+    const here = at[index];
+    const number = pointNumber(source[here]);
+    if (number !== null) {
+      if (last && number > last.number + 1) {
+        const between = source.slice(last.at + 1, here).map(pointNumber).filter((value) => value !== null);
+        const wanted = Array.from({ length: number - last.number - 1 }, (_, step) => (last as { number: number }).number + 1 + step);
+        if (between.join() === wanted.join()) fill(last.at, here);
+      }
+      last = { at: here, number };
+    }
+    if (index === 0) continue;
+    const before = at[index - 1];
+    const gap = source.slice(before + 1, here).filter((line) => line.trim());
+    if (!gap.length || gap.some(aside)) continue;
+    const lists = BULLET.test(source[before]) && BULLET.test(source[here]) && gap.every((line) => BULLET.test(line));
+    const label = (line: string) => /^\s{0,3}#{1,6}\s/.test(line);
+    const emptied = label(source[before]) && label(source[here]) && gap.length <= 3 && !gap.some(label) && !OTHER_TOPIC.test(plainWords(source[before]));
+    if (lists || emptied) fill(before, here);
+  }
+  if (keep.size === at.length) return out;
+  // What was shown keeps its own gaps; only the points put back bring theirs.
+  return source.filter((line, index) => keep.has(index) || (!line.trim() && index > at[0] && index < at[at.length - 1])).join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
+/** "2. … 3. …" found without its "1. …": the list from its first point. */
+function fromFirstPoint(out: string, text: string): string {
+  const source = text.split("\n");
+  const first = out.split("\n").findIndex((line) => line.trim());
+  const line = out.split("\n")[first];
+  let number = line === undefined ? null : pointNumber(line);
+  let index = source.indexOf(line ?? "");
+  const added: string[] = [];
+  while (number !== null && number > 1 && index > 0) {
+    index -= 1;
+    if (!source[index].trim()) continue;
+    if (pointNumber(source[index]) !== number - 1) return out;
+    added.unshift(source[index]);
+    number -= 1;
+  }
+  return number === 1 && added.length ? [...added, out].join("\n") : out;
+}
+
 type Part = { heading: string | null; level: number; lines: string[] };
 
 /** The passage's parts: a heading (or an all-bold line, or a short label
@@ -631,7 +712,7 @@ function partsOf(text: string): Part[] {
     const html = /^\s*(?:<(?:div|center|p|span)[^>]*>\s*)*<h([1-6])[^>]*>(.*?)<\/h\1>/i.exec(line);
     const bold = /^\s*(\*\*|__)([^*_].*?)\1\s*:?\s*$/.exec(line);
     const plain = plainWords(line);
-    const label = !hash && !html && !bold && plain.length <= 40 && /[:：]\s*$/.test(plain) && !/^\s*(?:[-*•]|\d+[.)])\s/.test(line);
+    const label = !hash && !html && !bold && plain.length <= 40 && /[:：]\s*$/.test(plain) && !/^\s*(?:[-*•●]|\d+[.)])\s/.test(line);
     const pictured = /^\s*\p{Extended_Pictographic}/u.test(line) && plain.length <= 40;
     if (hash || html || bold || label || pictured) {
       push();
@@ -719,6 +800,7 @@ export function onlyRules(text: string, options: { title: string; pure: boolean;
   let out = kept.map((part) => part.text).join("\n").replace(/^\s*\n+|\s+$/g, "").replace(/(?:\n\s*[-*_=~—–]{3,}\s*)+$/, "").replace(/\n{3,}/g, "\n\n");
   // "Join the organizer's server:" with its address left out says nothing.
   if (/[:：]\s*[*_]*$/.test(out) && !text.trimEnd().endsWith(out)) out = out.replace(/(?:^|\n)[^\n]*$/, "").trimEnd();
+  if (!options.strict) out = wholeLists(out, text);
   // The title counts as part of what is said: "Starters" over five stages.
   const evidence = plainWords(out) ? ruleEvidence(`${options.title}\n${out}`) : 0;
   if (options.strict) return evidence >= 3 && (gameEvidence(out) >= 2 || numbered(out.split("\n"))) ? out : null;
@@ -775,7 +857,7 @@ const GENERIC_LINK_TEXT = /^(?:here|link|click here|this|this link|aqui|aquí|ic
 function linkLabel(link: FoundLink, line: string, heading: string | null): string {
   const own = headingLabel(link.text);
   if (own && !/^https?:/i.test(own) && !GENERIC_LINK_TEXT.test(own.toLowerCase().replace(/[^\p{L} ]/gu, "").trim())) return own.slice(0, 80);
-  const around = headingLabel(line.replace(/^\s*(?:[-*•]\s+)?\d+[.)]\s+/, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/https?:\/\/\S+/g, " "));
+  const around = headingLabel(line.replace(/^\s*(?:[-*•●]\s+)?\d+[.)]\s+/, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/https?:\/\/\S+/g, " "));
   if (around && around.length <= 80 && RULES_LINK_WORDS.some((pattern) => pattern.test(around.toLowerCase()))) return around;
   return heading ?? "Rules";
 }
@@ -864,6 +946,7 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
     if (/\bcoaching\b/i.test(open.heading) && !STRONG_WORDS.test(plainWords(open.heading)) && ![7, 8, 9].some((index) => RULE_EVIDENCE[index].test(plainWords(rules)))) return;
     // A box that only its row calls rules has to say how the game is played.
     if (open.byRow && playEvidence(rules) < 2) return;
+    while (ends.length > 1 && /^\s*[-–—•·.]?\s*$/.test(ends[0])) ends.shift();
     const section: AboutRuleSection = { kind: open.kind, heading: open.heading, text: ends.join("\n"), pictures: open.pictures, ...(open.strict ? { strict: true } : {}) };
     sections.push(section);
     if (open.level === 8 && open.kind === "rules") labels.add(section);
@@ -895,12 +978,12 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
         open = null;
       }
       if (open?.tight && !line.trim()) open.tight = false;
-      const item: RegExpExecArray | null = boxed || open ? null : /^\s*[-*•]\s+([^:*_#<>|\[\]]{3,36}?)\s*:?\s*$/.exec(line);
+      const item: RegExpExecArray | null = boxed || open ? null : /^\s*[-*•●]\s+([^:*_#<>|\[\]]{3,36}?)\s*:?\s*$/.exec(line);
       if (item && index + 1 < lines.length) {
         const nextLine = lines[index + 1];
         const nextIndent = /^\s*/.exec(nextLine)?.[0].replace(/\t/g, "    ").length ?? 0;
         const kind: AboutRuleSection["kind"] | null = item[1].trim().split(/\s+/).length <= 5 ? ruleHeadingKind(item[1], content) : null;
-        if (kind && nextIndent > indent && /^\s*[-*•]\s/.test(nextLine)) {
+        if (kind && nextIndent > indent && /^\s*[-*•●]\s/.test(nextLine)) {
           open = { kind, heading: headingLabel(item[1]), level: 10, lines: [], pictures: [], indent };
           continue;
         }
@@ -919,10 +1002,10 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
       // "All matches use the following settings:" with the list under it.
       if (!open && !boxed && /:\s*$/.test(line) && line.trim().length <= 80) {
         const words = plainWords(line).replace(/:$/, "").trim();
-        const next = lines.slice(index + 1).find((later) => later.trim());
-        const names = RULES_LINK_WORDS.some((pattern) => pattern.test(words)) && !/^\s*(?:#|<|\*\*|__|[-*•]\s)/.test(line) && !linksIn(line).length && !NOT_RULES_HEADING.some((pattern) => pattern.test(words)) && !MIXED_TITLE.test(words) && !headingOf(line, false);
-        if ((names || /\bfollowing (?:rules|settings|ruleset|regulations|restrictions)\b/.test(words)) && next && /^\s*(?:[-*•]|\d+[.)])\s/.test(next)) {
-          open = { kind: "rules", heading: names && (words.length > 45 || POINTER_TITLE.test(words)) ? "Rules" : headingLabel(line), level: 9, lines: [], pictures: [] };
+        const next = lines.slice(index + 1).find((later) => later.trim() && !/^\s*[-=]+\s*$/.test(later));
+        const names = RULES_LINK_WORDS.some((pattern) => pattern.test(words)) && !/^\s*(?:#|<|\*\*|__|[-*•●]\s)/.test(line) && !linksIn(line).length && !NOT_RULES_HEADING.some((pattern) => pattern.test(words)) && !MIXED_TITLE.test(words) && !headingOf(line, false);
+        if ((names || /\bfollowing (?:rules|settings|ruleset|regulations|restrictions)\b/.test(words)) && next && /^\s*(?:[-*•●]|\d+[.)])\s/.test(next)) {
+          open = { kind: "rules", heading: names && (words.length > 45 || words.split(" ").length > 6 || POINTER_TITLE.test(words)) ? "Rules" : headingLabel(line), level: 9, lines: [], pictures: [] };
           continue;
         }
       }
@@ -946,7 +1029,7 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
       if (open && open.level === 9 && !heading && !line.trim() && open.lines.some((kept) => kept.trim())) {
         const next = lines.slice(index + 1).find((later) => later.trim());
         const saysRules = next != null && gameEvidence(next) >= 1 && !OTHER_TOPIC.test(plainWords(next)) && !CLOCK.test(plainWords(next));
-        if (next == null || (next.trim().length > 90 && !saysRules && !/^\s*(?:[-*•]|\d+[.)])\s/.test(next))) {
+        if (next == null || (next.trim().length > 90 && !saysRules && !/^\s*(?:[-*•●]|\d+[.)])\s/.test(next))) {
           close(open);
           open = null;
         }
@@ -981,7 +1064,7 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
         // "Match Format: Best of three" on the lines straight under "Quick
         // Rules" is one of those rules, not the next passage.
         const lastKept = open ? [...open.lines].reverse().find((kept) => kept.trim()) : undefined;
-        const labelled = open?.level === 9 && lastKept !== undefined && /^\s*(?:[-*•]\s+)?[^:]{2,36}:\s*\S/.test(lastKept) && ruleHeadingKind(heading.text) === "rules";
+        const labelled = open?.level === 9 && lastKept !== undefined && /^\s*(?:[-*•●]\s+)?[^:]{2,36}:\s*\S/.test(lastKept) && ruleHeadingKind(heading.text) === "rules";
         if (open && (open.tight || labelled) && heading.level === 8) {
           open.lines.push(line);
           continue;
@@ -1019,7 +1102,7 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
             }
             // "Format: Swiss" and on the next line "Matches: Best of One": the
             // labels that say rules too, up to the first that does not.
-            for (let later = lines[index + 1] ?? ""; /^\s*(?:[-*•]\s+)?(?:\*\*|__)?[^:*_#<>|\[\]]{2,36}(?:\*\*|__)?:/.test(later) && !ruleHeadingKind(later.split(":")[0]) && ruleEvidence(later) > 0 && !OTHER_TOPIC.test(plainWords(later)) && !CLOCK.test(plainWords(later)) && !isPrizeLine(later); later = lines[index + 1] ?? "") {
+            for (let later = lines[index + 1] ?? ""; /^\s*(?:[-*•●]\s+)?(?:\*\*|__)?[^:*_#<>|\[\]]{2,36}(?:\*\*|__)?:/.test(later) && !ruleHeadingKind(later.split(":")[0]) && ruleEvidence(later) > 0 && !OTHER_TOPIC.test(plainWords(later)) && !CLOCK.test(plainWords(later)) && !isPrizeLine(later); later = lines[index + 1] ?? "") {
               index += 1;
               open.lines.push(later);
             }
@@ -1202,10 +1285,12 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
     const left = lines.map((line) => {
       const words = plainWords(line).replace(/:$/, "");
       const after = words.replace(/^[^:]{2,40}:\s*/, "");
-      return words && (shown.has(words) || shown.has(after)) ? "" : line;
+      // A dash alone on its line is an underline or an empty point.
+      return (words && (shown.has(words) || shown.has(after))) || /^\s*[-–—]\s*$/.test(line) ? "" : line;
     });
-    const found = looseRules(left.join("\n")) ?? shortRules(left.join("\n")) ?? (sections.length ? null : prohibitions(left.join("\n")));
-    if (!found) continue;
+    const partial = looseRules(left.join("\n")) ?? shortRules(left.join("\n")) ?? (sections.length ? null : prohibitions(left.join("\n")));
+    if (!partial) continue;
+    const found = wholeLists(fromFirstPoint(partial, left.join("\n")), left.join("\n"));
     // Its own first line is its title when that is a heading.
     const [first, ...rest] = found.split("\n");
     const own = rest.length && ruleEvidence(first) === 0 ? partsOf(first)[0]?.heading : null;

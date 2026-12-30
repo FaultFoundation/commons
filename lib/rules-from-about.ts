@@ -67,7 +67,9 @@ const RULES_WORDS: RegExp[] = [
   /\b(?:match|set|game|stage|stage (?:pick|select|strik|ban)\w*|(?:pick|veto|ban|strik)\w*) (?:procedures?|process)\b/,
   /\brule(?:s|set|sets|book|books)?\b/,
   /\bregla(?:s|mento)?\b/,
-  /\br[eéè]gle(?:s|ment)?\b/,
+  /\br[eéè]gle(?:s|ments?)?\b/,
+  /\bparam[eè]tres (?:de|du) (?:jeu|match|partie)\b/,
+  /\bconfigura(?:ci[oó]n|ç[aã]o) (?:de|da|del|do) (?:la )?(?:partida|jogo|juego|lobby)\b/,
   /\bregel(?:n|s|werk|sett|verk)?\b/,
   /\p{L}{3,}regeln\b/u,
   /\btaisykl/,
@@ -402,12 +404,12 @@ const RULE_EVIDENCE: RegExp[] = [
   /\bitems?\b|\bhazards?\b|\bobjetos\b|\bobjets\b|\bfinal smash\b|\bspirits?\b|\bhandicap\b|\blaunch rate\b|アイテム|ギミック|チャージ切り札/,
   /\bstarters?\b|\bcounter[- ]?picks?\b|\bstage ?(?:list|strik|select|ban|hazard)|\bneutral stages?\b|\blegal stages?\b|\bescenarios?\b|\bstages? (?:legal|starter|inicial)|ステージ/,
   /\bbattlefield\b|\bfinal destination\b|\bsmashville\b|\btown (?:and|&|y) city\b|\bpok[eé]mon stadium\b|\bkalos\b|\bhollow bastion\b|\byoshi'?s\b|\bdream ?land\b|\bfountain of dreams\b|\bgreen hill\b|\bcampo de batalla\b|\bdestino final\b|\bps2\b|\bt&c\b|戦場|終点/,
-  /\bban(?:s|ned|ning|near|nea|neo|neos|nir|nis|nen)?\b|\bbane(?:a|an|ar|o|os|ara)\b|\bstrik(?:e|es|ing)\b|\bveto|\bdsr\b|\bblind ?picks?\b|\bbanla|\bprohib[eií]|\bproibid|\binterdit|\bverboten\b|\bgebannt\b|\bnicht (?:erlaubt|gestattet)\b|\bforbidden\b|\bprohibited\b|\bnot (?:be )?(?:allowed|permitted|tolerated|legal)\b|\billegal\b|\bnon (?:è|sono) (?:permess|consentit|ammess)|\bvietat|\bno (?:se )?(?:permit|toler|pued)|\bno est[aá][a-záéíóú]* permit|запрещ|\bpas (?:autoris|permis|le droit)|禁止|不可|금지|拒否/,
-  /\bdq(?:'?e?d|s)?\b|\bdisq\w+|\bdescalific|\bdesqualific|\bdescalif|\bsqualific|\bforfeit|\bloss of (?:the )?(?:game|set|match|stock)|\bgame loss\b|\blose (?:a|the|one) (?:game|set|stock|match)|\bpenalt|\bpenaliz|\bwarning\b|\badvertencia|\bsanci[oó]n|\bsanction\w*|\bavertissement|\bkick(?:ed)?\b|\bexpuls|\bdyskwalifik|дисквалиф|поражени|\bdiskvalif|\bdiskalif|失格|不戦敗|退場|敗北|\bviolat|\bdisciplin|\bsuspen[ds]|\bremov(?:ed|al) from\b|\bfinal (?:say|decision)|\bdecisions? (?:is|are) final/,
-  /\bmust\b|\bhave to\b|\bmay not\b|\bcan ?not\b|\bcan't\b|\bdo not\b|\bdon't\b|\brequired\b|\bshould\b|\bdebe(?:n|r[aá]n?)?\b|\bdeve(?:m|r[aã]o)?\b|\bdoit\b|\bdoivent\b|\bmuss\b|\bm[uü]ssen\b|\bd[uü]rfen\b|\bdarf\b|\bobligat|\ballowed\b|\bpermitid|\bautoris[ée]|\berlaubt\b|\breserves? the right\b|\breserva el derecho|\bmusi(?:cie|sz)?\b|\bmuszą\b|\bzakaz|\bmora(?:ju|jo)?\b|\bzorunlu|\byasak|должн|обязат|только|\bdevem\b|してください|しないで|とします|許可|認め|必ず/,
+  /\bban(?:s|ned|ning|near|nea|neo|neos|nir|nis|nen)?\b|\bbane(?:a|an|ar|o|os|ara)\b|\bstrik(?:e|es|ing)\b|\bveto|\bdsr\b|\bblind ?picks?\b|\bbanla|\bprohib[eií]|\bproibid|\binterdit|\bverboten\b|\bgebannt\b|\bnicht (?:erlaubt|gestattet)\b|\bforbidden\b|\bprohibited\b|\bnot (?:be )?(?:allowed|permitted|tolerated|legal)\b|\billegal\b|\bnon (?:è|sono) (?:permess|consentit|ammess)|\bvietat|\bno (?:se )?(?:permit|toler|pued)|\bno est[aá][a-záéíóú]* permit|запрещ|заборон|\bzabrani|\bzabronion|\bzakazan|\bzakázán|\bzabranjen|\btiltott|\bpas (?:autoris|permis|le droit)|禁止|不可|금지|拒否/,
+  /\bdq(?:'?e?d|s)?\b|\bdisq\w+|\bdescalific|\bdesqualific|\bdescalif|\bsqualific|\bforfeit|\bloss of (?:the )?(?:game|set|match|stock)|\bgame loss\b|\blose (?:a|the|one) (?:game|set|stock|match)|\bpenalt|\bpenaliz|\bwarning\b|\badvertencia|\bsanci[oó]n|\bsanction\w*|\bavertissement|\bkick(?:ed)?\b|\bexpuls|\bdyskwalifik|дисквалиф|дискваліф|поражени|поразк|\bwalkower|\bdiskvalif|\bdiskalif|失格|不戦敗|退場|敗北|\bviolat|\bdisciplin|\bsuspen[ds]|\bremov(?:ed|al) from\b|\bfinal (?:say|decision)|\bdecisions? (?:is|are) final/,
+  /\bmust\b|\bhave to\b|\bmay not\b|\bcan ?not\b|\bcan't\b|\bdo not\b|\bdon't\b|\brequired\b|\bshould\b|\bdebe(?:n|r[aá]n?)?\b|\bdeve(?:m|r[aã]o)?\b|\bdoit\b|\bdoivent\b|\bmuss\b|\bm[uü]ssen\b|\bd[uü]rfen\b|\bdarf\b|\bobligat|\ballowed\b|\bpermitid|\bautoris[ée]|\berlaubt\b|\breserves? the right\b|\breserva el derecho|\bmusi(?:cie|sz)?\b|\bmuszą\b|\bzakaz|\bmora(?:ju|jo)?\b|\bzorunlu|\byasak|должн|обязат|только|повинн|обов.?язков|зобов.?язан|\bobowiązk|\bobowiązuj|\bpowinn|\bdevem\b|してください|しないで|とします|許可|認め|必ず/,
   /\bcontrollers?\b|\bcontrol(?:es)?\b|\bmandos?\b|\bmanettes?\b|\badapters?\b|\bkeyboards?\b|\bmacros?\b|\bturbo\b|\bwired\b|\bethernet\b|\blan (?:connection|cable|adapter)|\bdelay ?mod\b|\binputs?\b|\bteam attack\b|コントローラー?|アダプター?|有線/,
-  /\bharass|\bbigot|\bdiscriminat|\bracis[mt]|\bsexis[mt]|\bhomophob|\btransphob|\bslurs?\b|\bhate ?speech|\bt[oó]xic|\bunsportsman|\b(?:dis)?respect|\brespekt|\bfair ?play\b|\bbeleidig|\bacoso\b|\binsult|\bcheat|\bhack|\btrampa|\btriche|\bcollu|\bmatch[- ]?fix|\bsmurf|誹謗|迷惑行為|暴言|チート/,
-  /\bcoach|\bpaus(?:e|es|ed|ing|a|ar|as)\b|\bstall|\bplanking\b|\bwobbling\b|\binfinites?\b|\bmid-?set\b|\brematch|\breplay(?:ed)?\b|\brestart|\brehost|\bsubstitut|\broster|\bside select|\bcharacter (?:first|select|choice|lock)|\bpersonajes?\b|\bpersonnages?\b|\bcharakter|キャラ|ポーズ|再試合/,
+  /\bharass|\bbigot|\bdiscriminat|\bracis[mt]|\bsexis[mt]|\bhomophob|\btransphob|\bslurs?\b|\bhate ?speech|\bt[oó]xic|\bunsportsman|\b(?:dis)?respect|\brespekt|\bfair ?play\b|\bbeleidig|\bacoso\b|\binsult|\bcheat|\bhack|\btrampa|\btriche|\bcollu|\bmatch[- ]?fix|\bsmurf|\bwulgarn|\bobraźliw|оскорб|чит(?:ы|ов|ів|ерств)|токсич|неспортивн|誹謗|迷惑行為|暴言|チート/,
+  /\bcoach|\bpaus(?:e|es|ed|ing|a|ar|as)\b|\bstall|\bplanking\b|\bwobbling\b|\binfinites?\b|\bmid-?set\b|\brematch|\breplay(?:ed)?\b|\brestart|\brehost|\bsubstitut|\broster|\bside select|\bcharacter (?:first|select|choice|lock)|\bpersonajes?\b|\bpersonnages?\b|\bcharakter|\brezerwow|запасн|\bпауз|паузи|паузы|キャラ|ポーズ|再試合/,
   /\bmaps?\b.{0,30}\b(?:pool|pick|ban|veto|list|chosen|select)|\bmap (?:pool|veto|pick)|\bde_\w+|\b(?:mirage|inferno|nuke|dust ?(?:2|ii)|ancient|anubis|overpass|vertigo|train|haven|ascent|icebox|lotus|sunset|abyss|corrode)\b.{0,40}\b(?:mirage|inferno|nuke|dust ?(?:2|ii)|ancient|anubis|overpass|vertigo|train|haven|bind|split|ascent|icebox|lotus|sunset|abyss|corrode)\b|\bovertime\b|\bmr ?\d+\b|\bknife round\b|\bhardpoint\b|\bsearch (?:and|&) destroy\b|\bctf\b|\bfriendly fire\b|\b\d ?v ?\d\b/,
   /\b(?:at least|minimum|under|over|aged?|ages) \d+|\b\d+ years? (?:old|of age)|\b\d+\+|\beligib|\bmayor(?:es)? de\b|\bregion ?(?:lock|locked)?\b|\brank(?:ed|s)?\b.{0,20}\b(?:or|and) (?:above|below|higher|lower|under)|\bmmr\b|\belo\b|\bresid|歳/,
   // A house rule: what may be done in the room.
@@ -421,7 +423,7 @@ const RULE_EVIDENCE: RegExp[] = [
 // What the other parts of a page are about. A heading or label with one of
 // these starts a part that is not rules.
 const OTHER_TOPIC =
-  /\bpri(?:z|c)(?:e|es|ing)\b|\bpremi(?:o|os|aci[oó]n|a[cç][aã]o)\b|\bpr[eê]mios?\b|\bprix\b|\bcash ?prix|\bpreis(?:e|geld|pool)?\b|\bpayouts?\b|\bpula nagr[oó]d\b|\bnagrod[ay]\b|\bmontepremi\b|\bprijzen\w*|\bnagrad\w*|\bпризов\w*|\bпризы\b|\bpot (?:bonus|split)\b|\bpot\b|\bschedules?\b|\btime ?(?:table|line)\b|\bhorarios?\b|\bhoraires?\b|\bcronograma\b|\bzeitplan\b|\bprogramme?\b|\bagenda\b|\bregist(?:er|ration)\b|\binscri(?:p|ç|c)\w*|\banmeldung\b|\bsign-?ups?\b|\b(?:entry|venue|event) fees?\b|\bfees?\b|\bcosts?\b|\btarifs?\b|\bcostos?\b|\bvenue\b|\blocation\b|\baddress\b|\bdirecci[oó]n\b|\bubicaci[oó]n\b|\blieu\b|\badresse\b|\bparking\b|\bfood\b|\bdrinks?\b|\bcomida\b|\bhotels?\b|\btravel\b|\btransport\w*|\bsponsors?\b|\bpatrocin|\bsocials?\b|\bcontacts?\b|\bcontacto\b|\bcredits\b|\bcash\b|\bpay(?:ments?|ing|pal)?\b|\bpago\b|\bspectat|\bhow to (?:get|enter|join)\b|\bupcoming\b|\bwhat to bring\b|\bstreams?\b|\bvods?\b|\bdiscord\b|\bfaq\b|\bwelcome\b|\babout us\b|\bstaff\b|\bthank|\bgiveaways?\b|\braffles?\b|賞金|賞品|景品|スケジュール|タイムテーブル|日程|会場|アクセス|参加費|参加方法|エントリー方法|配信|協賛|お問い合わせ|注意事項/;
+  /\bpri(?:z|c)(?:e|es|ing)\b|\bpremi(?:o|os|aci[oó]n|a[cç][aã]o)\b|\bpr[eê]mios?\b|\bprix\b|\bcash ?prix|\bpreis(?:e|geld|pool)?\b|\bpayouts?\b|\bpula nagr[oó]d\b|\bnagrod[ay]\b|\bmontepremi\b|\bprijzen\w*|\bnagrad\w*|(?<!\p{L})(?:призов|призы(?!\p{L})|призи(?!\p{L})|нагород|наград|контакт|реєстрац|регистрац|розклад|расписани|трансляц)|\bpot (?:bonus|split)\b|\bpot\b|\bschedules?\b|\btime ?(?:table|line)\b|\bhorarios?\b|\bhoraires?\b|\bcronograma\b|\bzeitplan\b|\bprogramme?\b|\bagenda\b|\bregist(?:er|ration)\b|\binscri(?:p|ç|c)\w*|\banmeldung\b|\bsign-?ups?\b|\b(?:entry|venue|event) fees?\b|\bfees?\b|\bcosts?\b|\btarifs?\b|\bcostos?\b|\bvenue\b|\blocation\b|\baddress\b|\bdirecci[oó]n\b|\bubicaci[oó]n\b|\blieu\b|\badresse\b|\bparking\b|\bfood\b|\bdrinks?\b|\bcomida\b|\bhotels?\b|\btravel\b|\btransport\w*|\bsponsors?\b|\bpatrocin|\bsocials?\b|\bcontacts?\b|\bcontacto\b|\bcredits\b|\bcash\b|\bpay(?:ments?|ing|pal)?\b|\bpago\b|\bspectat|\bhow to (?:get|enter|join)\b|\bupcoming\b|\bwhat to bring\b|\bstreams?\b|\bvods?\b|\bdiscord\b|\bfaq\b|\bwelcome\b|\babout us\b|\bstaff\b|\bthank|\bgiveaways?\b|\braffles?\b|賞金|賞品|景品|スケジュール|タイムテーブル|日程|会場|アクセス|参加費|参加方法|エントリー方法|配信|協賛|お問い合わせ|注意事項/u;
 
 // Lines about something else inside a passage: prize shares, a timetable, a
 // call to follow or join.
@@ -617,6 +619,66 @@ function prohibitions(text: string): string | null {
   }
   finish();
   return best;
+}
+
+const REGULATION = /\bregulamin|регламент|правил|\bzasady\b|\brules\b|\brulebook\b|\breglamento\b|\bregulamento\b|\br[eè]glement\b|\bregolamento\b|\bregelwerk\b|\bpravidla\b|\bpravila\b|\bkurallar|\bszabályzat/;
+/** "GLAVA I. RULES", "Rozdział 2: Zasady": the chapter's own name. */
+const CHAPTER = /^\s*(?:\p{L}+\s+)?(?:[IVXLC]+|\d{1,2})\s?[.:)]\s+/u;
+const CLAUSE = /^\s*\d{1,2}\.\d{1,2}\.?\)?\s+\S/;
+const CLAUSE_HEADING = /^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\d{1,2}\s?[.)]\s?(?!\d)[^.!?]{3,60}[:*_\s]*$/;
+
+/**
+ * A rulebook typed out in full: numbered parts ("2. Teams") over numbered
+ * clauses ("2.1 …"), or a title naming rules over at least four numbered
+ * parts. The numbering says where it begins and ends in any language. Its
+ * parts about something else (prizes, contacts) are left out.
+ */
+function regulation(text: string): { heading: string; text: string } | null {
+  const lines = text.split("\n");
+  const starts = lines.map((line, index) => (!CLAUSE.test(line) && CLAUSE_HEADING.test(line) ? index : -1)).filter((index) => index >= 0);
+  const clauses = lines.map((line, index) => (CLAUSE.test(line) ? index : -1)).filter((index) => index >= 0);
+  const next = (index: number) => lines.findIndex((line, later) => later > index && line.trim() !== "");
+  const title = lines.findIndex((line, index) => {
+    const name = line.replace(CHAPTER, "").replace(/[\s!:]+$/, "");
+    const words = plainWords(name);
+    return words.length > 0 && words.length <= 48 && words.split(" ").length <= 6 && REGULATION.test(words) && !POINTER_TITLE.test(words) && !MIXED_TITLE.test(words) && !OTHER_TOPIC.test(words) && !linksIn(line).length && (starts.includes(next(index)) || clauses.includes(next(index)));
+  });
+  if (clauses.length < 6 && (title < 0 || starts.length < 4)) return null;
+  if (title < 0 && !REGULATION.test(plainWords(text))) return null;
+  // "1. General: ..." may be a sentence and not a heading.
+  const first = Math.min(...starts, ...clauses);
+  const opening = lines.findIndex((line, index) => index < first && /^\s*1\s?[.)]\s?\D/.test(line));
+  const from = title >= 0 ? title + 1 : opening >= 0 ? opening : first;
+  let to = lines.length;
+  if (clauses.length >= 6) {
+    // The last clause runs to the next numbered part, or through the list
+    // straight under it.
+    const last = Math.max(...clauses);
+    const after = starts.find((index) => index > last);
+    to = last + 1;
+    while (to < lines.length && to !== after && (after !== undefined || lines[to].trim() || /^\s*[-*•●]\s/.test(lines[to + 1] ?? ""))) to += 1;
+    // A part numbered on after the clauses ("5. Penalties") is still in.
+    if (after !== undefined) to = lines.length;
+  }
+  const kept: string[] = [];
+  let part: string[] = [];
+  const finish = () => {
+    if (part.length && !(part[0].trim().length <= 70 && OTHER_TOPIC.test(plainWords(part[0])))) kept.push(...part);
+    part = [];
+  };
+  for (let index = from; index < to; index += 1) {
+    const line = lines[index];
+    // The next chapter's title belongs to what follows it.
+    if (starts.includes(index) || (CHAPTER.test(line) && !CLAUSE.test(line) && line.trim().length <= 60 && /^\s*\p{L}/u.test(line))) finish();
+    if (!isPrizeLine(line) && !SOCIAL_LINE.test(line)) part.push(line);
+  }
+  finish();
+  // What follows the last rule after a gap and says none is the page's own.
+  let paragraphs = kept.join("\n").trim().split(/\n\s*\n/);
+  while (paragraphs.length > 1 && ruleEvidence(paragraphs[paragraphs.length - 1]) === 0) paragraphs = paragraphs.slice(0, -1);
+  const out = paragraphs.join("\n\n");
+  if (ruleEvidence(out) < 4 || gameEvidence(out) < 2) return null;
+  return { heading: title >= 0 ? headingLabel(lines[title].replace(CHAPTER, "").replace(/[\s!]+$/, "")) : "Rules", text: out };
 }
 
 /** The number a point begins with ("3.", "3)", "3️⃣"), or null. */
@@ -1025,8 +1087,8 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
         continue;
       }
       // "All matches use the following settings:" with the list under it.
-      if (!open && !boxed && /:\s*$/.test(line) && line.trim().length <= 80) {
-        const words = plainWords(line).replace(/:$/, "").trim();
+      if (!open && !boxed && (/:\s*$/.test(line) || (/!\s*$/.test(line) && isPureRulesTitle(line.replace(/[\s!]+$/, "")))) && line.trim().length <= 80) {
+        const words = plainWords(line).replace(/[:!\s]+$/, "").trim();
         const next = lines.slice(index + 1).find((later) => later.trim() && !/^\s*[-=]+\s*$/.test(later));
         const names = RULES_LINK_WORDS.some((pattern) => pattern.test(words)) && !/^\s*(?:#|<|\*\*|__|[-*•●]\s)/.test(line) && !linksIn(line).length && !NOT_RULES_HEADING.some((pattern) => pattern.test(words)) && !MIXED_TITLE.test(words) && !headingOf(line, false);
         if ((names || /\bfollowing (?:rules|settings|ruleset|regulations|restrictions)\b/.test(words)) && next && /^\s*(?:[-*•●]|\d+[.)])\s/.test(next)) {
@@ -1295,6 +1357,14 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
   for (const widget of rows.flatMap((row) => row.columns.flat())) {
     if (widget.type !== "md" || (widget.title && OTHER_TOPIC.test(plainWords(widget.title)))) continue;
     const content = clean(widget.content);
+    const rulebook = sections.some((section) => section.kind === "rules" && section.text.length > 600) ? null : regulation(content);
+    if (rulebook) {
+      // Pieces of it found by their own labels give way to the whole.
+      const within = new Set(content.split("\n").map((line) => plainWords(line)));
+      for (const piece of sections.filter((section) => !section.pictures.length && section.text.split("\n").every((line) => within.has(plainWords(line))))) sections.splice(sections.indexOf(piece), 1);
+      sections.push({ kind: "rules", heading: rulebook.heading, text: rulebook.text, pictures: [] });
+      continue;
+    }
     const whole = looseRules(content);
     // A lone label ("Stage Selection: Anyone") out of such a run gives way to it.
     if (whole && !sections.some((section) => section.kind === "rules" && !labels.has(section))) {

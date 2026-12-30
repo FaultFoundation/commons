@@ -3741,11 +3741,6 @@ a.ff-dash__link--brand:hover {
   gap: var(--ff-space-section, 24px);
   min-width: 0;
 }
-.ff-swiss-flow-wrap {
-  overflow-x: auto; /* a long Swiss scrolls here, never the page body */
-  min-width: 0;
-  padding-bottom: 6px;
-}
 .ff-swiss-flow {
   position: relative;
   margin: 0 auto;
@@ -11878,9 +11873,7 @@ label.ff-fopt__row:has(input:disabled) {
   }
 }
 
-.ff-pz__content .ff-bracket__rounds,
-.ff-pz__content .ff-rr-matrix-wrap {
-  max-height: none;
+.ff-pz__content .ff-bracket__rounds {
   overflow: visible;
 }
 .ff-pz__content .ff-bracket__round {

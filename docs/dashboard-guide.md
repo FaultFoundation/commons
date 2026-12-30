@@ -1852,8 +1852,8 @@ two-row rule:
 
 Wrap them in `PanZoomFrame` (components/dashboard/bubbles/PanZoomFrame.tsx).
 It is one fixed-size window for anything wide or tall, and it knows nothing
-about what is inside: the elimination bracket and the Swiss record flow are
-its first two uses.
+about what is inside: both brackets (scraped and our own Challonge ones) and the Swiss record flow are
+its first uses.
 
 - The content is fitted inside. If fitting would make it too small to read, it
   starts at the top left at a readable size, and **Fit** shows the whole of it.

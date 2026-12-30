@@ -90,7 +90,7 @@ function EntrantLogo({
 // Results matrix
 // ---------------------------------------------------------------------------
 
-export function ResultsMatrix({
+function ResultsMatrix({
   group,
   onSelect,
 }: {

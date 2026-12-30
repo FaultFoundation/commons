@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { PanZoomFrame } from "@/components/dashboard/bubbles/PanZoomFrame";
 import {
   type BracketSnapshot,
   type SnapshotMatch,
@@ -95,10 +96,16 @@ export function BracketView({
           <p className="ff-ticket-empty">
             The bracket isn&apos;t live yet — check back once play begins.
           </p>
-        ) : isElim ? (
-          <EliminationBracket matches={snapshot.matches} nameById={nameById} />
         ) : (
-          <RoundList matches={snapshot.matches} nameById={nameById} />
+          <PanZoomFrame label="the bracket">
+            <div className="ff-bracket">
+              {isElim ? (
+                <EliminationBracket matches={snapshot.matches} nameById={nameById} />
+              ) : (
+                <RoundList matches={snapshot.matches} nameById={nameById} />
+              )}
+            </div>
+          </PanZoomFrame>
         )
       ) : null}
 
@@ -198,10 +205,9 @@ function RoundList({
 }
 
 /**
- * The scrollable round columns. Round headers sit at the top, centered over each
- * column and aligned across columns. On load the container scrolls so the
- * *current* round (the earliest with an open match) is centered — clamped so a
- * short bracket never leaves white space on the right.
+ * The round columns, laid out at full size (PanZoomFrame fits and moves them).
+ * Round headers sit at the top, centered over each column and aligned across
+ * columns.
  *
  * Elbow connectors (elimination only) are drawn as an SVG overlay measured from
  * the rendered match positions: round-N match `m` feeds round-(N+1) match
@@ -229,18 +235,6 @@ function RoundGrid({
     return i >= 0 ? i : rounds.length - 1;
   }, [rounds]);
 
-  useEffect(() => {
-    const container = scrollRef.current;
-    if (!container) return;
-    const col = container.querySelector<HTMLElement>(
-      `[data-round-index="${currentIndex}"]`,
-    );
-    if (!col) return;
-    const target = col.offsetLeft + col.offsetWidth / 2 - container.clientWidth / 2;
-    const max = container.scrollWidth - container.clientWidth;
-    container.scrollLeft = Math.max(0, Math.min(target, max));
-  }, [currentIndex]);
-
   // Measure match rects and draw the elbows. Recomputed on resize/reflow.
   useEffect(() => {
     if (kind === "rr" || rounds.length < 2) {
@@ -254,16 +248,18 @@ function RoundGrid({
       const cont = scrollRef.current;
       if (!cont) return;
       const base = cont.getBoundingClientRect();
+      // Inside a zoomed PanZoomFrame the rects are scaled and the SVG is not.
+      const zoom = base.width / cont.offsetWidth || 1;
       const rects = new Map<string, { x: number; y: number; w: number; h: number }>();
       cont
         .querySelectorAll<HTMLElement>(".ff-bracket__match[data-r]")
         .forEach((el) => {
           const rect = el.getBoundingClientRect();
           rects.set(`${el.dataset.r}:${el.dataset.m}`, {
-            x: rect.left - base.left + cont.scrollLeft,
-            y: rect.top - base.top + cont.scrollTop,
-            w: rect.width,
-            h: rect.height,
+            x: (rect.left - base.left) / zoom,
+            y: (rect.top - base.top) / zoom,
+            w: rect.width / zoom,
+            h: rect.height / zoom,
           });
         });
 

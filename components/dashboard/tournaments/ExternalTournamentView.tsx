@@ -15,6 +15,7 @@ import { ExternalBracket } from "@/components/dashboard/tournaments/ExternalBrac
 import { RoundRobinView, RoundRobinRounds } from "@/components/dashboard/tournaments/RoundRobinView";
 import { SwissView } from "@/components/dashboard/tournaments/SwissView";
 import { Markdown } from "@/components/dashboard/tournaments/Markdown";
+import { RulebookCheck } from "@/components/dashboard/tournaments/RulebookCheck";
 import { RulesFold } from "@/components/dashboard/tournaments/RulesFold";
 import { ExternalTournamentRefresh } from "@/components/dashboard/tournaments/ExternalTournamentRefresh";
 import { ShareBar } from "@/components/dashboard/tournaments/ShareBar";
@@ -919,6 +920,9 @@ export function ExternalTournamentView({
             </a>
           ) : null}
           {readJustNow ? null : <ExternalTournamentRefresh id={tournament.id} />}
+          {tournament.rulebooks ? (
+            <RulebookCheck id={tournament.id} documents={tournament.rulebooks.ids.join(" ")} version={tournament.rulebooks.version} />
+          ) : null}
           <ShareBar
             url={shareUrl}
             title={tournament.name}
@@ -1130,6 +1134,17 @@ export function ExternalTournamentView({
     </a>
   ) : null;
 
+  // A linked document's text says where it came from: the document itself.
+  // FACEIT's rules documents have no page of their own but the tournament's.
+  const documentSource = (url: string) =>
+    url === tournament.url ? (
+      rulesSource
+    ) : (
+      <a className="ff-rules__source" href={url} target="_blank" rel={outboundRel(url)} data-ga-link="rules">
+        Open the original ↗
+      </a>
+    );
+
   // Links the tournament's own page gives to its rules: a card each, in a
   // bubble of their own, so a ruleset kept in a document is one click from
   // the Rules tab. Every address has been through the outbound rules
@@ -1205,7 +1220,14 @@ export function ExternalTournamentView({
                   <p className="ff-auth__hint">The link to these rules was removed.</p>
                 )
               ) : (
-                <RulesFold long={rulesTextIsLong(section.text)} footer={rulesSource}>
+                <RulesFold long={rulesTextIsLong(section.text)} footer={section.document ? documentSource(section.document.url) : rulesSource}>
+                  {section.document?.lastMatched ? (
+                    <p className="ff-rules__note">
+                      The original could not be opened just now. This is its text from{" "}
+                      <LocalDateTime ms={section.document.lastMatched} />.
+                    </p>
+                  ) : null}
+                  {section.document?.pictures ? <p className="ff-rules__note">The original also has pictures, which are not shown here.</p> : null}
                   <Markdown source={section.text} />
                 </RulesFold>
               )}

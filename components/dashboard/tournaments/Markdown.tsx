@@ -143,7 +143,7 @@ function htmlToMarkdown(source: string): string {
 
 // Tried left-to-right at each position: a backslash escape, ![img](url),
 // ***bold italic***, **bold** / __bold__, `code`, [text](url), *italic* /
-// _italic_, then a bare http(s) URL.
+// _italic_, a bare http(s) URL, then ~~struck out~~.
 //
 // Emphasis follows the usual flanking rules, so a marker that is not one
 // stays text: the footnote stars in "Hybrid*, Control* (*if necessary)" and
@@ -158,6 +158,7 @@ const INLINE = new RegExp(
     /(\[([^\]]+?)\]\(([^)\s]+?)\))/, // 13, 14 label, 15 url
     /((?:(?<![A-Za-z0-9*])\*(?=[^\s*])|\*(?=[A-Za-z0-9]))([^*\n]+?)(?<=[^\s*])\*|(?<![A-Za-z0-9_])_(?=[^\s_])([^_\n]+?)(?<=[^\s_])_(?![A-Za-z0-9_]))/, // 16, 17 | 18
     /(https?:\/\/[^\s<)]+)/, // 19
+    /(~~(?=\S)([^\n]+?)(?<=\S)~~)/, // 20, 21
   ]
     .map((part) => part.source)
     .join("|"),
@@ -249,6 +250,10 @@ function inline(text: string, inLink = false): ReactNode[] {
           </a>
         ),
       );
+    }
+    if (m[20]) {
+      // Struck out: a rule an organizer crossed out must not read as one.
+      out.push(<s key={key++}>{inline(m[21], inLink)}</s>);
     }
     rest = rest.slice(m.index + consumed);
   }

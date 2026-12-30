@@ -40,6 +40,8 @@ import {
   outboundLink,
 } from "@/lib/outbound-links";
 import { discordSupplement } from "@/lib/discord-tournaments";
+import { rulebooksVersion, savedRulebooks } from "@/lib/rulebooks/store";
+import { ruleDocuments, withSavedRules, type RuleDocument } from "@/lib/rulebooks/tournament-rules";
 import { documentAddress, ruleLinksFromAbout } from "@/lib/rules-links";
 import {
   isScheduleProvider,
@@ -986,6 +988,10 @@ export type ExternalTournamentDetail = {
   rules?: RuleSection[];
   /** Links the tournament's own page gives to its rules, for cards. */
   ruleLinks?: RuleLink[];
+  /** The rules documents this tournament links to: their ids, and the version
+      of the saved copies this page was drawn from. The page asks for them to
+      be checked again when it opens. Null when it links none. */
+  rulebooks?: { ids: string[]; version: string } | null;
   /** True when the platform has been asked for this tournament's rules (so
       an empty Rules tab means its rules fields are empty, not that nobody
       looked). Never true for FACEIT, whose keyed API has no rules to ask
@@ -1605,13 +1611,18 @@ function addedText(value: unknown, column: string): string | null {
 /**
  * One set of rules on a tournament's Rules tab, and whose it is: the
  * tournament's own text, one event's, one event's match rules, or a rulebook
- * the tournament points at. `title` is the event's or the rulebook's own
+ * the tournament points at, or a document its page links to (`document`).
+ * `title` is the event's or the rulebook's own
  * name (null for the tournament's own, and where the provider gave none).
  */
 export type RuleSection = {
-  kind: "tournament" | "event" | "match" | "rulebook" | "page";
+  kind: "tournament" | "event" | "match" | "rulebook" | "page" | "document";
   title: string | null;
   text: string;
+  /** Set when `text` is a linked document's (lib/rulebooks/): where the
+      document is, how many of its pictures are not here, and, only when the
+      last check could not read it, when the text last matched it. */
+  document?: { url: string; pictures: number; lastMatched: number | null };
   /** For `page`: the pictures the organizer captioned as rules on the
       tournament's own page, each under its caption. `text` is then the
       captions together (for search). */
@@ -1720,6 +1731,62 @@ export function eventMatchRules(details: unknown): string | null {
     return typeof value === "string" && value.trim() ? value.trim() : null;
   } catch {
     return null;
+  }
+}
+
+/** The id of the FACEIT rules document a championship uses. Its own read, for
+    FACEIT only; null when the record does not say. */
+async function faceitRulesId(db: NonNullable<ReturnType<typeof getCenDb>>, id: string): Promise<unknown> {
+  try {
+    const [row] = await db.select({ rulesId: detail("rules_id") }).from(extTournaments).where(eq(extTournaments.id, id)).limit(1);
+    return row?.rulesId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** A tournament's rules from the platform's fields, as Rules tab sections. */
+function platformRulesOf(
+  own: unknown,
+  events: readonly { name: string | null; rules?: unknown; details?: unknown }[],
+  rulebooks: readonly RuleSection[],
+): RuleSection[] {
+  return [
+    ...tournamentRules(
+      addedText(own, "rules"),
+      events.map((e) => ({ name: e.name, rules: addedText(e.rules, "rules"), matchRules: eventMatchRules(e.details) })),
+    ),
+    ...rulebooks,
+  ];
+}
+
+/**
+ * The rules documents one stored tournament links to, for the check that runs
+ * when its page opens. Only the columns that can hold a link are read, not
+ * the bracket. Empty for a tournament that is not stored, so the check can
+ * only ever be pointed at documents a tournament already names.
+ */
+export async function tournamentRuleDocuments(id: string): Promise<RuleDocument[]> {
+  const db = getCenDb();
+  if (!db) return [];
+  try {
+    const [[t], events, rulebooks] = await Promise.all([
+      db
+        .select({ source: extTournaments.source, url: extTournaments.url, rules: extTournaments.rules, description: extTournaments.description, aboutLayout: extTournaments.aboutLayout })
+        .from(extTournaments)
+        .where(eq(extTournaments.id, id))
+        .limit(1),
+      db.select({ name: extEvents.name, rules: extEvents.rules, details: extEvents.details }).from(extEvents).where(eq(extEvents.tournamentId, id)),
+      tournamentRulebooks(db, id),
+    ]);
+    if (!t) return [];
+    const platform = platformRulesOf(t.rules, events, rulebooks);
+    const layout = parseAboutLayout(t.aboutLayout);
+    const page = pageRules(layout, layout.length ? null : t.description, platform);
+    return ruleDocuments(platform, page.links, t.source === "faceit" ? { rulesId: await faceitRulesId(db, id), url: outboundLink(t.url) } : null);
+  } catch (error) {
+    console.error("tournamentRuleDocuments failed:", error);
+    return [];
   }
 }
 
@@ -2129,7 +2196,7 @@ export const readExternalTournament = cache(async function readExternalTournamen
     }
     for (const list of matchesByEvent.values()) list.sort(compareMatches);
 
-    const [supplement, league, organizerCard, rulebooks, signUps, play, deleted] = await Promise.all([
+    const [supplement, league, organizerCard, rulebooks, signUps, play, deleted, faceitRules] = await Promise.all([
       t.source === "discord" ? {notes:"",data:null} : discordSupplement(id),
       tournamentLeague(db, t),
       tournamentOrganizer(db, t),
@@ -2140,6 +2207,7 @@ export const readExternalTournament = cache(async function readExternalTournamen
         (error) => void console.error("getExternalTournament: match times unavailable", error),
       ),
       readDeleted(db, eq(extTournaments.id, t.id)),
+      t.source === "faceit" ? faceitRulesId(db, t.id) : null,
     ]);
     const eventStates = events.map((event) => event.state);
     const status = listedStatus(
@@ -2151,16 +2219,15 @@ export const readExternalTournament = cache(async function readExternalTournamen
     const signUp = signUpFields(t.registrationClosesAt, signUps.get(t.id));
     const extra = supplement.data;
     const layout = parseAboutLayout(t.aboutLayout);
-    const platformRules: RuleSection[] = [
-      ...tournamentRules(
-        addedText(t.rules, "rules"),
-        events.map((e) => ({ name: e.name, rules: addedText(e.rules, "rules"), matchRules: eventMatchRules(e.details) })),
-      ),
-      ...rulebooks,
-    ];
+    const platformRules = platformRulesOf(t.rules, events, rulebooks);
     // Read before the Discord notes are added below: they are ours, not the
     // organizer's page.
     const ownPage = pageRules(layout, layout.length ? null : t.description, platformRules);
+    // The linked documents' saved text goes where their links were.
+    const documents = ruleDocuments(platformRules, ownPage.links, faceitRules === null ? null : { rulesId: faceitRules, url: outboundLink(t.url) });
+    const documentIds = documents.map((document) => document.id);
+    const saved = await savedRulebooks(documentIds);
+    const shownRules = withSavedRules(platformRules, ownPage, documents, saved);
     if (supplement.notes) {
       if (!layout.length && t.description) layout.push({title:null,columns:[[{type:"md",content:t.description}]]});
       layout.push({title:"Discord updates",columns:[[{type:"md",content:supplement.notes}]]});
@@ -2212,8 +2279,9 @@ export const readExternalTournament = cache(async function readExternalTournamen
       images: parseImageList(t.images),
       aboutLayout: layout,
       entryRequirement: addedText(t.entryRequirement, "entry_requirement"),
-      rules: [...platformRules, ...ownPage.sections],
-      ruleLinks: ownPage.links,
+      rules: shownRules.rules,
+      ruleLinks: shownRules.links,
+      rulebooks: documents.length ? { ids: documentIds, version: rulebooksVersion(documentIds, saved) } : null,
       rulesAsked: rulesWereAsked(t.source, signUps.get(t.id)?.detailsStored ?? false),
       facts: tournamentFacts(t, events),
       forfeits: addedText(t.forfeits, "forfeits"),

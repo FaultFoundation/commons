@@ -4864,6 +4864,12 @@ span.ff-pager__btn {
   white-space: nowrap;
 }
 .ff-rules__source:hover { color: #fff; text-decoration: underline; }
+/* Something to know about a linked document's text, above it. */
+.ff-rules__note {
+  margin: 0 0 12px;
+  color: var(--ff-text-dim);
+  font-size: var(--ff-dash-text-sm);
+}
 /* Rules pictures from the tournament's own page: each under the organizer's
    caption, at reading width (a stage list is a picture as often as it is
    text), never wider than the text column. */

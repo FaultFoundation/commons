@@ -168,3 +168,7 @@ test("one plain rule in an invitation is read, and the invitation is not", () =>
   assert.match(text, /multicuentas/);
   assert.doesNotMatch(text, /quincenal/);
 });
+
+test("a captioned stage list picture on its own line stays with the rules", () => {
+  assert.match(all(read(md("# Ruleset\n4 stocks, 8 minutes, items off.\n\n![Stagelist](https://example.com/stages.png)\n\n# Prizes\n1st: $50"))), /items off\.\n\n!\[Stagelist\]/);
+});

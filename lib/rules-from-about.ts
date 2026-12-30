@@ -1895,6 +1895,7 @@ function inLargeList(lines: readonly string[], index: number): boolean {
 }
 
 function titleOf(lines: readonly string[], index: number): { text: string; level: number } | null {
+  if (PICTURE_LINE.test(lines[index])) return null;
   const line = lines[index];
   if (!line.trim()) return null;
   const words = plainWords(line);
@@ -2139,11 +2140,15 @@ const NAMING = /\b(?:rules?|rule ?set|r[eè]gles?|reglas?|normas?|regole|regeln|
 
 /** Lines no title says are rules, without what stands before the first and
     after the last sentence that has a reason to be there. */
+/** Nothing on the line but pictures. */
+const PICTURE_LINE = /^\s*(?:<[a-z][^>]*>\s*)*(?:(?:\[?!\[[^\]]*\]\([^)]*\)(?:\]\([^)]*\))?|<img\b[^>]*>)\s*(?:<\/?[a-z][^>]*>\s*)*)+$/i;
+const captionOf = (line: string) => plainWords([...line.matchAll(/!\[([^\]]*)\]|\balt="([^"]*)"/gi)].map((one) => one[1] ?? one[2] ?? "").join(" "));
 function edged(lines: readonly string[]): string[] {
   const out = [...lines];
   const strip = (from: "start" | "end") => {
     while (out.length) {
       const at = from === "start" ? 0 : out.length - 1;
+      if (PICTURE_LINE.test(out[at])) return;
       if (!plainWords(out[at])) { out.splice(at, 1); continue; }
       if (from === "start" && NAMING.test(plainWords(out[at])) && plainWords(out[at]).length <= 45 && out.slice(1).some((line) => plainWords(line))) return;
       const pieces = sentencesOf(out[at]);
@@ -2379,6 +2384,20 @@ function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSectio
         const shown = paragraph.slice(from, to + 1);
         return near === "other" && !boxed && chain.some((one) => one.topic === "other") && block.paragraphs.flat().filter((index) => anchor.has(index)).length < 3 && ruleEvidence(shown.map((index) => lines[index]).join("\n")) === 0 ? [] : shown;
       });
+    });
+    // A picture on a line of its own under a rules title, right after rules
+    // that are shown ("Stagelist" as a picture), is part of them.
+    blocks.forEach((block, index) => {
+      const chain = [...block.over.map((at) => blocks[at]), block];
+      const near = [...chain].reverse().find((one) => one.topic !== null)?.topic ?? boxTopic;
+      if (near !== "rules" && near !== "conduct") return;
+      const alone = (at: number) => block.paragraphs[at].every((line) => PICTURE_LINE.test(lines[line]) && !NEVER.test(captionOf(lines[line])) && !OTHER_TOPIC.test(captionOf(lines[line])));
+      const shown = keep[index];
+      for (let at = 0; at < shown.length; at += 1) {
+        if (!shown[at].length && alone(at) && (at > 0 ? shown[at - 1].length : block.title !== null && block.topic !== null)) shown[at] = block.paragraphs[at];
+      }
+      // A picture first and the rules after it.
+      for (let at = shown.length - 2; at >= 0; at -= 1) if (!shown[at].length && alone(at) && shown[at + 1].length) shown[at] = block.paragraphs[at];
     });
     // The starters that go with the counterpicks: a list of the same rank right
     // beside a list of stages that is shown.

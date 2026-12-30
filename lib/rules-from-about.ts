@@ -113,6 +113,7 @@ const RULES_WORDS: RegExp[] = [
   /\bno[- ]shows?\b/,
   /\bsubstitut/,
   /\beligib/,
+  /\bclauses?\b/,
 ];
 
 const CONDUCT_WORDS: RegExp[] = [
@@ -310,6 +311,8 @@ function headingOf(line: string, alone: boolean): Heading | null {
   return null;
 }
 
+const POINTER_TITLE = /\b(?:please |must )?(?:read|see|check|find|visit|scroll)\b.*\b(?:rules?|page|below|bottom|here)\b|^(?:verifique|confira|leia|lee|lean|lea|consulta|consulte|lisez|consultez|lest|bitte)\b/;
+
 /** What a heading names, or null. Long headings are sentences an organizer
     made large, not titles. */
 export function ruleHeadingKind(heading: string, around?: string): AboutRuleSection["kind"] | null {
@@ -318,7 +321,7 @@ export function ruleHeadingKind(heading: string, around?: string): AboutRuleSect
   // A question is an FAQ entry ("Where do I find the rules?").
   // Neither is a line that sends the reader to the rules ("Please read the
   // rules at the bottom of the page").
-  if (/\b(?:please |must )?(?:read|see|check|find|visit|scroll)\b.*\b(?:rules?|page|below|bottom|here)\b|^(?:verifique|confira|leia|lee|lean|lea|consulta|consulte|lisez|consultez|lest|bitte)\b/.test(words)) return null;
+  if (POINTER_TITLE.test(words)) return null;
   if (/[?？]\s*$/.test(heading.replace(/[*_#\s]+$/g, ""))) return null;
   // "Starters" is a stage list beside counterpicks and a team's first
   // players anywhere else.
@@ -396,7 +399,7 @@ const OTHER_TOPIC =
 
 // Lines about something else inside a passage: prize shares, a timetable, a
 // call to follow or join.
-const PRIZE_LINE = /(?:\b(?:1st|2nd|3rd|[4-8]th|first|second|third|1er|2do|3er|1[°º]|top ?\d+)\b|🥇|🥈|🥉|\d位|優勝).{0,24}(?:[$€£¥]\s?\d|\d+(?:[.,]\d+)?\s?(?:%|[$€£¥]|円|usd|cad|eur|mxn|clp|cop|ars|pesos|soles))|(?:[$€£¥]\s?\d[\d,.]*|\d[\d,.]*\s?[$€£¥]).{0,24}\b(?:pot|prize|bonus|pool|payout|premio|cash|venue|entry|entrada|door|fee|inscripci[oó]n)\b|\b(?:pot|prize|payout|premio|entry|venue fee|entrada|inscripci[oó]n|cost)\w*\b.{0,24}(?:[$€£¥]\s?\d|\d\s?[$€£¥])/;
+const PRIZE_LINE = /(?:\b(?:1st|2nd|3rd|[4-8]th|first|second|third|1er|2do|3er|1[°º]|top ?\d+)\b|🥇|🥈|🥉|\d位|優勝).{0,24}(?:[$€£¥]\s?\d|\d+(?:[.,]\d+)?\s?(?:%|[$€£¥]|円|usd|cad|eur|mxn|clp|cop|ars|pesos|soles))|(?:[$€£¥]\s?\d[\d,.]*|\d[\d,.]*\s?[$€£¥]).{0,24}\b(?:pot|prize|bonus|pool|payout|premio|cash|venue|entry|entrada|door|fee|inscripci[oó]n)\b|\b(?:pot|prize|payout|premio|attendance|admission|entry|venue fee|entrada|inscripci[oó]n|cost)\w*\b.{0,24}(?:[$€£¥]\s?\d|\d\s?[$€£¥])/;
 const CLOCK = /\b\d{1,2}(?::\d{2})?\s?[ap]\.?m\b|\b(?:[01]?\d|2[0-3])[:h][0-5]\d\b(?! ?(?:min|timer|stock))|\d{1,2}時/;
 const SOCIAL_LINE = /\b(?:follow|like|subscribe|join|s[ií]guenos|sigue|rejoign|rejoins)\b.{0,60}\b(?:discord|twitter|twitch|instagram|facebook|youtube|tiktok|us|server|redes)\b|(?:discord\.gg|twitch\.tv|twitter\.com|instagram\.com|facebook\.com|youtube\.com)/i;
 
@@ -444,7 +447,15 @@ export function isPureRulesTitle(title: string): boolean {
   return words.length <= 48 && ruleHeadingKind(title) !== null && !OTHER_TOPIC.test(words) && !MIXED_TITLE.test(words);
 }
 
-export const LOOSE = true;
+/** A title that says rules and something else ("Rules & Prizing", "Info and
+    Rules"), and is not a pointer to rules kept somewhere else. */
+function isMixedRulesTitle(title: string): boolean {
+  const words = plainWords(title);
+  if (words.length > 60 || POINTER_TITLE.test(words) || /[?？]\s*$/.test(words) || linksIn(title).length) return false;
+  if (!RULES_LINK_WORDS.some((pattern) => pattern.test(words))) return false;
+  if (/\b(?:read|see|check|find|found|visit|scroll|below|above|here|link|following|aqu[ií]|abajo)\b/.test(words)) return false;
+  return /&|\+|\/|,|\b(?:and|y|et|und|e|con|with|info\w*)\b/.test(words);
+}
 
 /** Rules with no title: the run of parts that each say rules, when together
     they hold at least four kinds of evidence only a game's rules have. */
@@ -455,7 +466,7 @@ function looseRules(text: string): string | null {
   const finish = () => {
     const out = run.join("\n").trim();
     const score = playEvidence(out);
-    if (score >= 4 && (!best || score > best.score)) best = { text: out, score };
+    if ((score >= 4 || (score >= 3 && ruleEvidence(out) >= 5)) && (!best || score > best.score)) best = { text: out, score };
     run = [];
   };
   for (const part of parts) {
@@ -510,6 +521,11 @@ function partsOf(text: string): Part[] {
   return parts;
 }
 
+/** "1. … 2. … 3. …": numbered points, the way house rules are written. */
+function numbered(lines: string[]): boolean {
+  return lines.filter((line) => /^\s*\d+[.)]\s/.test(line)).length >= 3;
+}
+
 const STAGE_TITLE = /\bstages?\b|\bmaps?\b|\bstarters?\b|counter|ステージ|\bescenarios?\b/;
 
 /**
@@ -534,7 +550,7 @@ export function onlyRules(text: string, options: { title: string; pure: boolean;
     if (skipping !== null) continue;
     // A prize share or a fee is dropped; a written-out rule that names a sum
     // ("Late teams pay $5 and must check in") stays.
-    const lines = part.lines.filter((line) => !isPrizeLine(line) || ruleEvidence(line) >= 2 || (ruleEvidence(line) === 1 && plainWords(line).length >= 110 && !isFactLine(line)))
+    const lines = part.lines.filter((line) => !isPrizeLine(line) || (!options.strict && (ruleEvidence(line) >= 2 || (ruleEvidence(line) === 1 && plainWords(line).length >= 110 && !isFactLine(line)))))
       // One line about something else among the rules.
       .filter((line, index, all) => all.length === 1 || (index === 0 && part.heading !== null) || !OTHER_TOPIC.test(plainWords(line)) || ruleEvidence(line) > 0);
     const said = lines.filter((line) => line.trim() && !/^\s*(?:[-*_=~—–]\s*){3,}$/.test(line));
@@ -543,10 +559,11 @@ export function onlyRules(text: string, options: { title: string; pure: boolean;
       continue;
     }
     const evidence = ruleEvidence(lines.join("\n"));
-    const clocks = said.filter((line) => CLOCK.test(plainWords(line))).length;
+    // Lateness rules are written in times; a timetable is short lines.
+    const clocks = options.conduct ? 0 : said.filter((line) => CLOCK.test(plainWords(line)) && (said.length > 1 || plainWords(line).length <= 60 || evidence === 0)).length;
     const social = said.some((line) => SOCIAL_LINE.test(line));
     if (evidence === 0 && (clocks > 0 || social)) continue;
-    if (evidence <= 1 && said.length > 1 && clocks >= said.length / 2) continue;
+    if (evidence <= 1 && clocks > 0 && clocks >= said.length / 2 && gameEvidence(lines.join("\n")) === 0) continue;
     const about = plainWords(lines.join(" "));
     const before = kept.length > 0 && kept[kept.length - 1].evidence > 0;
     const listed = said.every((line) => /^\s*(?:[-*•●・]|\d+[.)])\s?/.test(line));
@@ -556,7 +573,7 @@ export function onlyRules(text: string, options: { title: string; pure: boolean;
     // Text that names something else and no rule at all: "Questions? Contact
     // the staff", "Nintendo is not a sponsor".
     if (evidence === 0 && OTHER_TOPIC.test(about) && !(part.heading !== null && said.length === 1)) continue;
-    if (options.strict && !carriesOn && (evidence < 2 || gameEvidence(lines.join("\n")) < 1) && !(part.heading !== null && said.length === 1 && ruleHeadingKind(part.heading))) continue;
+    if (options.strict && !carriesOn && (evidence < 2 || (gameEvidence(lines.join("\n")) < 1 && !numbered(said))) && !(part.heading !== null && said.length === 1 && ruleHeadingKind(part.heading))) continue;
     kept.push({ text: lines.join("\n"), evidence: evidence || (carriesOn ? 1 : 0) });
   }
   // Under a heading (no box to end it), loose text after the last rule is
@@ -568,7 +585,7 @@ export function onlyRules(text: string, options: { title: string; pure: boolean;
   if (/[:：]\s*[*_]*$/.test(out) && !text.trimEnd().endsWith(out)) out = out.replace(/(?:^|\n)[^\n]*$/, "").trimEnd();
   // The title counts as part of what is said: "Starters" over five stages.
   const evidence = plainWords(out) ? ruleEvidence(`${options.title}\n${out}`) : 0;
-  if (options.strict) return evidence >= 3 && gameEvidence(out) >= 2 ? out : null;
+  if (options.strict) return evidence >= 3 && (gameEvidence(out) >= 2 || numbered(out.split("\n"))) ? out : null;
   if (options.conduct && evidence >= 1) return out;
   // A stage or map list is names, and the title says what they are.
   const items = out.split(/\n|,|、|\//).filter((item) => plainWords(item));
@@ -651,7 +668,7 @@ function clean(content: string): string {
   return content.replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?-->/g, "");
 }
 
-type Open = { kind: AboutRuleSection["kind"]; heading: string; level: number; lines: string[]; pictures: AboutRulePicture[]; indent?: number; strict?: boolean };
+type Open = { kind: AboutRuleSection["kind"]; heading: string; level: number; lines: string[]; pictures: AboutRulePicture[]; indent?: number; strict?: boolean; tight?: boolean };
 
 /**
  * The rules on a tournament's own page: passages under a rules heading or in
@@ -666,6 +683,7 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
         ? [{ title: null, columns: [[{ type: "md", content: description }]] }]
         : [];
   const sections: AboutRuleSection[] = [];
+  const labels = new Set<AboutRuleSection>();
   const links = new Map<string, AboutRuleLink>();
 
   const addLink = (link: FoundLink, line: string, heading: string | null, inRulesSection: boolean) => {
@@ -688,8 +706,12 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
     if (onlyLinks) return;
     const rules = onlyRules(text, { title: open.heading, pure: isPureRulesTitle(open.heading), boxed: open.level === 0, pictures: open.pictures.length > 0, conduct: open.kind === "conduct", strict: open.strict });
     if (rules === null) return;
-    sections.push({ kind: open.kind, heading: open.heading, text: rules, pictures: open.pictures, ...(open.strict ? { strict: true } : {}) });
+    const section: AboutRuleSection = { kind: open.kind, heading: open.heading, text: rules, pictures: open.pictures, ...(open.strict ? { strict: true } : {}) };
+    sections.push(section);
+    if (open.level === 8 && open.kind === "rules") labels.add(section);
   };
+
+  let heads: Open | null = null;
 
   const scan = (content: string, boxed: Open | null): Open | null => {
     // Inside a rules box everything belongs to the box; only links are read.
@@ -708,6 +730,7 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
         close(open);
         open = null;
       }
+      if (open?.tight && !line.trim()) open.tight = false;
       const item: RegExpExecArray | null = boxed || open ? null : /^\s*[-*•]\s+([^:*_#<>|\[\]]{3,36}?)\s*:?\s*$/.exec(line);
       if (item && index + 1 < lines.length) {
         const nextLine = lines[index + 1];
@@ -732,7 +755,9 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
           continue;
         }
       }
-      const heading = boxed ? null : headingOf(line, blankBefore && blankAfter);
+      // "Game settings" with its lines straight under it and a gap above.
+      const over = blankBefore && !blankAfter && /^\s*[^\s:.,!?]+(?:\s+[^\s:.,!?]+){0,2}\s*$/.test(line) && STRONG_WORDS.test(plainWords(line)) && plainWords(lines[index + 1]).length <= 90;
+      const heading = boxed ? null : headingOf(line, blankBefore && (blankAfter || over));
       // A passage under a plain label has no heading to end it: it ends at
       // the first gap that is followed by running text.
       // A list under a label ("Counterpick Stages:") is over at the gap after
@@ -749,7 +774,8 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
       }
       if (open && open.level === 9 && !heading && !line.trim() && open.lines.some((kept) => kept.trim())) {
         const next = lines.slice(index + 1).find((later) => later.trim());
-        if (next == null || (next.trim().length > 90 && !/^\s*(?:[-*•]|\d+[.)])\s/.test(next))) {
+        const saysRules = next != null && gameEvidence(next) >= 1 && !OTHER_TOPIC.test(plainWords(next)) && !CLOCK.test(plainWords(next));
+        if (next == null || (next.trim().length > 90 && !saysRules && !/^\s*(?:[-*•]|\d+[.)])\s/.test(next))) {
           close(open);
           open = null;
         }
@@ -773,7 +799,18 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
         // "Tournament Info and Rules" is the page's general text, whatever
         // else the heading says.
         const general = /\binfo(?:s|rmation|rmaci[oó]n|rmations)?\b/.test(plainWords(heading.text));
-        const kind = (mixed || general) && named === "rules" ? null : named;
+        // Such a heading that still says rules ("Rules and Registration") is
+        // read strictly, like a box with such a title.
+        const strict = !open && !sentence && (named === null || ((mixed || general) && named === "rules")) && isMixedRulesTitle(heading.text) && heading.level <= 7;
+        const kind = strict ? "rules" : (mixed || general) && named === "rules" ? null : named;
+        // "Match Format: Best of three" on the lines straight under "Quick
+        // Rules" is one of those rules, not the next passage.
+        const lastKept = open ? [...open.lines].reverse().find((kept) => kept.trim()) : undefined;
+        const labelled = open?.level === 9 && lastKept !== undefined && /^\s*(?:[-*•]\s+)?[^:]{2,36}:\s*\S/.test(lastKept) && ruleHeadingKind(heading.text) === "rules";
+        if (open && (open.tight || labelled) && heading.level === 8) {
+          open.lines.push(line);
+          continue;
+        }
         if (open && heading.level <= open.level) {
           close(open);
           open = null;
@@ -786,7 +823,7 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
         }
         if (!open && kind) {
           pointer = { heading: headingLabel(heading.text), lines: 0 };
-          open = { kind, heading: headingLabel(heading.text), level: heading.level, lines: heading.rest ? [heading.rest] : [], pictures: [] };
+          open = { kind, heading: headingLabel(heading.text), level: heading.level, lines: heading.rest ? [heading.rest] : [], pictures: [], ...(strict ? { strict: true } : {}), ...(over && heading.level === 9 ? { tight: true } : {}) };
           for (const link of linksIn(heading.rest)) addLink(link, line, open.heading, kind === "rules");
           // A label with its text on one line is that one line, and the rest
           // of its sentence when the organizer broke the line by hand.
@@ -794,6 +831,12 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
             while (/[\p{L},]\s*$/u.test(open.lines[open.lines.length - 1]) && /^\s*\p{Ll}/u.test(lines[index + 1] ?? "") && !headingOf(lines[index + 1], false)) {
               index += 1;
               open.lines.push(lines[index]);
+            }
+            // "Format: Swiss" and on the next line "Matches: Best of One": the
+            // labels that say rules too, up to the first that does not.
+            for (let later = lines[index + 1] ?? ""; /^\s*(?:[-*•]\s+)?(?:\*\*|__)?[^:*_#<>|\[\]]{2,36}(?:\*\*|__)?:/.test(later) && !ruleHeadingKind(later.split(":")[0]) && ruleEvidence(later) > 0 && !OTHER_TOPIC.test(plainWords(later)) && !CLOCK.test(plainWords(later)) && !isPrizeLine(later); later = lines[index + 1] ?? "") {
+              index += 1;
+              open.lines.push(later);
             }
             close(open);
             open = null;
@@ -885,12 +928,22 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
           trailing = null;
           pointing = null;
           const content = clean(widget.content);
+          const before = sections.length;
+          if (box) heads = null;
           if (box) {
             if (box.lines.length) box.lines.push("");
             scan(content, box);
             if (box !== rowBox) close(box);
           } else {
             trailing = scan(content, null);
+            // A box that is only the rules heading: the next box is what it
+            // heads.
+            if (heads && !widget.title && plainWords(content)) {
+              if (gameEvidence(content) >= 1 && ruleEvidence(content) >= 2) close({ ...heads, lines: content.split("\n"), level: 0 });
+              heads = null;
+              if (sections.length > before) { close(null); trailing = null; }
+            }
+            heads = trailing && !trailing.lines.join(" ").trim() && !trailing.pictures.length ? trailing : null;
             const last = content.split("\n").filter((line) => line.trim()).pop() ?? "";
             const lastWords = plainWords(last);
             if (lastWords.length <= 120 && /\bbelow\b|:\s*$|[\u{1F447}\u{2B07}\u{2193}]/u.test(last) && RULES_LINK_WORDS.some((pattern) => pattern.test(lastWords)) && !NOT_RULES_LINK.some((pattern) => pattern.test(lastWords))) {
@@ -899,6 +952,7 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
             }
           }
         } else if (widget.type === "img") {
+          heads = null;
           const picture = { url: widget.url, caption: widget.caption ?? null, link: widget.link ?? null };
           const captionKind = widget.caption ? ruleHeadingKind(widget.caption) : null;
           if (box) {
@@ -937,11 +991,15 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
 
   // Nothing under a title or heading: a part of the page that plainly reads
   // like rules by itself, with several different kinds of evidence.
-  if (LOOSE && !sections.some((section) => section.kind === "rules")) {
+  // A lone label ("Stage Selection: Anyone") out of such a run gives way to it.
+  if (!sections.some((section) => section.kind === "rules" && !labels.has(section))) {
     for (const widget of rows.flatMap((row) => row.columns.flat())) {
       if (widget.type !== "md" || (widget.title && OTHER_TOPIC.test(plainWords(widget.title)))) continue;
       const found = looseRules(clean(widget.content));
-      if (found) sections.push({ kind: "rules", heading: "Rules", text: found, pictures: [], loose: true });
+      if (!found) continue;
+      const within = plainWords(found);
+      for (const label of [...labels]) if (within.includes(plainWords(label.text.split("\n")[0]))) sections.splice(sections.indexOf(label), 1), labels.delete(label);
+      sections.push({ kind: "rules", heading: "Rules", text: found, pictures: [], loose: true });
     }
   }
 

@@ -2337,8 +2337,10 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
   must report its failure through `onMissing`, and take only listed rows.
   `loadTournamentList()` is the same read plus the row's `built_at` as a
   `version`, for the `/tournaments/` page and the list API (see "The
-  tournaments page carries its first view, not the list"). Whichever reader claims `lease_until` rebuilds; the rest serve the stale
-  copy rather than stampeding cen-sql (the `claimSync` idiom in
+  tournaments page carries its first view, not the list"). Whichever reader claims `lease_until` rebuilds, after its own
+  response is sent (`waitUntil`), so nobody waits 7 to 11 seconds for it; a
+  reader waits only with no copy, after a staff edit, or past an hour old. The
+  rest serve the stale copy rather than stampeding cen-sql (the `claimSync` idiom in
   [lib/schedule.ts](lib/schedule.ts)). Admin tournament mutations call
   `invalidateTournamentEntries()` so a staff edit doesn't wait out the TTL —
   Next's `revalidatePath` only invalidates rendered output, and this cache sits

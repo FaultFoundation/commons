@@ -13,7 +13,23 @@ export type RuleDocument = { id: string; url: string; label: string };
 /** Documents read for one tournament. The most seen on one page is five. */
 export const MAX_DOCUMENTS = 8;
 
-const isAddress = (text: string) => /^https?:\/\/\S+$/.test(text.trim());
+/** The address of a rules field that holds nothing else: the bare address, or
+    one link ("[Fall Rulebook](https://…)", as LeagueOS rulebooks are often
+    written). Null for a field with rules in it. */
+function onlyAddress(text: string): string | null {
+  const field = text.trim();
+  if (/^https?:\/\/\S+$/.test(field)) return field;
+  return /^\[[^\]\n]*\]\((https?:\/\/[^\s)]+)\)$/.exec(field)?.[1] ?? null;
+}
+
+/** A document's heading: the words of its link, or the file's own name when
+    those only point at it ("Full ruleset is available HERE.") or when several
+    links on the page say the same. */
+function headingOf(label: string, shared: boolean, name: string | null): string {
+  const points = /\b(?:here|aqu[ií]|ici|hier)\W*$/i.test(label);
+  if (!shared && !points) return label;
+  return name?.replace(/_+/g, " ").trim() || (points ? "Rules" : label);
+}
 
 /**
  * The documents behind a tournament's rules, each once, in the order the tab
@@ -34,11 +50,14 @@ export function ruleDocuments(
     const address = allowed && rulebookAddress(allowed);
     if (address && !out.has(address.id)) out.set(address.id, { id: address.id, url: allowed, label });
   };
-  for (const section of platform) if (isAddress(section.text)) add(section.text.trim(), section.title ?? "Rules");
+  for (const section of platform) {
+    const url = onlyAddress(section.text);
+    if (url) add(url, section.title ?? "Rules");
+  }
   const own = faceit?.url ? faceitRulebookId(faceit.rulesId) : null;
   if (own) out.set(own, { id: own, url: faceit!.url!, label: "Rules" });
   for (const link of links) add(link.url, link.label);
-  const written = platform.filter((section) => !isAddress(section.text) && !section.parts);
+  const written = platform.filter((section) => !onlyAddress(section.text) && !section.parts);
   const inText = ruleLinksFromAbout(
     written.map((section) => ({ title: null, columns: [[{ type: "md" as const, content: section.text }]] })),
     null,
@@ -79,8 +98,9 @@ export function withSavedRules(
   const idOf = (url: string) => rulebookAddress(url)?.id;
 
   const rules = platform.flatMap((section): RuleSection[] => {
-    if (!isAddress(section.text)) return [section];
-    const document = documents.find((candidate) => candidate.id === idOf(section.text.trim()));
+    const url = onlyAddress(section.text);
+    if (!url) return [section];
+    const document = documents.find((candidate) => candidate.id === idOf(url));
     if (!document || !saved.get(document.id)?.text) return [section];
     const shown = sectionFor(document, { kind: section.kind, title: section.title });
     return shown ? [shown] : [];
@@ -88,9 +108,8 @@ export function withSavedRules(
   const names = documents.map((document) => document.label.toLowerCase());
   for (const document of documents) {
     if (placed.has(document.id)) continue;
-    // Several links that all say "Rules" are told apart by the files' names.
     const shared = names.filter((name) => name === document.label.toLowerCase()).length > 1;
-    const title = (shared && saved.get(document.id)?.title) || document.label;
+    const title = headingOf(document.label, shared, saved.get(document.id)?.title ?? null);
     const section = sectionFor(document, document.id.startsWith("faceit:") ? { kind: "tournament", title: null } : { kind: "document", title });
     if (section) rules.push(section);
   }

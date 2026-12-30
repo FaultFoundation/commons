@@ -1,3 +1,4 @@
+import { straightenLists } from "@/lib/rulebooks/lists";
 import { attribute, readMarkup } from "@/lib/rulebooks/markup";
 import { runsToMarkdown, tableToMarkdown, tidy, withoutPageNumbers, type Run } from "@/lib/rulebooks/runs";
 
@@ -136,5 +137,5 @@ export function publishedDoc(page: string): { text: string; pictures: number; ti
     if (depth <= 0) break;
   }
   flush();
-  return { text: withoutPageNumbers(tidy(out.join("\n").replace(/\n?\u0000\n?/g, "\n"))), pictures, title };
+  return { text: withoutPageNumbers(straightenLists(tidy(out.join("\n").replace(/\n?\u0000\n?/g, "\n")))), pictures, title };
 }

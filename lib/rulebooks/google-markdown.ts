@@ -1,3 +1,4 @@
+import { straightenLists } from "@/lib/rulebooks/lists";
 import { tidy, withoutPageNumbers } from "@/lib/rulebooks/runs";
 
 // A Google Doc in Google's own markdown (`export?format=md`). Google already
@@ -42,7 +43,7 @@ export function googleMarkdown(source: string): { text: string; pictures: number
     // the renderer has no such thing as: the item keeps the words in bold.
     return heading[2] ? `${heading[1]}${heading[2]}**${words}**` : `${heading[3]} ${words}`;
   });
-  return { text: withoutPageNumbers(tidy(oneCellTables(lines).join("\n").replace(/\u000b/g, "\n"))), pictures: pictures.size };
+  return { text: withoutPageNumbers(straightenLists(tidy(oneCellTables(lines).join("\n").replace(/\u000b/g, "\n")))), pictures: pictures.size };
 }
 
 /** A one-column, one-row table is a box round some text. */

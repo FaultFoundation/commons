@@ -1782,6 +1782,13 @@ several screens long, so the Rules tab of a tournament is the pattern for it:
   each saying what it opens; pictures the organizer captioned as rules sit
   in one bubble ("Rules Pictures", or "Rules" alone), each under its
   caption at the column's width.
+- **A linked document (Google Doc, PDF, Word file) shows its text in its own
+  bubble** in place of its link card, headed by the link's words, with "Open
+  the original ↗" where the others say "Posted on {platform} ↗". Above the
+  text, one dim line each when they apply: the original has pictures that are
+  not here, or it could not be opened just now and this is its text from a
+  given time. The files are checked after the page is on screen, under the
+  loading bar ("Checking the rules…"), and new text appears in that visit.
 - **The empty state says what we know**, and never that no rules were
   posted: "No rules to show here", with the link to the platform's page,
   where the platform was asked; that the rules have not been read yet where

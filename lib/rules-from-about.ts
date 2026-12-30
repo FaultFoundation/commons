@@ -634,7 +634,7 @@ const BULLET = /^\s*(?:[-*•●・])\s?[^\s\-*]/;
  * whole gap is points of the same list. The same for the one text under a
  * heading that was kept with nothing under it.
  */
-function wholeLists(out: string, text: string): string {
+function wholeLists(out: string, text: string, mixed = false): string {
   const source = text.split("\n");
   const shown = out.split("\n");
   const at: number[] = [];
@@ -671,7 +671,10 @@ function wholeLists(out: string, text: string): string {
     const lists = BULLET.test(source[before]) && BULLET.test(source[here]) && gap.every((line) => BULLET.test(line));
     const label = (line: string) => /^\s{0,3}#{1,6}\s/.test(line);
     const emptied = label(source[before]) && label(source[here]) && gap.length <= 3 && !gap.some(label) && !OTHER_TOPIC.test(plainWords(source[before]));
-    if (lists || emptied) fill(before, here);
+    // In a box about rules and something else, a few lines between two kept
+    // ones that name nothing else are the rules' own ("Game 1" and its steps).
+    const between = mixed && gap.length <= 6 && !gap.some((line) => OTHER_TOPIC.test(plainWords(line)));
+    if (lists || emptied || between) fill(before, here);
   }
   if (keep.size === at.length) return out;
   // What was shown keeps its own gaps; only the points put back bring theirs.
@@ -694,6 +697,24 @@ function fromFirstPoint(out: string, text: string): string {
     number -= 1;
   }
   return number === 1 && added.length ? [...added, out].join("\n") : out;
+}
+
+/** A numbered list found only as far as its fourth point: the rest of it, for
+    as long as the numbers run on. */
+function toLastPoint(out: string, text: string): string {
+  const source = text.split("\n");
+  const shown = out.split("\n").filter((line) => line.trim());
+  const line = shown[shown.length - 1] ?? "";
+  let number = pointNumber(line);
+  if (number === null || number < 2) return out;
+  const added: string[] = [];
+  for (const next of source.slice(source.lastIndexOf(line) + 1)) {
+    if (!next.trim()) continue;
+    if (pointNumber(next) !== (number as number) + 1 || isPrizeLine(next) || SOCIAL_LINE.test(next)) break;
+    added.push(next);
+    number = (number as number) + 1;
+  }
+  return added.length ? [out, ...added].join("\n") : out;
 }
 
 type Part = { heading: string | null; level: number; lines: string[] };
@@ -800,7 +821,7 @@ export function onlyRules(text: string, options: { title: string; pure: boolean;
   let out = kept.map((part) => part.text).join("\n").replace(/^\s*\n+|\s+$/g, "").replace(/(?:\n\s*[-*_=~—–]{3,}\s*)+$/, "").replace(/\n{3,}/g, "\n\n");
   // "Join the organizer's server:" with its address left out says nothing.
   if (/[:：]\s*[*_]*$/.test(out) && !text.trimEnd().endsWith(out)) out = out.replace(/(?:^|\n)[^\n]*$/, "").trimEnd();
-  if (!options.strict) out = wholeLists(out, text);
+  out = wholeLists(out, text, options.strict);
   // The title counts as part of what is said: "Starters" over five stages.
   const evidence = plainWords(out) ? ruleEvidence(`${options.title}\n${out}`) : 0;
   if (options.strict) return evidence >= 3 && (gameEvidence(out) >= 2 || numbered(out.split("\n"))) ? out : null;
@@ -890,6 +911,10 @@ function clean(content: string): string {
     .replace(/\r\n?/g, "\n")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
+    // A tag written over several lines, on one.
+    .replace(/<[a-z][a-z0-9]*\b[^<>\n]*(?:\n[^<>\n]*){1,12}>/gi, (tag) => tag.replace(/\s*\n\s*/g, " "))
+    // An HTML heading nobody closed ends with its line.
+    .replace(/(^|\n)([ \t]*)<h([1-6])\b([^>]*)>([^<\n]{2,80})(?=\n|$)(?![\s\S]{0,200}?<\/h\3>)/gi, "$1$2<h$3$4>$5</h$3>")
     // An HTML heading written over several lines, on one.
     .replace(/<h([1-6])\b([^>]*)>\s*([^<\n]{1,120}?)\s*<\/h\1>/gi, "<h$1$2>$3</h$1>")
     // A bullet alone on its line, with its text on the next.
@@ -1290,7 +1315,8 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
     });
     const partial = looseRules(left.join("\n")) ?? shortRules(left.join("\n")) ?? (sections.length ? null : prohibitions(left.join("\n")));
     if (!partial) continue;
-    const found = wholeLists(fromFirstPoint(partial, left.join("\n")), left.join("\n"));
+    const page = left.join("\n");
+    const found = wholeLists(toLastPoint(fromFirstPoint(partial, page), page), page);
     // Its own first line is its title when that is a heading.
     const [first, ...rest] = found.split("\n");
     const own = rest.length && ruleEvidence(first) === 0 ? partsOf(first)[0]?.heading : null;

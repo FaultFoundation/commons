@@ -1776,8 +1776,9 @@ several screens long, so the Rules tab of a tournament is the pattern for it:
   what it is ("Tournament Rules", "Rules: {event}", "Match Rules", a
   rulebook's own name; just "Rules" when there is one). The title is
   interface text, so it follows the two-row rule.
-- **Rules links and rules pictures from the tournament's own page get
-  their own bubbles**: links are cards in a "Linked Rules" bubble ("Rules"
+- **Rules typed, linked or pictured on the tournament's own page get
+  their own bubbles**: typed rules sit in one bubble under the organizer's
+  own headings ("Rules on the Tournament Page", or "Rules" alone); links are cards in a "Linked Rules" bubble ("Rules"
   when it is the only one), a row of equal cards that stacks on a phone,
   each saying what it opens; pictures the organizer captioned as rules sit
   in one bubble ("Rules Pictures", or "Rules" alone), each under its

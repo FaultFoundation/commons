@@ -17,7 +17,14 @@
 //     form, a map, a schedule or a sign-up;
 //   - a picture counts only inside such a box or straight under such a
 //     heading.
-// Rules written as loose lines with no heading are missed on purpose.
+// Two facts have to agree before a passage is shown: a title (or a rulebook's
+// own numbering) says it is rules, and the text itself holds what only rules
+// hold (formats, stocks, bans, disqualification). Parts of a titled box that
+// are about something else (prizes, schedule, venue, sign-up) are left out.
+// Lines with no title are taken only when they carry that evidence by
+// themselves. Pictures are returned too, but lib/external-tournaments.ts
+// shows only the ones lib/rules-links.ts vouches for by their caption: an
+// uncaptioned picture under "Ruleset" can be a banner.
 //
 // Pure and import-free (like lib/outbound-links.ts): the page, the scraper's
 // tests and scripts/rules-from-about.test.mjs all run it. The caller checks
@@ -44,6 +51,10 @@ export type AboutRuleSection = {
   /** The passage as written (markdown), without its heading. */
   text: string;
   pictures: AboutRulePicture[];
+  /** Read from a box whose title names more than rules ("Info & Rules"). */
+  strict?: boolean;
+  /** Found by what the lines say, with no title over them. */
+  loose?: boolean;
 };
 
 export type AboutRuleLink = {
@@ -1099,8 +1110,8 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
         }
       }
       // "Game settings" with its lines straight under it and a gap above.
-      const over = blankBefore && !blankAfter && /^\s*[^\s:.,!?]+(?:\s+[^\s:.,!?]+){0,2}\s*$/.test(line) && (STRONG_WORDS.test(plainWords(line)) || (!open && /^format(?:o|s)?$/.test(plainWords(line)) && ruleEvidence(lines[index + 1]) >= 1)) && plainWords(lines[index + 1]).length <= 90;
-      const heading = boxed ? null : headingOf(line, blankBefore && (blankAfter || over));
+      const over: boolean = blankBefore && !blankAfter && /^\s*[^\s:.,!?]+(?:\s+[^\s:.,!?]+){0,2}\s*$/.test(line) && (STRONG_WORDS.test(plainWords(line)) || (!open && /^format(?:o|s)?$/.test(plainWords(line)) && ruleEvidence(lines[index + 1]) >= 1)) && plainWords(lines[index + 1]).length <= 90;
+      const heading: Heading | null = boxed ? null : headingOf(line, blankBefore && (blankAfter || over));
       // A passage under a plain label has no heading to end it: it ends at
       // the first gap that is followed by running text.
       // A list under a label ("Counterpick Stages:") is over at the gap after
@@ -1135,21 +1146,21 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
       if (heading) {
         // A sentence set large ("Staff have final say in disputes.") is the
         // rule itself, and what follows it is whatever came next.
-        const sentence = /[a-z]\.$/.test(plainWords(heading.text)) && plainWords(heading.text).split(" ").length > 5;
+        const sentence: boolean = /[a-z]\.$/.test(plainWords(heading.text)) && plainWords(heading.text).split(" ").length > 5;
         // "Event Details & Format" heads a table of prize, date and format.
-        const mixed = MIXED_TITLE.test(plainWords(heading.text)) && !STRONG_WORDS.test(plainWords(heading.text));
-        const named = sentence ? null : ruleHeadingKind(heading.text, content);
+        const mixed: boolean = MIXED_TITLE.test(plainWords(heading.text)) && !STRONG_WORDS.test(plainWords(heading.text));
+        const named: AboutRuleSection["kind"] | null = sentence ? null : ruleHeadingKind(heading.text, content);
         // "Tournament Info and Rules" is the page's general text, whatever
         // else the heading says.
         const general = /\binfo(?:s|rmation|rmaci[oó]n|rmations)?\b/.test(plainWords(heading.text));
         // Such a heading that still says rules ("Rules and Registration") is
         // read strictly, like a box with such a title.
-        const strict = !open && !sentence && (named === null || ((mixed || general) && named === "rules")) && isMixedRulesTitle(heading.text) && heading.level <= 7;
+        const strict: boolean = !open && !sentence && (named === null || ((mixed || general) && named === "rules")) && isMixedRulesTitle(heading.text) && heading.level <= 7;
         if (open && named && SETTLED.test(plainWords(heading.text).replace(/:$/, ""))) {
           open.lines.push(line);
           continue;
         }
-        const kind = strict ? "rules" : (mixed || general) && named === "rules" ? null : named;
+        const kind: AboutRuleSection["kind"] | null = strict ? "rules" : (mixed || general) && named === "rules" ? null : named;
         // "Match Format: Best of three" on the lines straight under "Quick
         // Rules" is one of those rules, not the next passage.
         const lastKept = open ? [...open.lines].reverse().find((kept) => kept.trim()) : undefined;

@@ -102,14 +102,16 @@ scraper moved it, a public schedule entry's two links, and the session-less refr
 match rules in order with repeats left out, a rulebook, the read on a
 cen-sql from before the match rules column, each bubble's title, and which
 texts open folded; rules links and rules pictures from the page's own text:
-the pictures bubble, both through the outbound rules, a link the platform
+typed rules, the pictures bubble, both through the outbound rules, a link the platform
 already gives left out, "asked" by platform, and a tournament's first read,
 an organizer's edit and the links taken away), `rules-links` (the reader
 itself on the shapes stored About text has: a link by its own words or its
 line's, an address under a "Ruleset:" line, a picture by its caption, its
 box title or a lone row title, and what it must leave: forms, waivers,
 sign-ups, chat and video sites, "format" links, hidden HTML comments,
-uncaptioned pictures, and every rule written out as text), `markdown` (the Markdown renderer on the shapes stored
+uncaptioned pictures, and every rule written out as text), `rules-from-about` (the reader of typed rules: a titled
+box without its prizes and schedule, a rules title over something else, stage
+lists, other languages, a FACEIT description), `markdown` (the Markdown renderer on the shapes stored
 rules text has: a list under the line that introduces it, lists nested by
 tabs and spaces, tables with a heading row or a heading column, a table
 pasted as HTML, stars that are not italics, a 76 KB rulebook's render
@@ -1837,8 +1839,8 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   platform's rules field, and that text is already stored (`about_layout`,
   else `description`). Nothing is written to the database and no AI is
   involved: it is plain matching, so a new tournament has it from its first
-  read and an organizer's edit shows after the next refresh. It takes two
-  things, each of which says what it is in its own words:
+  read and an organizer's edit shows after the next refresh. It takes three
+  things:
   - **a link whose own text, or whose own line, names rules** (rules,
     ruleset, rulebook, stage list, code of conduct, and the same in the
     pages' other languages), as a card in a "Linked Rules" bubble
@@ -1860,21 +1862,32 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     bubble, `RuleSection.kind` `page` ("Rules" when it is the only set,
     else "Rules Pictures"). An uncaptioned picture is left, even under a
     rules heading.
-  - **Rules written out as text on the page are NOT read, on purpose.**
-    Telling a rules passage from the text around it was built and measured
-    over nine hand-labeled rounds (2026-12-27): about 9 pages in 100 showed
-    something that is not rules, each from a new cause, which is under the
-    owner's bar ("We really shouldn't be pushing anything that isn't near
-    100%"). Links and captioned pictures were measured as a set on about 160
-    pages that showed something, with none clearly wrong. Do not widen this
-    reader to passages without a new measurement that meets the bar. The
-    About section still shows the whole page.
-  - What it shows on about 12 in 100 start.gg pages and 4 in 100 FACEIT
-    descriptions is what it finds; a miss shows nothing, which is the safe
-    side.
+  - **Rules typed out as text on the page** ([lib/rules-from-about.ts](lib/rules-from-about.ts),
+    pure and import-free; since 2026-12-30), under the organizer's own
+    headings in the same `page` bubble ("Rules" when it is the only set,
+    else "Rules on the Tournament Page"). A first reader trusted the heading
+    alone and showed something that was not rules on about 9 pages in 100:
+    a passage had no end, so it ran on into prizes and schedules. This one
+    needs **two facts to agree**: a title (or a rulebook's own numbering)
+    that says rules, AND text holding what only rules hold (formats, stocks,
+    bans, disqualification). A titled box is split into its parts and the
+    parts about something else are left out. Untitled lines are taken only on
+    that evidence.
+    Measured on pages from organizers it had never seen, each read by hand:
+    86 start.gg pages with typed rules shown, none wrong, about 4 rulesets
+    missed; 31 FACEIT descriptions, none wrong, about 11 missed (the FACEIT
+    sample alone is too small to prove 95%). **The bar for changing it**
+    (owner: "We really shouldn't be pushing anything that isn't near 100%"):
+    a new sample from unseen organizers, 0 wrong in 59 or 1 in 93, and no
+    rule for a single organizer.
+    A passage the platform's rules field already holds is not shown twice.
+    Pictures inside a passage follow the caption rule above: one uncaptioned
+    picture under a "Ruleset" title in the test pages was an event banner.
+    The About section still shows the whole page.
+  - A miss shows nothing, which is the safe side.
 - **An empty Rules tab never says that no rules were posted.** The rules
   fields being empty does not mean the organizer has none: many write them
-  out on the page, which this site does not read as rules (above). A start.gg
+  out on the page in a way the reader above leaves. A start.gg
   or LeagueOS tournament that was asked (`rulesWereAsked`: `details_json` is
   stored, and the rules fields come in that same read) says "No rules to show
   here. Any the organizer posted are on the start.gg page", with the link. A

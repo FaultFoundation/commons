@@ -12,7 +12,8 @@
 // near to always as plain matching gets. So this takes only the two things
 // that say what they are in their own words:
 //   - a link whose own text names rules, or one with no words of its own (a
-//     bare address, "here") alone on a line that does; never one that names a
+//     bare address, "here") alone on a line that does, or alone right under a
+//     heading, a "Rules:" line or a box title that does; never one that names a
 //     waiver, a form, a schedule or a sign-up, or goes to a chat, video, social, payment
 //     or bracket site. A link with other words of its own is judged by those:
 //     in "[Rules](a) | [Schedule](b)" only the first is rules;
@@ -182,7 +183,7 @@ type FoundLink = { url: string; text: string };
     Pictures are not links. */
 function linksIn(line: string): FoundLink[] {
   const found: FoundLink[] = [];
-  let rest = line.replace(/!\[([^\]]*)\]\(\s*(https?:\/\/[^)\s]+)[^)]*\)/g, " ");
+  let rest = line.replace(/!\[([^\]]*)\]\(\s*(https?:\/\/[^)\s]+)[^)]*\)/g, " ").replace(/<img\b[^>]*>/gi, " ");
   const take = (pattern: RegExp, url: number, text: number | null) => {
     rest = rest.replace(pattern, (...groups: string[]) => {
       found.push({ url: groups[url].replace(/&amp;/g, "&").replace(/[.,;:!?)\]>'"]+$/, ""), text: text == null ? "" : groups[text] });
@@ -207,6 +208,17 @@ function linkLabel(link: FoundLink, line: string): string {
 function isUnnamed(link: FoundLink): boolean {
   const own = shownLabel(link.text);
   return !own || /^https?:/i.test(own) || GENERIC_LINK_TEXT.test(own.toLowerCase().replace(/[^\p{L} ]/gu, "").trim());
+}
+
+/** Whether a line is nothing but one link: an address, or "[here](…)". */
+function isOnlyLink(line: string): boolean {
+  const words = plainWords(line).replace(/[^\p{L} ]/gu, "").trim();
+  return !words || GENERIC_LINK_TEXT.test(words);
+}
+
+/** Whether a line is a heading: marked as one, or bold from end to end. */
+function isHeading(line: string): boolean {
+  return /^\s*(?:#{1,6}\s*[^#\s]|<h[1-6]\b)/i.test(line) || /^\s*(\*\*|__)(?:(?!\1).)+\1\s*$/.test(line);
 }
 
 /** Whether a link is to the rules: by its own words, or by its line's when it
@@ -259,10 +271,10 @@ export function ruleLinksFromAbout(layout: readonly AboutRulesRow[] | null | und
   const links = new Map<string, AboutRuleLink>();
   const pictures = new Map<string, AboutRulePicture>();
 
-  const addLink = (link: FoundLink, line: string, alone = true) => {
+  const addLink = (link: FoundLink, line: string, alone = true, title = line) => {
     if (!isRulesLink(link, line, alone)) return;
     const address = documentAddress(link.url);
-    if (!links.has(address)) links.set(address, { url: link.url, label: linkLabel(link, line), kind: linkKind(link.url) });
+    if (!links.has(address)) links.set(address, { url: link.url, label: linkLabel(link, title), kind: linkKind(link.url) });
   };
   const addPicture = (url: string, caption: string, link: string | null) => {
     if (!pictures.has(url)) pictures.set(url, { url, label: shownLabel(caption), link });
@@ -277,14 +289,17 @@ export function ruleLinksFromAbout(layout: readonly AboutRulesRow[] | null | und
           // A captioned picture on a line of its own, linked or not.
           const picture = /^\s*(?:<a\b[^>]*>\s*)?\[?!\[([^\]]+)\]\(\s*(https?:\/\/[^)\s]+)[^)]*\)(?:\]\([^)]*\))?\s*(?:<\/a>)?\s*$/.exec(line);
           if (picture && isRulesCaption(picture[1])) addPicture(picture[2], picture[1], null);
-          // "Read the rules:" on one line and the address alone on the next.
-          let context = line;
-          if (/^\s*https?:\/\/\S+\s*$/.test(line)) {
-            const before = lines.slice(0, index).reverse().find((earlier) => earlier.trim()) ?? "";
-            if (/:$/.test(plainWords(before)) && plainWords(before).length <= 90) context = `${before} ${line}`;
-          }
           const found = linksIn(line);
-          for (const link of found) addLink(link, context, found.length === 1);
+          // The rules named on one line and only the link on the next: "Read
+          // the rules:", a heading, or the title of the box.
+          let title = line;
+          if (found.length === 1 && isUnnamed(found[0]) && isOnlyLink(line)) {
+            const before = lines.slice(0, index).reverse().find((earlier) => earlier.trim());
+            const above = before ?? widget.title ?? (widgets.length === 1 ? row.title : null) ?? "";
+            const words = plainWords(above);
+            if (words.length <= 90 && (before === undefined || /:$/.test(words) || isHeading(before))) title = above;
+          }
+          for (const link of found) addLink(link, title === line ? line : `${title} ${line}`, found.length === 1, title);
         });
       } else if (widget.type === "img") {
         // Its own caption, its own box title, or the row's title when the

@@ -143,7 +143,7 @@ function htmlToMarkdown(source: string): string {
 
 // Tried left-to-right at each position: a backslash escape, ![img](url),
 // ***bold italic***, **bold** / __bold__, `code`, [text](url), *italic* /
-// _italic_, then a bare http(s) URL.
+// _italic_, a bare http(s) URL, then ~~struck out~~.
 //
 // Emphasis follows the usual flanking rules, so a marker that is not one
 // stays text: the footnote stars in "Hybrid*, Control* (*if necessary)" and
@@ -151,13 +151,14 @@ function htmlToMarkdown(source: string): string {
 const INLINE = new RegExp(
   [
     /(\\([\\`*_{}[\]()#+\-.!|>~&<]))/, // 1, 2
-    /(!\[([^\]]*?)\]\(([^)\s]+?)\))/, // 3, 4 alt, 5 url
+    /(!\[([^\]]{0,1000}?)\]\(([^)\s]+?)\))/, // 3, 4 alt, 5 url
     /(\*\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*\*)/, // 6, 7
     /(\*\*([\s\S]+?)\*\*|(?<![A-Za-z0-9_])__(?=\S)([\s\S]+?)(?<=\S)__(?![A-Za-z0-9_]))/, // 8, 9 | 10
     /(`([^`]+?)`)/, // 11, 12
-    /(\[([^\]]+?)\]\(([^)\s]+?)\))/, // 13, 14 label, 15 url
+    /(\[([^\]]{1,1000}?)\]\(([^)\s]+?)\))/, // 13, 14 label, 15 url
     /((?:(?<![A-Za-z0-9*])\*(?=[^\s*])|\*(?=[A-Za-z0-9]))([^*\n]+?)(?<=[^\s*])\*|(?<![A-Za-z0-9_])_(?=[^\s_])([^_\n]+?)(?<=[^\s_])_(?![A-Za-z0-9_]))/, // 16, 17 | 18
     /(https?:\/\/[^\s<)]+)/, // 19
+    /(~~(?=\S)([^\n~]{1,500}?)(?<=\S)~~)/, // 20, 21
   ]
     .map((part) => part.source)
     .join("|"),
@@ -249,6 +250,10 @@ function inline(text: string, inLink = false): ReactNode[] {
           </a>
         ),
       );
+    }
+    if (m[20]) {
+      // Struck out: a rule an organizer crossed out must not read as one.
+      out.push(<s key={key++}>{inline(m[21], inLink)}</s>);
     }
     rest = rest.slice(m.index + consumed);
   }

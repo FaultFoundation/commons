@@ -869,6 +869,45 @@ export const tournamentListCache = sqliteTable("tournament_list_cache", {
   leaseUntil: integer("lease_until", { mode: "timestamp_ms" }),
 });
 
+// The text of the rules documents tournaments link to (a Google Doc, a PDF, a
+// Word file, a FACEIT rules document), so the Rules tab can show them. One row
+// per DOCUMENT, not per tournament: many tournaments link the same one, and it
+// is saved and checked once for all of them. Which tournament links which
+// document is not stored here: that is read from the tournament's own rules
+// and page in cen-sql, another database, each time its page is drawn.
+//
+// Written only by lib/rulebooks/store.ts, when someone opens a tournament
+// page. A failed read leaves `body` and `read_at` as they were and only fills
+// `last_error`, so the last good text stays. `body` null = never read, or not
+// a document (an ordinary web page), which is remembered so it is not asked
+// for on every visit.
+export const linkedRulebooks = sqliteTable("linked_rulebooks", {
+  /** What names the document (lib/rulebooks/address.ts): `gdoc:<id>`,
+      `gpub:<id>`, `drive:<id>`, `faceit:<id>` or `file:<address>`. */
+  id: text("id").primaryKey(),
+  /** The document's own name, where the file gives one. */
+  title: text("title"),
+  /** Markdown, made from the file by lib/rulebooks/. */
+  body: text("body"),
+  /** How many pictures the document holds that `body` does not. */
+  pictures: integer("pictures").notNull().default(0),
+  /** Reader version and hash of the file `body` was made from. */
+  fingerprint: text("fingerprint"),
+  /** The site's own version tag for the file, sent back on the next check. */
+  etag: text("etag"),
+  /** When `body` last became a different text. */
+  changedAt: integer("changed_at", { mode: "timestamp_ms" }),
+  /** When the file was last read and matched `body`. */
+  readAt: integer("read_at", { mode: "timestamp_ms" }),
+  /** When it was last asked for, whatever came of it. */
+  checkedAt: integer("checked_at", { mode: "timestamp_ms" }),
+  /** Why the last check got no text (RulebookFailure); null when it did. */
+  lastError: text("last_error"),
+  /** Held until this instant by whichever request is reading the file. */
+  leaseUntil: integer("lease_until", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+});
+
 // A member's individual matches on a connected external platform (FACEIT /
 // start.gg / Challonge), for the pending personal calendar. These are flat,
 // per-user schedule rows the calendar reads — populated by the schedule sync

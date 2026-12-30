@@ -127,7 +127,10 @@ driven against a fake window and a fake Google tag), `short-links` (every form o
 each one resolves to as the analytics rules read them, and that none can fail or lead off the site), `weekly` (the Weekly Roundup's upload-date bucketing on Eastern
 days and the `/weekly/` public-path entry), `tournament-status` (external status
 derivation, including the Cancelled state, upload-date precedence, and a
-missing tournament told apart from an unreachable cen-sql), `outbound-links`
+missing tournament told apart from an unreachable cen-sql), `rulebooks` (linked rules documents: which links are documents, what each kind of
+file becomes, misplaced list numbers, why a read has no text, redirects kept
+off private addresses, disguised text, one read for many visitors, the last
+good text kept, and where the text lands on the tab), `outbound-links`
 (a link's standing as listed, unlisted or blocked: lookalike domains,
 credentials in an address, shorteners; what the Markdown renderer does with
 each, including the description that was live; and which clicks the
@@ -746,7 +749,7 @@ has no dotted URL, so the main matcher covers it.
   `SNAPSHOT_TTL_MS` window on one shared row, exactly as `/t/<id>/` and its poll
   route always have. Register becomes "Sign in to register"
   (only while registration is open), Follow becomes "Sign in to follow", and the
-  rail shows "Sign in". All three are one client
+  rail's foot is empty. Both links are one client
   [SignInLink](components/auth/SignInLink.tsx), which returns to `usePathname()`
   through `withNext` — client-side because the shell doesn't re-render on
   navigation, so a server-built `next` would go stale. Claim, Edit,
@@ -1823,7 +1826,7 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   fields, so a text already shown is left out (`tournamentRules` compares
   trimmed text across all three levels).
 - **One bubble for each set of rules** (`RuleSection`, its `kind` is
-  `tournament | event | match | rulebook`; the title is `ruleSectionTitle`,
+  `tournament | event | match | rulebook | page | document`; the title is `ruleSectionTitle`,
   [tournament-view-shared.ts](components/dashboard/tournaments/tournament-view-shared.ts)).
   A page with one set has one bubble titled "Rules"; with several they are
   "Tournament Rules", "Rules: {event}", "Match Rules" (with the event's name
@@ -1848,14 +1851,17 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     one is dropped. Never a form, a waiver, a sign-up, results, or a chat,
     video, social, payment or bracket site. A link's line speaks for it only
     when it has no words of its own (a bare address, "here") and is the only
-    link there: in "[Rules](a) | [Merch](b)" only the first is rules.
+    link there: in "[Rules](a) | [Merch](b)" only the first is rules. When
+    the line is nothing but that link, the line above speaks for it if it is
+    a heading, bold from end to end, or ends in a colon; with nothing above,
+    the box's title does. (2026-12-30, measured on the 3,489 stored pages
+    that have a link and a rules word: 15 more addresses on 31 pages, all
+    rules, none lost.)
     Measured on about 7,600 stored pages (2026-12-28): 865 links, the five that
     were a schedule, a draft sheet or a store page gone, and two real
-    rulesets whose own words name only the game missed. **A link is shown as
-    a link**:
-    the linked document is not opened or copied (owner, 2026-12-27, put
-    off), so a document the organizer changes or deletes is never stale
-    here.
+    rulesets whose own words name only the game missed. A link to a
+    document is also opened, and its text shown in the link's place (next
+    bullet); a link to an ordinary web page stays a card.
   - **a picture whose own caption names rules** (or its box's title, or the
     row's title when the picture is alone in the row): the stage list or
     ruleset graphic, drawn under its caption through `outboundImage` in one
@@ -1971,9 +1977,38 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   this. Bold is drawn at weight 700 in rules text only (`.ff-rules__text
   strong`): the body is weight 300 and the browser's "bolder" over that is
   invisible; About was left as it was.
-- **The Rules tab on a FACEIT tournament says "Check on FACEIT"**: its keyed
-  API returns no rules text for a championship (`/rules/{rules_id}` is 404;
-  checked 2026-12-25), and only that API is read.
+- **Linked rules documents are read and shown on the Rules tab**
+  ([lib/rulebooks/](lib/rulebooks/), owner, 2026-12-30: "what we want is the
+  text and the formatting", and "it's really the on-demand page click for
+  live, up-to-date information that's most important"). A Google Doc, a
+  Google Drive file, a PDF, a Word file and a FACEIT rules document
+  (`details_json.rules_id`, FACEIT's public rules address, no key) are turned
+  into markdown by plain code, no AI, and drawn by the Markdown renderer.
+  - **The check runs when the page opens, never on a timer.** The page draws
+    at once from the saved copy; `RulebookCheck` then POSTs
+    `/api/tournaments/external/<id>/rulebooks`, the loading bar shows, and the
+    page is drawn again only when the saved text is now different.
+  - **One row per document** (`linked_rulebooks`, website-sql), read at most
+    once in 30 seconds however many visitors or tournaments ask (a lease in
+    the row). **A failed read keeps the last good text** and the tab says when
+    it last matched. A document never read stays the link it was.
+  - **Which documents** is one pure function, `ruleDocuments`
+    (lib/rulebooks/tournament-rules.ts), used by the page and by the route, so
+    the route can only read what a stored tournament names. The request never
+    carries an address.
+  - **The files are strangers'.** Redirects are followed by hand and every
+    step goes through the outbound link rules; time, size and length are
+    capped; the result is text for a renderer that sets no HTML. A document
+    whose words mix two alphabets' letters is not copied (`isDisguised`): one
+    FACEIT rules document was a phishing text written that way.
+  - **No handling for one organizer** (owner, 2026-12-30). A rule here is about
+    a kind of file. Raise `READER_VERSION` (read.ts) when a reader's output
+    changes, or saved copies keep the old text until their file changes.
+  - Not carried over: pictures (the tab says so), and multi-level numbers
+    ("1.1", "a.") in Google Docs, which come as nested 1, 2, 3.
+- **The Rules tab on a FACEIT tournament says "Check on FACEIT"** only while
+  its rules document has not been read. The keyed API has no rules text
+  (`/rules/{rules_id}` is 404; checked 2026-12-25).
 - **A prize pool is never read from a title or a description.** "$1000 Pot
   Bonus" in a name is not start.gg's prize field (which that organizer left
   off), and a title's "$5 entry" would read as a prize.
@@ -3007,7 +3042,7 @@ The full description is in
 what will bite:
 
 - **The site header owns navigation on a phone.** The bar is the logo, the
-  page's name as the menu button and a person icon; the menu is one bubble
+  page's name as the menu button and, signed in, the avatar; the menu is one bubble
   under it (`PhoneMenu` in [components/MainNav.tsx](components/MainNav.tsx)).
   The portal's tab list is `PORTAL_NAV` in
   [lib/nav-shared.ts](lib/nav-shared.ts), read by both the rail

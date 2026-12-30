@@ -30,15 +30,15 @@ export const metadata: Metadata = {
 /**
  * The Esports Commons landing page — the front door for members. Static by
  * design (no session read, so it stays cacheable and off the Worker CPU
- * budget); the hero swaps signed-in vs signed-out CTAs with the same pre-paint
- * `data-auth` attribute the header uses (.ff-auth-when-in / .ff-auth-when-out),
+ * budget); the hero adds the signed-in "Open the Esports Commons" button with
+ * the same pre-paint `data-auth` attribute the header uses (.ff-auth-when-in),
  * never a per-request render. All styling is §15 of styles/theme.css.
  *
- * The signed-out pair is load-bearing, not decoration: the header deliberately
- * carries NO signed-out control (see HeaderAuthButton), so this hero is the
- * only sign-in affordance on the front door. Removing it leaves a logged-out
- * visitor with no way in — which is exactly what happened when it was dropped
- * in 255aaa0. If the hero CTAs are ever restyled, keep both branches.
+ * The hero offers Browse Tournaments and no way to sign in, on purpose (Oscar,
+ * December 2026): nothing a visitor comes for needs an account, so the page
+ * doesn't ask for one. The accounts still work, and /login/ is still the way
+ * in for the people who have one; it just isn't advertised here, in the site
+ * header or in the portal rail.
  *
  * Every section is a BUBBLE (.ff-home-bubble), matching the portal's card
  * vocabulary — see docs/dashboard-guide.md. The landing page can't use the
@@ -173,26 +173,21 @@ export default function CommonsPage() {
             </h1>
             <p className="ff-home-hero__lede">
               The Esports Commons reads Challonge, FACEIT, start.gg, LeagueOS, and
-              Discord into one feed, so your matches, your record, and your
-              team&rsquo;s schedule live together with no tabs, no spreadsheets,
-              and no missed check-ins.
+              Discord into one feed, so every match, result, and schedule lives
+              together with no tabs, no spreadsheets, and no missed{" "}
+              <span style={{ whiteSpace: "nowrap" }}>check-ins.</span>
             </p>
 
-            <div className="ff-home-hero__cta ff-auth-when-out">
-              <a className="ff-btn ff-btn--accent" href="/login/">
-                Log in to the Esports Commons
+            <div className="ff-home-hero__cta">
+              <a className="ff-btn ff-btn--accent" href="/tournaments/">
+                Browse Tournaments
               </a>
-              <a className="ff-btn ff-btn--outline" href="/signup/">
-                Create an account
-              </a>
-            </div>
-            <div className="ff-home-hero__cta ff-auth-when-in">
-              <a className="ff-btn ff-btn--accent" href="/home/">
+              <a className="ff-btn ff-btn--outline ff-auth-when-in" href="/home/">
                 Open the Esports Commons
               </a>
             </div>
 
-            <p className="ff-home-hero__note">Free for everyone</p>
+            <p className="ff-home-hero__note">Free for everyone, no account needed</p>
           </div>
 
           <div className="ff-home-shot ff-home-shot--hero">
@@ -245,9 +240,6 @@ export default function CommonsPage() {
               </li>
             ))}
           </ul>
-          <a className="ff-btn ff-btn--outline ff-home-browse__all" href="/tournaments/">
-            Browse all tournaments →
-          </a>
         </div>
       </section>
 

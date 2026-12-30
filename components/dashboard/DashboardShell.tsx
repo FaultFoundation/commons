@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
 
-import { SignInLink } from "@/components/auth/SignInLink";
 import { SignOutButton } from "@/components/auth/SignOutButton";
 import { LoadingBubble } from "@/components/PageLoading";
 import { DashboardNav } from "@/components/dashboard/DashboardNav";
@@ -84,8 +83,8 @@ async function resolveDensity(userId: string | null): Promise<Density> {
 }
 
 /**
- * Shared shell for the member portal: sidebar rail (nav + sign out, or sign in
- * on the public portal pages) beside the page content, inside the regular
+ * Shared shell for the member portal: sidebar rail (nav, and sign out for
+ * a member) beside the page content, inside the regular
  * site header/footer. On a phone the rail is not shown: the site header's menu
  * (components/MainNav.tsx) is the navigation there, from the same tab list.
  * Member routes share this through app/(dashboard)/layout.tsx. The frame and
@@ -139,9 +138,12 @@ export async function DashboardShell({
             activeChild={activeChild}
             adminLocked={adminLocked}
           />
-          <div className="ff-dash__foot">
-            {userId ? <SignOutButton /> : <SignInLink />}
-          </div>
+          {/* Nothing here signed out: a visitor isn't asked to sign in. */}
+          {userId ? (
+            <div className="ff-dash__foot">
+              <SignOutButton />
+            </div>
+          ) : null}
         </DashboardRail>
         <div className="ff-dash__content">
           <LoadingBubble />

@@ -224,9 +224,10 @@ export function formatDateRange(
 
 /** One set of rules as the Rules tab draws it (`RuleSection`,
     lib/external-tournaments.ts): the tournament's own, one event's, one
-    event's match rules, or a rulebook the tournament points at. */
+    event's match rules, a rulebook the tournament points at, or a document
+    its page links to. */
 export type RuleSectionView = {
-  kind: "tournament" | "event" | "match" | "rulebook" | "page";
+  kind: "tournament" | "event" | "match" | "rulebook" | "page" | "document";
   title: string | null;
   text: string;
   parts?: readonly { text?: string }[];
@@ -246,6 +247,8 @@ export function ruleSectionTitle(section: RuleSectionView, all: readonly RuleSec
     if (all.length === 1) return "Rules";
     return section.parts?.some((part) => part.text) ? "Rules on the Tournament Page" : "Rules Pictures";
   }
+  // A linked document goes by the words of its link.
+  if (section.kind === "document") return section.title ?? "Rules";
   if (section.kind === "rulebook") return section.title ?? (all.length === 1 ? "Rules" : "Rulebook");
   if (section.kind === "match") {
     const several = all.filter((other) => other.kind === "match").length > 1;

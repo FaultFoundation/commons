@@ -1,0 +1,400 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
+import { deflateRawSync, deflateSync } from "node:zlib";
+import ts from "typescript";
+import { drizzle } from "drizzle-orm/d1";
+
+// Linked rules documents (lib/rulebooks/): which links are documents, what
+// each kind of file becomes, what a failed read leaves alone, that a file is
+// read once however many visitors ask, and where the text lands on the tab.
+const require = createRequire(import.meta.url);
+const root = resolve(import.meta.dirname, "..");
+
+function loader(mocks = {}, globals = {}) {
+  const modules = new Map();
+  return function load(id) {
+    if (id in mocks) return mocks[id];
+    if (!id.startsWith("@/")) return require(id);
+    if (modules.has(id)) return modules.get(id);
+    const path = resolve(root, id.slice(2) + ".ts");
+    const code = ts.transpileModule(readFileSync(path, "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const exports = {};
+    modules.set(id, exports);
+    runInNewContext(
+      code,
+      {
+        exports, require: load, Date, URL, URLSearchParams, Request, Response, Headers, AbortSignal, TextDecoder, TextEncoder, Uint8Array, ArrayBuffer, DataView,
+        Blob, DecompressionStream, crypto, setTimeout, clearTimeout, Error, console: { ...console, error() {} }, ...globals,
+      },
+      { filename: path },
+    );
+    return exports;
+  };
+}
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const eq = (actual, expected, ...message) => assert.deepEqual(plain(actual), plain(expected), ...message);
+const load = loader();
+
+const DOC = "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd/edit?usp=sharing";
+const DOC_ID = "gdoc:1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd";
+
+test("one document has one id, whichever way it is linked, and a page or a picture has none", () => {
+  const { rulebookAddress, faceitRulebookId } = load("@/lib/rulebooks/address");
+  assert.equal(rulebookAddress(DOC).id, DOC_ID);
+  assert.equal(rulebookAddress(DOC.replace("/edit?usp=sharing", "/preview#heading=h.1")).id, DOC_ID);
+  assert.equal(rulebookAddress("https://example.org/rules.pdf").kind, "file");
+  assert.equal(rulebookAddress("https://example.org/stages.png"), null);
+  assert.equal(rulebookAddress("https://docs.google.com/forms/d/e/1abc/viewform"), null);
+  assert.equal(rulebookAddress("not an address"), null);
+  assert.equal(faceitRulebookId("DC59B3BA-4857-42dd-8451-1a713deee999"), "faceit:dc59b3ba-4857-42dd-8451-1a713deee999");
+  for (const bad of [null, "", "../x", 7]) assert.equal(faceitRulebookId(bad), null);
+});
+
+test("Google's markdown: headings, no pictures, no dead links inside the document", () => {
+  const { googleMarkdown } = load("@/lib/rulebooks/google-markdown");
+  const { text, pictures } = googleMarkdown(
+    "# **Ruleset** {#ruleset}\n\n[Stages](#stages)\n\n**![][image1]**\n\nBring **a controller**.\n\n| Game | Stocks |\n| :---- | :---- |\n| Melee | 4 |\n\n[image1]: <data:image/png;base64,AAAA>",
+  );
+  assert.equal(pictures, 1);
+  assert.match(text, /^# Ruleset$/m);
+  assert.match(text, /^Stages$/m);
+  assert.match(text, /Bring \*\*a controller\*\*\./);
+  assert.match(text, /\| Melee \| 4 \|/);
+  assert.doesNotMatch(text, /image1|base64|#stages|\*\*\*\*/);
+});
+
+test("a numbered item goes back to the list its number belongs to, and nothing else moves", () => {
+  const { straightenLists } = load("@/lib/rulebooks/lists");
+  assert.equal(
+    straightenLists("1. Type\n   2. Set Length\n      Best of 3\n\n   3. Procedure\n1. Pick\n2. Strike\n   1. One stage\n   2. Two stages\n3. Play\n\n   4. Agreement\n      Both agree"),
+    "1. Type\n2. Set Length\n   Best of 3\n\n3. Procedure\n   1. Pick\n   2. Strike\n      1. One stage\n      2. Two stages\n   3. Play\n\n4. Agreement\n   Both agree",
+  );
+  // A later number under a bullet is a list of its own.
+  assert.equal(straightenLists("- Stocks: 4\n- Pause: off\n        3. Stage List"), "- Stocks: 4\n- Pause: off\n\n3. Stage List");
+  for (const right of ["1. a\n   1. b\n   2. c\n2. d\n   - e\n   - f\n3. g", "- a\n  - b\n- c", "1. a\n\ntext\n\n1. b\n2. c", "- a\n   1. b\n   2. c", "1. a\n   2) b\n2. c"]) {
+    assert.equal(straightenLists(right), right);
+  }
+});
+
+test("a published Google Doc keeps its list numbers and its real link addresses", () => {
+  const { publishedDoc } = load("@/lib/rulebooks/published-doc");
+  const { text } = publishedDoc(
+    '<html><head><title>Rulebook</title></head><body><div id="contents"><style>.c1{font-weight:700}</style><div class="doc-content"><h2><span>Teams</span></h2><ol class="lst-kix_a-0 start" start="1"><li><span>Four players</span></li></ol><p><span class="c1">Note</span></p><ol class="lst-kix_a-0"><li><span><a href="https://www.google.com/url?q=https://example.org/x&amp;sa=D">Form</a></span></li></ol></div></div></body></html>',
+  );
+  assert.match(text, /^## Teams$/m);
+  assert.match(text, /^1\. Four players$/m);
+  assert.match(text, /\*\*Note\*\*/);
+  assert.match(text, /^2\. \[Form\]\(https:\/\/example\.org\/x\)$/m);
+});
+
+/** A zip of these files, as Word writes one. */
+function zip(files) {
+  const locals = [];
+  const central = [];
+  let at = 0;
+  for (const [name, body] of Object.entries(files)) {
+    const data = deflateRawSync(Buffer.from(body));
+    const sizes = Buffer.alloc(12);
+    sizes.writeUInt32LE(data.length, 4);
+    sizes.writeUInt32LE(Buffer.byteLength(body), 8);
+    const names = Buffer.alloc(4);
+    names.writeUInt16LE(name.length, 0);
+    const local = Buffer.concat([Buffer.from("504b0304140000000800" + "00000000", "hex"), sizes, names, Buffer.from(name), data]);
+    const offset = Buffer.alloc(4);
+    offset.writeUInt32LE(at);
+    central.push(Buffer.concat([Buffer.from("504b01021400140000000800" + "00000000", "hex"), sizes, names, Buffer.alloc(10), offset, Buffer.from(name)]));
+    locals.push(local);
+    at += local.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.write("504b0506", 0, "hex");
+  end.writeUInt16LE(central.length, 8);
+  end.writeUInt16LE(central.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(at, 16);
+  return new Uint8Array(Buffer.concat([...locals, directory, end]));
+}
+
+test("a Word file: heading, bold, table, and deleted text stays deleted", async () => {
+  const { wordFile } = load("@/lib/rulebooks/word");
+  const p = (text, props = "") => `<w:p>${props}<w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+  const made = await wordFile(
+    zip({
+      "word/document.xml": `<w:document><w:body>${p("Conduct", '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>')}<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>No smoking</w:t></w:r><w:del><w:r><w:delText>old rule</w:delText></w:r></w:del></w:p><w:tbl><w:tr><w:tc>${p("Tier")}</w:tc><w:tc>${p("Prize")}</w:tc></w:tr><w:tr><w:tc>${p("1")}</w:tc><w:tc>${p("50")}</w:tc></w:tr></w:tbl></w:body></w:document>`,
+      "word/styles.xml": '<w:styles><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>',
+    }),
+  );
+  assert.match(made.text, /^# Conduct$/m);
+  assert.match(made.text, /\*\*No smoking\*\*/);
+  assert.match(made.text, /\| Tier \| Prize \|/);
+  assert.doesNotMatch(made.text, /old rule/);
+});
+
+const reader = (fetch) => loader({}, { fetch })("@/lib/rulebooks/read");
+const answer = (body, init) => async () => new Response(body, init);
+
+test("a read says why it has no text, and an unchanged file is `same`", async () => {
+  const good = reader(answer("# Rules\n\nBe kind.", { headers: { "content-disposition": "attachment; filename*=UTF-8''My%20Rules.md" } }));
+  const first = await good.readRulebook(DOC_ID);
+  assert.equal(first.status, "text");
+  assert.equal(first.title, "My Rules");
+  eq(await good.readRulebook(DOC_ID, first), { status: "same" });
+  const reason = async (id, fetch) => (await reader(fetch).readRulebook(id)).reason;
+  assert.equal(await reason(DOC_ID, answer("", { status: 410 })), "gone");
+  assert.equal(await reason(DOC_ID, answer("", { status: 401 })), "not_shared");
+  assert.equal(await reason(DOC_ID, answer("", { status: 429 })), "busy");
+  assert.equal(await reason(DOC_ID, answer("", { status: 500 })), "unreachable");
+  assert.equal(await reason(DOC_ID, answer("<!doctype html><p>Sign in</p>")), "not_shared");
+  assert.equal(await reason(DOC_ID, answer("  \n ")), "no_text");
+  assert.equal(await reason("file:https://example.org/rules", answer("<html><p>page</p></html>")), "not_document");
+  assert.equal(await reason("file:https://example.org/r.pdf", answer("x", { headers: { "content-length": "99000000" } })), "too_large");
+  assert.equal(await reason(DOC_ID, async () => { throw new Error("down"); }), "unreachable");
+});
+
+test("redirects: a short link to a Google Doc is read as one, and none leads inside or to a sign-in", async () => {
+  const asked = [];
+  const to = (location) => reader(async (url) => {
+    asked.push(String(url));
+    return asked.length === 1 ? new Response(null, { status: 302, headers: { location } }) : new Response("# Rules\n\nPlay fair.");
+  });
+  assert.equal((await to(DOC).readRulebook("file:https://bit.ly/rules")).status, "text");
+  assert.match(asked[1], /\/export\?format=md/);
+  for (const [location, reason] of [
+    ["http://127.0.0.1/admin", "not_document"],
+    ["http://169.254.169.254/latest/", "not_document"],
+    ["https://user:pass@example.org/r.pdf", "not_document"],
+    ["https://accounts.google.com/v3/signin", "not_shared"],
+  ]) {
+    asked.length = 0;
+    assert.equal((await to(location).readRulebook("file:https://bit.ly/rules")).reason, reason, location);
+    assert.equal(asked.length, 1, "never asked for");
+  }
+});
+
+test("text disguised with another alphabet's letters is not copied; two languages side by side are", () => {
+  const { isDisguised } = load("@/lib/rulebooks/read");
+  assert.equal(isDisguised("VЕRIFIСАTIOН: соmрlеte thе vеrifiсаtiоn аt оur sitе to rеceive yоur skins"), true);
+  assert.equal(isDisguised("Правила турнира CS2: играть честно. Rules of the tournament: play fair on FACEIT."), false);
+});
+
+function store(read) {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(readFileSync(resolve(root, "drizzle/0028_linked_rulebooks.sql"), "utf8"));
+  const statement = (sql, args = []) => ({
+    bind: (...next) => statement(sql, next),
+    all: async () => ({ results: sqlite.prepare(sql).all(...args), success: true, meta: {} }),
+    run: async () => ({ results: [], success: true, meta: sqlite.prepare(sql).run(...args) }),
+    raw: async () => sqlite.prepare(sql).setReturnArrays?.(true) ?? sqlite.prepare(sql).all(...args).map((row) => Object.values(row)),
+  });
+  const db = drizzle({ prepare: (sql) => statement(sql) });
+  return {
+    sqlite,
+    ...loader({ "@/lib/db": { getDb: () => db }, "@/lib/rulebooks/read": { readRulebook: read } })("@/lib/rulebooks/store"),
+    row: (id) => sqlite.prepare("SELECT * FROM linked_rulebooks WHERE id = ?").get(id),
+    age: () => sqlite.exec("UPDATE linked_rulebooks SET checked_at = checked_at - 60000"),
+  };
+}
+const text = (body, fingerprint = body) => ({ status: "text", title: "Rules", text: body, pictures: 0, fingerprint, etag: null });
+
+test("a changed file changes the version, a failed read keeps the last good text", async () => {
+  let next = text("one");
+  let reads = 0;
+  const s = store(async () => ((reads += 1), next));
+  const v1 = await s.checkRulebooks(["a:1"]);
+  assert.equal(s.row("a:1").body, "one");
+  assert.equal(await s.checkRulebooks(["a:1"]), v1);
+  assert.equal(reads, 1, "not asked again while fresh");
+  s.age();
+  next = { status: "same" };
+  assert.equal(await s.checkRulebooks(["a:1"]), v1);
+  s.age();
+  next = text("one", "new export of the same words");
+  assert.equal(await s.checkRulebooks(["a:1"]), v1);
+  s.age();
+  const readAt = s.row("a:1").read_at;
+  next = { status: "failed", reason: "unreachable" };
+  assert.notEqual(await s.checkRulebooks(["a:1"]), v1);
+  assert.equal(s.row("a:1").body, "one");
+  assert.equal(s.row("a:1").read_at, readAt);
+  assert.equal((await s.savedRulebooks(["a:1"])).get("a:1").failing, true);
+  s.age();
+  next = text("two");
+  await s.checkRulebooks(["a:1"]);
+  assert.equal(s.row("a:1").body, "two");
+  assert.equal(s.row("a:1").last_error, null);
+  assert.equal(reads, 5);
+});
+
+test("visitors arriving together share one read, and a web page is not asked for on every visit", async () => {
+  let reads = 0;
+  const s = store(async (id) => {
+    reads += 1;
+    await new Promise((done) => setTimeout(done, 20));
+    return id === "page" ? { status: "failed", reason: "not_document" } : text("shared");
+  });
+  const versions = await Promise.all([s.checkRulebooks(["doc", "page"]), s.checkRulebooks(["doc", "page"]), s.checkRulebooks(["doc", "page"])]);
+  assert.equal(reads, 2);
+  assert.equal(new Set(versions).size, 1);
+  s.age();
+  await s.checkRulebooks(["page"]);
+  assert.equal(reads, 2);
+});
+
+test("with no table the page still draws, with its links", async () => {
+  const s = store(async () => text("x"));
+  s.sqlite.exec("DROP TABLE linked_rulebooks");
+  assert.equal((await s.savedRulebooks(["a:1"])).size, 0);
+  await assert.rejects(s.checkRulebooks(["a:1"]));
+});
+
+test("the text takes its link's place on the Rules tab, once", () => {
+  const { ruleDocuments, withSavedRules } = load("@/lib/rulebooks/tournament-rules");
+  const saved = (rows) => new Map(rows.map((row) => [row.id, { title: null, pictures: 0, changedAt: 1, readAt: 5, failing: false, ...row }]));
+  const place = (platform, links, rows, faceit = null) => {
+    const documents = ruleDocuments(platform, links, faceit);
+    return withSavedRules(platform, { sections: [], links }, documents, saved(rows));
+  };
+  const link = { url: DOC, label: "Full ruleset is HERE.", kind: "gdoc" };
+  // Not read yet: the link stays.
+  eq(place([], [link], []), { rules: [], links: [link] });
+  const read = place([], [link], [{ id: DOC_ID, text: "Be kind", title: "Our_Rules" }]);
+  eq(read.links, []);
+  eq(read.rules, [{ kind: "document", title: "Our Rules", text: "Be kind", document: { url: DOC, pictures: 0, lastMatched: null } }]);
+  // A LeagueOS rulebook that is only a link keeps its name and gains the text.
+  const book = { kind: "rulebook", title: "Fall Rulebook", text: `[Fall Rulebook](${DOC})` };
+  const filled = place([book], [link], [{ id: DOC_ID, text: "Be kind", failing: true }]).rules;
+  assert.equal(filled.length, 1);
+  assert.equal(filled[0].title, "Fall Rulebook");
+  assert.equal(filled[0].document.lastMatched, 5);
+  eq(place([book], [], []).rules, [book]);
+  // The same words already on the tab are not repeated, nor is the link.
+  const typed = { kind: "tournament", title: null, text: "Be kind" };
+  eq(place([typed], [link], [{ id: DOC_ID, text: "Be kind" }]), { rules: [typed], links: [] });
+  // FACEIT's own document is the tournament's rules.
+  const rulesId = "2874b206-4720-417f-aa7a-877c23364e80";
+  const faceit = { rulesId, url: "https://www.faceit.com/en/championship/x" };
+  assert.equal(place([], [], [{ id: `faceit:${rulesId}`, text: "Rules" }], faceit).rules[0].kind, "tournament");
+});
+
+/** A line of a PDF: [text, left edge] pairs at one height. */
+const line = (y, ...cells) => cells.map(([text, x]) => ({ text, x, y, width: text.length * 5.5, size: 11, bold: false, italic: false, href: null }));
+
+test("a PDF table keeps its empty cells, so a value stays under its own column", () => {
+  const { pdfText } = load("@/lib/rulebooks/pdf");
+  const text = pdfText([{ height: 800, pieces: [
+    ...line(600, ["Stage", 215], ["Port 1", 298], ["Port 2", 352], ["Port 3", 406], ["Port 4", 460]),
+    ...line(583, ["Final Destination", 180], ["X", 310], ["X", 364]),
+    ...line(566, ["Dream Land 64", 180], ["X", 364], ["X", 472]),
+    ...line(549, ["Battlefield", 180], ["X", 418], ["X", 472]),
+  ] }]);
+  assert.match(text, /\| Stage \| Port 1 \| Port 2 \| Port 3 \| Port 4 \|/);
+  assert.match(text, /\| Final Destination \| X \| X \|\s+\|\s+\|/);
+  assert.match(text, /\| Dream Land 64 \|\s+\| X \|\s+\| X \|/);
+  assert.match(text, /\| Battlefield \|\s+\|\s+\| X \| X \|/);
+});
+
+test("two lines of a PDF that only have a wide space in them are not a table", () => {
+  const { pdfText } = load("@/lib/rulebooks/pdf");
+  const text = pdfText([{ height: 800, pieces: [
+    ...line(600, ["2.2.4 Raleigh", 72], ["Major In-Person Event Format", 190]),
+    ...line(585, ["The Raleigh", 72], ["Major begins with a Swiss Stage", 165]),
+  ] }]);
+  assert.doesNotMatch(text, /\|/);
+});
+
+test("a Word file keeps its text boxes and the numbers Word writes", async () => {
+  const { wordFile } = load("@/lib/rulebooks/word");
+  const p = (text, props = "") => `<w:p><w:pPr>${props}</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  const at = (level) => `<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="5"/></w:numPr>`;
+  const box = (text) => `<w:txbxContent>${p(text)}</w:txbxContent>`;
+  const made = await wordFile(zip({
+    "word/document.xml": `<w:document><w:body><w:p><w:r><mc:AlternateContent><mc:Choice><w:drawing>${box("No coaching")}</w:drawing></mc:Choice><mc:Fallback><w:pict>${box("No coaching")}</w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>${p("Conduct", '<w:pStyle w:val="H"/>' + at(0))}${p("Be on time", at(1))}${p("Be kind", at(1))}${p("By style", '<w:pStyle w:val="N"/>')}</w:body></w:document>`,
+    "word/styles.xml": '<w:style w:styleId="H"><w:name w:val="heading 1"/></w:style><w:style w:styleId="N"><w:name w:val="List Number"/><w:pPr><w:numPr><w:numId w:val="5"/></w:numPr></w:pPr></w:style>',
+    "word/numbering.xml": '<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%1.%2"/></w:lvl></w:abstractNum><w:num w:numId="5"><w:abstractNumId w:val="1"/></w:num>',
+  }));
+  assert.equal(made.text.match(/No coaching/g).length, 1);
+  assert.match(made.text, /^# 1\. Conduct$/m);
+  assert.match(made.text, /- 1\.a Be on time/);
+  assert.match(made.text, /- 1\.b Be kind/);
+  assert.match(made.text, /^2\. By style$/m);
+});
+
+test("a file built to use up memory or time is refused", async () => {
+  const { readMarkup } = load("@/lib/rulebooks/markup");
+  const started = Date.now();
+  for (const _event of readMarkup("<!".repeat(200_000))) assert.fail("no event in broken markup");
+  for (const _event of readMarkup(`<a b="${"<a ".repeat(100_000)}`)) assert.fail("no event in broken markup");
+  assert.ok(Date.now() - started < 1000);
+
+  const { pdfPages } = loader({ unpdf: { getDocumentProxy: () => assert.fail("the file was opened") } })("@/lib/rulebooks/pdf-file");
+  const packed = deflateSync(Buffer.alloc(60 * 1024 * 1024, 32));
+  const file = Buffer.concat([Buffer.from("%PDF-1.4\n1 0 obj <</Filter/FlateDecode>>stream\n"), packed, Buffer.from("\nendstream")]);
+  assert.ok(file.length < 100_000);
+  await assert.rejects(pdfPages(new Uint8Array(file)), /too_large/);
+
+  const { wordFile } = load("@/lib/rulebooks/word");
+  const half = " ".repeat(7 * 1024 * 1024);
+  await assert.rejects(wordFile(zip({ "word/document.xml": half, "word/styles.xml": half })), /too_large/);
+});
+
+test("a Google Doc shared by a Drive link is read as a Doc", async () => {
+  const id = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd";
+  const asked = [];
+  const { readRulebook } = loader({}, {
+    fetch: async (url) => {
+      asked.push(url);
+      return url.includes("/export?format=md") ? new Response("# Rules\n\nBe on time.", { headers: { "content-type": "text/markdown" } }) : new Response("", { status: 404 });
+    },
+  })("@/lib/rulebooks/read");
+  const read = await readRulebook(`drive:${id}`);
+  assert.equal(read.status, "text");
+  assert.match(read.text, /Be on time/);
+  assert.equal(asked.length, 2);
+});
+
+test("a PDF title over a table stays a title, a wrapped line stays with its row, and narrow spaces are kept", () => {
+  const { pdfText } = load("@/lib/rulebooks/pdf");
+  const row = (y, event, date) => [...line(y, [event, 72]), { ...line(y, [date, 380])[0], width: 140 }];
+  const text = pdfText([{ height: 800, pieces: [
+    { ...line(700, ["Points Structure - Raleigh", 72])[0], width: 158 }, ...line(700, ["Open 4, 5, and 6", 248]),
+    ...line(675, ["Place", 97], ["Teams Total", 156], ["Open Points", 273]),
+    ...line(651, ["1st", 103], ["1", 184], ["18", 298]),
+    ...line(627, ["2nd", 101], ["1", 184], ["12", 298]),
+    ...row(500, "Raleigh Open 4", "11:59 PM PT on April 14,"), ...line(485, ["2025.", 72]),
+    ...row(470, "Raleigh Open 5", "11:59 PM PT on April 28,"), ...line(455, ["2025.", 72]),
+    { ...line(300, ["both", 72])[0], width: 21 }, { ...line(300, [" ", 93])[0], width: 1.5 }, { ...line(300, ["on", 94.5])[0], width: 11 },
+  ] }]);
+  assert.match(text, /^Points Structure - Raleigh +Open 4, 5, and 6$/m);
+  assert.match(text, /\| Place \| Teams Total \| Open Points \|\n\| ---/);
+  assert.match(text, /\| Raleigh Open 4 \| 11:59 PM PT on April 14, 2025\. \|/);
+  assert.match(text, /\| Raleigh Open 5 \| 11:59 PM PT on April 28, 2025\. \|/);
+  assert.match(text, /^both on$/m);
+});
+
+test("page-sized pictures in a PDF do not make it too large; the same size of text does", async () => {
+  const opened = new Error("opened");
+  const { pdfPages } = loader({ unpdf: { getDocumentProxy: () => { throw opened; } } })("@/lib/rulebooks/pdf-file");
+  const packed = deflateSync(Buffer.alloc(14 * 1024 * 1024));
+  const file = (about) => new Uint8Array(Buffer.concat([Buffer.from("%PDF-1.4\n"), ...Array.from({ length: 6 }, (_, i) => Buffer.concat([Buffer.from(`${i + 1} 0 obj <<${about}/Filter/FlateDecode>>stream \n`), packed, Buffer.from("\nendstream endobj\n")]))]));
+  await assert.rejects(pdfPages(file("/Subtype/Image")), opened);
+  await assert.rejects(pdfPages(file("")), /too_large/);
+});
+
+test("a read that never finished is tried again after two minutes, not at once and not much later", async () => {
+  const asked = [];
+  const { sqlite, checkRulebooks } = store(async (id) => (asked.push(id), { status: "failed", reason: "unreachable" }));
+  const ago = (ms) => Date.now() - ms;
+  const add = (id, checked) => sqlite.prepare("INSERT INTO linked_rulebooks (id, lease_until, checked_at, created_at) VALUES (?, ?, ?, ?)").run(id, checked + 60_000, checked, checked);
+  add("file:https://a.example/soon.pdf", ago(90_000));
+  add("file:https://a.example/later.pdf", ago(150_000));
+  await checkRulebooks(["file:https://a.example/soon.pdf", "file:https://a.example/later.pdf"]);
+  eq(asked, ["file:https://a.example/later.pdf"]);
+});

@@ -14,17 +14,16 @@
  * present. Tournaments is the header's crawlable link into the tournament
  * pages, which were otherwise reachable only through the sitemap; when the
  * website's copy gains it, there it must be the absolute
- * https://commons.fault.foundation/tournaments/. There is no signed-out header control at all; a logged-out
- * visitor signs in from the landing hero, the portal rail's "Sign in" on the
- * public tournament pages, or wherever this app's own auth pages send them.
+ * https://commons.fault.foundation/tournaments/. There is no signed-out header control at any width:
+ * nothing a visitor comes for needs an account (Oscar, December 2026). The
+ * way in is /login/ itself, where every member page sends a signed-out visit.
  *
  * - Desktop: inline links right of the brand, two dropdowns, then the pills.
  * - Compact (768 to 1099px): hamburger opens a full-screen overlay; Escape and
  *   the close button dismiss it; scroll is locked via html.ff-no-scroll.
  * - Phone (767.98px and below): no hamburger. The bar is the logo, the name
- *   of the page, which is the menu button (a yellow chevron marks it), and a
- *   person icon: a sign-in link, or the account dropdown once signed in. The
- *   menu is ONE bubble under the bar holding the portal's tabs
+ *   of the page, which is the menu button (a yellow chevron marks it), and,
+ *   once signed in, the avatar with the account dropdown. The menu is ONE bubble under the bar holding the portal's tabs
  *   (lib/nav-shared.ts, the list the rail is built from; the rail itself is
  *   not shown on a phone), the Admin group for staff, the marketing site's
  *   links and the Join Discord and Donate buttons. That part is COMMONS-ONLY:
@@ -43,7 +42,6 @@ import {
 } from "react";
 
 import { PORTAL_NAV, pageNameFor, pathIsUnder } from "@/lib/nav-shared";
-import { withNext } from "@/lib/next-path";
 import {
   PHONE_QUERY,
   readPhoneMenuAdmin,
@@ -285,26 +283,6 @@ function Caret({ up = false, size = 18 }: { up?: boolean; size?: number }) {
   );
 }
 
-function PersonIcon() {
-  return (
-    <svg
-      width="22"
-      height="22"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <circle cx="12" cy="8.5" r="4" />
-      <path d="M4.5 20.5c1-4 4-5.8 7.5-5.8s6.5 1.8 7.5 5.8" />
-    </svg>
-  );
-}
-
 /**
  * The phone menu: one bubble under the header bar. Mounted only while open, so
  * it adds nothing to a page's HTML and the wide layouts never carry it.
@@ -479,8 +457,6 @@ export function HeaderNav() {
     setOpen(false);
     openButtonRef.current?.focus();
   };
-  // Signing in from an auth page should not come back to that auth page.
-  const onAuthPage = pathIsUnder(pathname, "/login/") || pathIsUnder(pathname, "/signup/");
 
   return (
     <nav
@@ -503,13 +479,6 @@ export function HeaderNav() {
           <span className="ff-pbar__name">{pageNameFor(pathname)}</span>
           <Caret up={menuOpen} size={19} />
         </button>
-        <a
-          className="ff-pbar__person ff-auth-when-out"
-          href={onAuthPage ? "/login/" : withNext("/login/", pathname)}
-          aria-label="Sign in"
-        >
-          <PersonIcon />
-        </a>
         <span className="ff-pbar__account ff-auth-when-in">
           <HeaderAuthButton />
         </span>

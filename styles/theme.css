@@ -952,24 +952,14 @@ select.ff-auth__input option {
   flex: 1 0 auto;
 }
 
-/* There is no signed-out header control — a logged-out visitor has nothing
+/* There is no signed-out header control: a logged-out visitor has nothing
    to hide, only an avatar to withhold until a session is confirmed. Whether
-   .ff-auth-when-in (MainNav.tsx's <li>) shows at all is decided pre-paint by
-   the data-auth attribute (inline script in app/layout.tsx + lib/auth-hint.ts),
-   so there's no empty-slot flash on page load.
-
-   .ff-auth-when-out is the mirror, used by the landing hero (app/page.tsx) for
-   the Log in / Create account pair. Because the header withholds its control,
-   that pair is the landing page's only sign-in affordance (the portal rail has
-   its own "Sign in" on the public tournament pages) — so the two selectors are
-   deliberately asymmetric: when-in hides unless data-auth is exactly "in",
-   when-out hides only when it IS "in". A missing attribute (inline script
-   blocked, storage unavailable) therefore falls back to showing the way in,
-   never to a hero with no button at all. */
+   .ff-auth-when-in (MainNav.tsx's <li>, the landing hero's "Open the Esports
+   Commons") shows at all is decided pre-paint by the data-auth attribute
+   (inline script in app/layout.tsx + lib/auth-hint.ts), so there's no
+   empty-slot flash on page load. A missing attribute (inline script blocked,
+   storage unavailable) reads as signed out. */
 html:not([data-auth="in"]) .ff-auth-when-in {
-  display: none;
-}
-html[data-auth="in"] .ff-auth-when-out {
   display: none;
 }
 
@@ -1192,10 +1182,6 @@ a.ff-dash__link--brand:hover {
 }
 .ff-dash__foot .ff-btn {
   width: 100%;
-  /* The signed-out "Sign in" is a link, and a link is content-box: at 100%
-     its padding pushed it out past the rail's edge. (Sign out is a button,
-     which is border-box already.) */
-  box-sizing: border-box;
 }
 /* Tablet: rail collapses to a horizontal pill row above the content (same
    breakpoint as the policy TOC). The slide is dropped here — the active panel
@@ -7671,8 +7657,8 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
 }
 
 /* --- Find a tournament (game links into the public list) ---
-   Heading + blurb left, the game pills wrapping in the middle, "Browse all"
-   right; the pills are plain links (crawlable), styled as the dashed "More
+   Heading + blurb left, the game pills wrapping on the right (the
+   hero has the "Browse Tournaments" button); the pills are plain links (crawlable), styled as the dashed "More
    coming" pill's solid sibling. */
 .ff-home-browse {
   display: flex;
@@ -7719,9 +7705,6 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
   background: rgba(255, 255, 255, 0.09);
   border-color: rgba(255, 255, 255, 0.35);
   color: #fff;
-}
-.ff-home-browse__all {
-  flex: none;
 }
 
 /* --- Responsive --- */
@@ -11223,7 +11206,7 @@ label.ff-fopt__row:has(input:disabled) {
     --ff-phone-line: rgba(255, 255, 255, 0.12);
   }
 
-  /* ---- Header bar: logo, the page's name (the menu button), person ---- */
+  /* ---- Header bar: logo, the page's name (the menu button), avatar ---- */
   .ff-header {
     border-radius: 18px;
   }
@@ -11282,7 +11265,6 @@ label.ff-fopt__row:has(input:disabled) {
     flex: none;
     color: var(--ff-accent);
   }
-  .ff-pbar__person,
   .ff-pbar__account {
     display: flex;
     flex: none;

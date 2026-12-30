@@ -397,6 +397,50 @@ test('a list far past what D1 stores in one value is stored small and read back 
   } finally { f.sqlite.close(); }
 });
 
+test('a reader who finds the list out of date gets the saved copy, and the rebuild finishes after the response', async () => {
+  const f = fixture();
+  try {
+    const { loadTournamentList } = f.load('@/lib/tournament-entries');
+    const { packTournamentEntries } = f.load('@/lib/tournament-wire');
+    const external = f.load('@/lib/external-tournaments');
+    const cloudflare = f.load('@opennextjs/cloudflare');
+    const pending = [];
+    cloudflare.getCloudflareContext = () => ({ env: {}, ctx: { waitUntil: (work) => pending.push(work) } });
+    const whole = [{ id: 'public:1', name: 'Saved', status: 'active', startsAt: null, featured: false }];
+    const save = (age) => {
+      f.sqlite.exec('DELETE FROM tournament_list_cache');
+      f.sqlite.prepare('INSERT INTO tournament_list_cache (id,payload,built_at) VALUES (?,?,?)').run('default', storedList(13, packTournamentEntries(whole)), Date.now() - age);
+    };
+    let release;
+    let builds = 0;
+    external.listExternalTournaments = () => { builds++; return new Promise((resolve) => { release = () => resolve([]); }); };
+
+    // Answered while the build is still running, and only one build starts.
+    save(20 * 60_000);
+    assert.equal((await loadTournamentList()).entries[0].name, 'Saved');
+    assert.equal((await loadTournamentList()).entries[0].name, 'Saved');
+    assert.equal(builds, 1);
+    assert.equal(pending.length, 1);
+    release();
+    await pending[0];
+    assert.equal((await loadTournamentList()).entries.length, 0, 'the next reader gets the new build');
+
+    // A build that throws costs the reader nothing.
+    save(20 * 60_000);
+    external.listExternalTournaments = async () => { throw new Error('D1 DB is overloaded'); };
+    assert.equal((await loadTournamentList()).entries[0].name, 'Saved');
+    await pending[1];
+
+    // Over an hour old, or reset by a staff edit: the reader waits for the new one.
+    external.listExternalTournaments = async () => [];
+    for (const age of [61 * 60_000, Date.now()]) {
+      save(age);
+      assert.equal((await loadTournamentList()).entries.length, 0);
+    }
+    assert.equal(pending.length, 2);
+  } finally { f.sqlite.close(); }
+});
+
 test('a list built while a read was failing never replaces a whole one, and is soon tried again', async () => {
   const f = fixture();
   try {

@@ -2,6 +2,7 @@
 import { Buffer } from "node:buffer";
 import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 import { cache } from "react";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { packTournamentEntries, unpackTournamentEntries, type PackedTournamentEntries } from "@/lib/tournament-wire";
 import { and, eq, isNull, lt, or } from "drizzle-orm";
 
@@ -211,6 +212,16 @@ async function claimRebuild(now: number): Promise<boolean> {
   return claimed.length > 0;
 }
 
+/** Finish `work` after the response is sent, or say that this can't be done. */
+function runAfterResponse(work: Promise<unknown>): boolean {
+  try {
+    getCloudflareContext().ctx.waitUntil(work);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The list plus which build of it this is. */
 export type TournamentListSnapshot = {
   entries: TournamentListEntry[];
@@ -229,6 +240,12 @@ export type TournamentListSnapshot = {
 /**
  * The unified tournament list, served from `tournament_list_cache` and rebuilt
  * lazily once the row is older than the TTL.
+ *
+ * The reader who finds it stale does not wait for the rebuild: it gets the
+ * saved copy and the new one is built after its response. A build takes 7 to
+ * 11 seconds when cen-sql is cold. It waits only when the saved copy should
+ * not be shown: there is none, a staff edit reset it, or it is over an hour
+ * old (a quiet night, or rebuilds that keep failing).
  *
  * Every failure degrades to building live: no cache row yet (cold start), a
  * malformed payload, or a D1 error on the cache table all fall through to
@@ -285,48 +302,66 @@ export const loadTournamentList = cache(
       if (!mine && cached) return { entries: cached.entries, version: cachedVersion };
     }
 
-    let partial = false;
-    const entries = await buildTournamentEntries(() => {
-      partial = true;
-    });
-    // A build that lost a read (D1 overloaded, usually) has wrong tags, so a
-    // whole copy is kept over it, for up to an hour. The lease is left to run
-    // out: that spaces the next try. After a staff edit (version 0) the copy
-    // is known to be wrong, so the new build is used.
-    if (partial && cached && !cached.partial && cachedVersion > 0 && now - cachedVersion < LIST_CACHE_KEEP_MS) {
-      console.error("tournament list build lost a read; keeping the saved copy");
-      return { entries: cached.entries, version: cachedVersion };
+    const rebuilt = rebuildTournamentList(cached, cachedVersion, now);
+    if (cached && cachedVersion > 0 && now - cachedVersion < LIST_CACHE_KEEP_MS) {
+      const saved = { entries: cached.entries, version: cachedVersion };
+      const background = rebuilt.catch((error) => {
+        console.error("tournament list background rebuild failed", error);
+        return saved;
+      });
+      return runAfterResponse(background) ? saved : background;
     }
-    // One timestamp for the row and the version this request reports, so the
-    // next reader of the row names the same build.
-    const builtAt = new Date();
-
-    // Best-effort write-back: a cache we failed to store is a slow next request,
-    // never a failed one.
-    try {
-      const payload = storedPayload(entries, partial);
-      await getDb()
-        .insert(tournamentListCache)
-        .values({
-          id: LIST_CACHE_ID,
-          payload,
-          builtAt,
-          leaseUntil: null,
-        })
-        .onConflictDoUpdate({
-          target: tournamentListCache.id,
-          set: { payload, builtAt, leaseUntil: null },
-        });
-    } catch (error) {
-      // The reason only: the driver's own message repeats the whole payload,
-      // which is past the size a log line may have, so nothing was logged.
-      const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
-      console.error("tournament list cache write failed", String(cause).slice(0, 500));
-    }
-
-    return { entries, version: builtAt.getTime() };
+    return rebuilt;
   },
 );
+
+/** Build the list, save it, and return what a reader should be shown. */
+async function rebuildTournamentList(
+  cached: { entries: TournamentListEntry[]; partial: boolean } | null,
+  cachedVersion: number,
+  now: number,
+): Promise<TournamentListSnapshot> {
+  let partial = false;
+  const entries = await buildTournamentEntries(() => {
+    partial = true;
+  });
+  // A build that lost a read (D1 overloaded, usually) has wrong tags, so a
+  // whole copy is kept over it, for up to an hour. The lease is left to run
+  // out: that spaces the next try. After a staff edit (version 0) the copy
+  // is known to be wrong, so the new build is used.
+  if (partial && cached && !cached.partial && cachedVersion > 0 && now - cachedVersion < LIST_CACHE_KEEP_MS) {
+    console.error("tournament list build lost a read; keeping the saved copy");
+    return { entries: cached.entries, version: cachedVersion };
+  }
+  // One timestamp for the row and the version this request reports, so the
+  // next reader of the row names the same build.
+  const builtAt = new Date();
+
+  // Best-effort write-back: a cache we failed to store is a slow next request,
+  // never a failed one.
+  try {
+    const payload = storedPayload(entries, partial);
+    await getDb()
+      .insert(tournamentListCache)
+      .values({
+        id: LIST_CACHE_ID,
+        payload,
+        builtAt,
+        leaseUntil: null,
+      })
+      .onConflictDoUpdate({
+        target: tournamentListCache.id,
+        set: { payload, builtAt, leaseUntil: null },
+      });
+  } catch (error) {
+    // The reason only: the driver's own message repeats the whole payload,
+    // which is past the size a log line may have, so nothing was logged.
+    const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+    console.error("tournament list cache write failed", String(cause).slice(0, 500));
+  }
+
+  return { entries, version: builtAt.getTime() };
+}
 
 /**
  * Just the entries: what every caller but the /tournaments/ page and the list

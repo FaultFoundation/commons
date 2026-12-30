@@ -273,9 +273,9 @@ html.ff-no-scroll givebutter-widget {
   width: auto;
   height: 40px;
 }
-/* The wordmark — "The Fault Foundation" as it appears in the header, footer,
-   and the homepage signature — is Montserrat Bold everywhere per the brand
-   book (styles/fonts.css), not the Manrope this app otherwise uses. */
+/* The wordmark ("The Esports Commons" in the header, "The Fault Foundation"
+   in the footer and the homepage signature) is Montserrat Bold everywhere per
+   the brand book (styles/fonts.css), not the Manrope this app otherwise uses. */
 .ff-header__title {
   margin: 0;
   color: #fff;

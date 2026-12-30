@@ -22,8 +22,8 @@ function UserSilhouette() {
 
 /**
  * Header slot right of "Commons": the signed-in avatar, and nothing else.
- * There is no signed-out control here — a logged-out visitor signs in from
- * the homepage's own CTA instead. The wrapping <li className="ff-auth-when-in">
+ * There is no signed-out control here: the site doesn't ask visitors to sign
+ * in, and members use /login/. The wrapping <li className="ff-auth-when-in">
  * (MainNav.tsx) is what's actually hidden pre-paint via CSS on html[data-auth]
  * (stamped from the localStorage hint), so there's no empty-slot flash on
  * page load. useSession then verifies against the server and corrects the

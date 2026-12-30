@@ -2331,6 +2331,10 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
   up. The row is brotli in base64 (`storedPayload`): as plain JSON it
   outgrew what D1 takes in one value on 2026-12-30, every write failed, and the
   site showed an hours-old list. Keep it well under D1's published 2 MB.
+  A build that lost a cen-sql read (D1 answers "overloaded" when too much is
+  asked in 10 seconds) is marked `partial`: it never replaces a whole copy less
+  than an hour old, and lasts a minute instead of ten. A new read in the build
+  must report its failure through `onMissing`, and take only listed rows.
   `loadTournamentList()` is the same read plus the row's `built_at` as a
   `version`, for the `/tournaments/` page and the list API (see "The
   tournaments page carries its first view, not the list"). Whichever reader claims `lease_until` rebuilds; the rest serve the stale

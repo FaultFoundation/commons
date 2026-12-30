@@ -973,6 +973,42 @@ test("what the platform says about sign-ups is read for the page and the list al
   }
 });
 
+// D1 refused these reads while it was overloaded, and the list was saved with
+// deleted tournaments back as Concluded (2026-12-30).
+test("the list reads only listed rows and says when one of its reads failed", async () => {
+  const sqlite = cenSqlite(null, true);
+  try {
+    seed(sqlite);
+    const statements = [];
+    let refuse = null;
+    const f = cenFixture({
+      prepare(sql) {
+        statements.push(sql);
+        if (refuse?.test(sql)) throw new Error("D1 DB is overloaded");
+        return sqlite.prepare(sql);
+      },
+    });
+    let missing = 0;
+    const list = () => f.listExternalTournaments(false, () => { missing++; });
+    const rows = (await list()).length;
+    assert.ok(rows > 0);
+    assert.equal(missing, 0);
+    for (const sql of statements) assert.match(sql, /listed_only|registration_opens_at/, sql);
+    for (const read of [/first_seen_at/, /registration_opens_at/, /source_missing_count/, /"ext_matches"/]) {
+      refuse = read;
+      missing = 0;
+      assert.equal((await list()).length, rows, String(read));
+      assert.equal(missing, 1, String(read));
+    }
+    refuse = /./;
+    missing = 0;
+    assert.equal((await list()).length, 0);
+    assert.equal(missing, 1);
+  } finally {
+    sqlite.close();
+  }
+});
+
 // A tile once said Live over a page that said Concluded, because each read the
 // matches its own way (2026-12-29).
 test("the list, an organizer's tiles and the page give a tournament the same status", async () => {

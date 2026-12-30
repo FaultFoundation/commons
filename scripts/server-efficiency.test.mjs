@@ -12,7 +12,7 @@ import { drizzle } from 'drizzle-orm/d1';
 const require = createRequire(import.meta.url);
 const root = resolve(import.meta.dirname, '..');
 // A tournament list row as the site stores it.
-const storedList = (version, packed) => JSON.stringify({ version, brotli: brotliCompressSync(JSON.stringify(packed)).toString('base64') });
+const storedList = (version, packed, partial = false) => JSON.stringify({ version, partial, brotli: brotliCompressSync(JSON.stringify(packed)).toString('base64') });
 
 // Execute production TS with controlled provider I/O. Queries still go through
 // the real Drizzle D1 driver and SQLite, including compare-and-swap and JSON_SET.
@@ -318,7 +318,7 @@ test('the cached list names its build, and the list API serves exactly that buil
     ];
     const builtAt = Date.now() - 60_000;
     f.sqlite.prepare('INSERT INTO tournament_list_cache (id,payload,built_at) VALUES (?,?,?)')
-      .run('default', storedList(12, packTournamentEntries(entries)), builtAt);
+      .run('default', storedList(13, packTournamentEntries(entries)), builtAt);
 
     // A fresh row: the version is when it was built, so every reader of the
     // row names the same build.
@@ -368,10 +368,10 @@ test('tournament list cache rebuilds old discovery versions and reuses current s
         .run(JSON.stringify(old), Date.now(), 'default');
       assert.deepEqual(JSON.parse(JSON.stringify(await loadTournamentEntries())), []);
       const saved = JSON.parse(f.sqlite.prepare("SELECT payload FROM tournament_list_cache WHERE id = 'default'").get().payload);
-      assert.equal(saved.version, 12);
+      assert.equal(saved.version, 13);
     }
     f.sqlite.prepare('UPDATE tournament_list_cache SET payload = ? WHERE id = ?')
-      .run(storedList(12, packTournamentEntries(entries)), 'default');
+      .run(storedList(13, packTournamentEntries(entries)), 'default');
     assert.deepEqual(JSON.parse(JSON.stringify(await loadTournamentEntries())), entries);
   } finally { f.sqlite.close(); }
 });
@@ -394,5 +394,60 @@ test('a list far past what D1 stores in one value is stored small and read back 
     const read = await loadTournamentList();
     assert.equal(read.version, row.built_at);
     assert.deepEqual(JSON.parse(JSON.stringify(read.entries)), JSON.parse(JSON.stringify(built.entries)));
+  } finally { f.sqlite.close(); }
+});
+
+test('a list built while a read was failing never replaces a whole one, and is soon tried again', async () => {
+  const f = fixture();
+  try {
+    const { loadTournamentList } = f.load('@/lib/tournament-entries');
+    const { packTournamentEntries } = f.load('@/lib/tournament-wire');
+    const external = f.load('@/lib/external-tournaments');
+    const minutes = (n) => n * 60_000;
+    const whole = [{ id: 'public:1', name: 'Whole', status: 'active', startsAt: null, featured: false }];
+    const save = (payload, age) => {
+      f.sqlite.exec('DELETE FROM tournament_list_cache');
+      f.sqlite.prepare('INSERT INTO tournament_list_cache (id,payload,built_at) VALUES (?,?,?)').run('default', payload, Date.now() - age);
+    };
+    const stored = () => {
+      const row = f.sqlite.prepare("SELECT payload, lease_until FROM tournament_list_cache WHERE id = 'default'").get();
+      return { partial: JSON.parse(row.payload).partial, lease: row.lease_until };
+    };
+    let builds = 0;
+    let failing = true;
+    external.listExternalTournaments = async (_strict, onMissing) => { builds++; if (failing) onMissing(); return []; };
+
+    // Out of date but whole: kept, and the lease spaces the next try.
+    save(storedList(13, packTournamentEntries(whole)), minutes(20));
+    assert.equal((await loadTournamentList()).entries.length, 1);
+    assert.equal(builds, 1);
+    assert.equal(stored().partial, false);
+    assert.ok(stored().lease > Date.now());
+    assert.equal((await loadTournamentList()).entries.length, 1);
+    assert.equal(builds, 1, 'the lease holds off the next build');
+
+    // Too old to keep, or known wrong after a staff edit: the new build is used.
+    for (const age of [minutes(61), Date.now()]) {
+      save(storedList(13, packTournamentEntries(whole)), age);
+      assert.equal((await loadTournamentList()).entries.length, 0);
+      assert.equal(stored().partial, true);
+    }
+
+    // One missing a read is served for a minute, not ten, then replaced.
+    const before = builds;
+    failing = false;
+    save(storedList(13, packTournamentEntries(whole), true), 30_000);
+    assert.equal((await loadTournamentList()).entries.length, 1);
+    assert.equal(builds, before);
+    save(storedList(13, packTournamentEntries(whole), true), minutes(2));
+    assert.equal((await loadTournamentList()).entries.length, 0);
+    assert.equal(stored().partial, false);
+
+    // The version before this one did not say: usable, replaced the same way.
+    const { partial: _none, ...older } = JSON.parse(storedList(12, packTournamentEntries(whole)));
+    save(JSON.stringify(older), 30_000);
+    assert.equal((await loadTournamentList()).entries.length, 1);
+    save(JSON.stringify(older), minutes(2));
+    assert.equal((await loadTournamentList()).entries.length, 0);
   } finally { f.sqlite.close(); }
 });

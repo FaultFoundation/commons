@@ -25,7 +25,7 @@ const SHOWN_FLAGS = ["confirmed", "corroborated"];
  * may not exist yet" in CLAUDE.md), so a tag or status is compared against
  * the values it can really hold and a name must be real text.
  */
-export async function readStoredLeagues(): Promise<StoredLeagues | null> {
+export async function readStoredLeagues(onMissing?: () => void): Promise<StoredLeagues | null> {
   const db = getCenDb();
   if (!db) return null;
   try {
@@ -61,6 +61,7 @@ export async function readStoredLeagues(): Promise<StoredLeagues | null> {
   } catch (error) {
     // Expected until the scraper's migration 0021 is applied.
     console.error("readStoredLeagues unavailable:", error);
+    onMissing?.();
     return null;
   }
 }

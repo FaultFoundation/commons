@@ -251,7 +251,11 @@ const DELETED_AFTER_MISSES = 3;
  * The type is tested because on a cen-sql without the column D1 answers its
  * name as text, and text compares above any number.
  */
-async function readDeleted(db: NonNullable<ReturnType<typeof getCenDb>>, where?: SQL): Promise<Set<string>> {
+async function readDeleted(
+  db: NonNullable<ReturnType<typeof getCenDb>>,
+  where?: SQL,
+  onMissing?: () => void,
+): Promise<Set<string>> {
   try {
     const rows = await db
       .select({ id: extTournaments.id })
@@ -265,6 +269,7 @@ async function readDeleted(db: NonNullable<ReturnType<typeof getCenDb>>, where?:
     return new Set(rows.map((row) => row.id));
   } catch (error) {
     console.error("readDeleted: deleted tournaments unavailable", error);
+    onMissing?.();
     return new Set();
   }
 }
@@ -414,6 +419,7 @@ function eventSignUps(
 async function readSignUps(
   db: NonNullable<ReturnType<typeof getCenDb>>,
   where: SQL | undefined,
+  onMissing?: () => void,
 ): Promise<Map<string, SignUps>> {
   const byId = new Map<string, SignUps>();
   try {
@@ -467,6 +473,7 @@ async function readSignUps(
     }
   } catch (error) {
     console.error("readSignUps: sign-up answers unavailable", error);
+    onMissing?.();
   }
   return byId;
 }
@@ -492,16 +499,30 @@ function withOffSearch<T extends { id: string; status: string }>(deleted: Set<st
   return { ...row, offSearch: offSearch(row.status, deleted.has(row.id)) };
 }
 
-/** Every external tournament, newest first — for the unified Tournaments list. */
-export const listExternalTournaments = cache(async function listExternalTournaments(strict = false): Promise<
-  ExternalTournamentListItem[]
-> {
+/**
+ * Every external tournament, newest first — for the unified Tournaments list.
+ *
+ * A read that fails costs only its own answers, and `onMissing` is told. The
+ * reads are heavy, and D1 refuses them when it is overloaded, so the shared
+ * list must know it was built without some (`loadTournamentList`).
+ */
+export const listExternalTournaments = cache(async function listExternalTournaments(
+  strict = false,
+  onMissing?: () => void,
+): Promise<ExternalTournamentListItem[]> {
   const db = getCenDb();
   if (!db) {
     if (strict) throw new Error("CEN binding unavailable");
     return [];
   }
   try {
+    const listed = sql`"listed_only" IS NOT 1`;
+    // The other reads take only these rows too: the stored histories are
+    // three times as many, and their answers would be thrown away.
+    const ofListed = inArray(
+      extEvents.tournamentId,
+      db.select({ id: extTournaments.id }).from(extTournaments).where(listed),
+    );
     const rows = await db
       .select({
         id: extTournaments.id,
@@ -530,8 +551,11 @@ export const listExternalTournaments = cache(async function listExternalTourname
       // organizer's page (`listOrganizerHistory`). Written so a cen-sql
       // without the column keeps every row: D1 answers a double-quoted name
       // it has no column for as that text, and text is not 1.
-      .where(sql`"listed_only" IS NOT 1`)
+      .where(listed)
       .orderBy(desc(extTournaments.startAt));
+    // Before the heavy reads below: without it a deleted tournament reads
+    // Concluded and goes back into the sitemap.
+    const deleted = rows.length ? await readDeleted(db, listed, onMissing) : new Set<string>();
     const eventRows = rows.length
       ? await db
           .select({
@@ -540,6 +564,7 @@ export const listExternalTournaments = cache(async function listExternalTourname
             entrants: sum(extEvents.numEntrants).mapWith(Number),
           })
           .from(extEvents)
+          .where(ofListed)
           .groupBy(extEvents.tournamentId, extEvents.state)
       : [];
     const statesByTournament = new Map<string, (string | null)[]>();
@@ -554,9 +579,10 @@ export const listExternalTournaments = cache(async function listExternalTourname
     }
     let playByTournament = new Map<string, Play>();
     try {
-      if (rows.length) playByTournament = await readPlay(db);
+      if (rows.length) playByTournament = await readPlay(db, ofListed);
     } catch (error) {
       if (strict) throw error;
+      onMissing?.();
       // Older cen-sql schema: start/end and event-state derivation still works.
     }
     // Upload dates (scraper migration 0018), read on their own so a cen-sql
@@ -577,6 +603,7 @@ export const listExternalTournaments = cache(async function listExternalTourname
               isOnline: extTournaments.isOnline,
             })
             .from(extTournaments)
+            .where(listed)
         : [];
       for (const upload of uploadRows) {
         addedByTournament.set(upload.id, uploadedAt(upload));
@@ -584,6 +611,7 @@ export const listExternalTournaments = cache(async function listExternalTourname
       }
     } catch (error) {
       console.error("listExternalTournaments: upload dates unavailable", error);
+      onMissing?.();
     }
     // Only rows where it can still matter: not started, undated, taking late
     // sign-ups, or due to have started and not over.
@@ -601,9 +629,9 @@ export const listExternalTournaments = cache(async function listExternalTourname
             ),
             gte(extTournaments.endAt, soon),
           ),
+          onMissing,
         )
       : new Map<string, SignUps>();
-    const deleted = rows.length ? await readDeleted(db) : new Set<string>();
     return rows.map(({ updatedAt, ...r }) => withOffSearch(deleted, {
       ...r,
       ...signUpFields(r.registrationClosesAt, signUps.get(r.id)),
@@ -633,6 +661,7 @@ export const listExternalTournaments = cache(async function listExternalTourname
   } catch (error) {
     if (strict) throw error;
     console.error("listExternalTournaments failed:", error);
+    onMissing?.();
     return [];
   }
 });

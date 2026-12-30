@@ -25,6 +25,8 @@ const LIST_CACHE_TTL_MS = 10 * 60 * 1000;
  *  longer than a build (~0.5s of D1 + classification), short enough that a
  *  Worker killed mid-build doesn't freeze the cache. */
 const LIST_CACHE_LEASE_MS = 60 * 1000;
+/** How old a whole copy may get while every rebuild is losing a read. */
+const LIST_CACHE_KEEP_MS = 60 * 60 * 1000;
 
 /** An external (scraped) tournament as the entry a list card renders. */
 function externalEntry(t: ExternalTournamentListItem): TournamentListEntry {
@@ -104,16 +106,17 @@ export async function loadOrganizerHelpedEntries(accountIds: string[]): Promise<
  *
  * This is the EXPENSIVE path — see `tournament_list_cache` in db/schema.ts for
  * what it costs and why almost every caller should be going through
- * `loadTournamentEntries()` instead.
+ * `loadTournamentEntries()` instead. `onMissing` is told when one of the
+ * cen-sql reads failed, so the list lacks its answers.
  */
-async function buildTournamentEntries(): Promise<TournamentListEntry[]> {
+async function buildTournamentEntries(onMissing?: () => void): Promise<TournamentListEntry[]> {
   const [internal, external, storedLeagues] = await Promise.all([
     listTournaments({ excludeDraft: true }),
-    listExternalTournaments(),
+    listExternalTournaments(false, onMissing),
     // Which league each tournament belongs to, as the scraper stored it. Null
     // until its tables exist and hold something: the list then groups the
     // way it always did.
-    readStoredLeagues(),
+    readStoredLeagues(onMissing),
   ]);
 
   const internalEntries: TournamentListEntry[] = internal.map((t) => ({
@@ -151,7 +154,7 @@ async function buildTournamentEntries(): Promise<TournamentListEntry[]> {
 }
 
 /** Which shape of list a stored payload holds; any other is rebuilt. */
-const LIST_CACHE_VERSION = 12;
+const LIST_CACHE_VERSION = 13;
 
 /**
  * The list as it is stored: brotli, then base64 (the column is text). D1 keeps
@@ -159,24 +162,28 @@ const LIST_CACHE_VERSION = 12;
  * 8.5 MB on 2026-12-30, D1 stopped taking it, and the site served an old list
  * for hours. Packed, that list is 1.3 MB, and unpacking takes about 15 ms.
  */
-function storedPayload(entries: TournamentListEntry[]): string {
+function storedPayload(entries: TournamentListEntry[], partial: boolean): string {
   const json = JSON.stringify(packTournamentEntries(entries));
   const packed = brotliCompressSync(json, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } });
-  return JSON.stringify({ version: LIST_CACHE_VERSION, brotli: packed.toString("base64") });
+  return JSON.stringify({ version: LIST_CACHE_VERSION, partial, brotli: packed.toString("base64") });
 }
 
 /** Parse a cached payload, treating anything malformed as a cache miss rather
  *  than letting it reach the pages as a broken list. */
-function parseCached(payload: string): TournamentListEntry[] | null {
+function parseCached(payload: string): { entries: TournamentListEntry[]; partial: boolean } | null {
   try {
     const parsed: unknown = JSON.parse(payload);
     // Earlier snapshots predate broader audience matching, test-name and template exclusion,
     // the external "cancelled" status, upload dates (`addedAt`) and stored
     // leagues, what the platform says about sign-ups, and `offSearch`;
     // rebuild them.
-    if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === LIST_CACHE_VERSION && "brotli" in parsed) {
+    if (parsed && typeof parsed === "object" && "version" in parsed && (parsed.version === LIST_CACHE_VERSION || parsed.version === 12) && "brotli" in parsed) {
       const json = brotliDecompressSync(Buffer.from(String(parsed.brotli), "base64")).toString("utf8");
-      return unpackTournamentEntries(JSON.parse(json) as PackedTournamentEntries);
+      return {
+        entries: unpackTournamentEntries(JSON.parse(json) as PackedTournamentEntries),
+        // Version 12 did not say whether it was whole: usable, not kept.
+        partial: !("partial" in parsed) || parsed.partial === true,
+      };
     }
     return null;
   } catch {
@@ -259,8 +266,10 @@ export const loadTournamentList = cache(
     // `invalidateTournamentEntries` resets built_at to the epoch, so a stale
     // copy served after it has version 0 (see `TournamentListSnapshot`).
     const cachedVersion = row ? row.builtAt.getTime() : 0;
-    if (cached && row && now - cachedVersion < LIST_CACHE_TTL_MS) {
-      return { entries: cached, version: cachedVersion };
+    // One built while a read was failing is tried again as soon as it may be.
+    const lifetime = cached?.partial ? LIST_CACHE_LEASE_MS : LIST_CACHE_TTL_MS;
+    if (cached && row && now - cachedVersion < lifetime) {
+      return { entries: cached.entries, version: cachedVersion };
     }
 
     // Stale (or unparseable). Exactly one reader rebuilds; the rest keep serving
@@ -273,10 +282,21 @@ export const loadTournamentList = cache(
       } catch (error) {
         console.error("tournament list cache lease failed", error);
       }
-      if (!mine && cached) return { entries: cached, version: cachedVersion };
+      if (!mine && cached) return { entries: cached.entries, version: cachedVersion };
     }
 
-    const entries = await buildTournamentEntries();
+    let partial = false;
+    const entries = await buildTournamentEntries(() => {
+      partial = true;
+    });
+    // A build that lost a read (D1 overloaded, usually) has wrong tags, so a
+    // whole copy is kept over it, for up to an hour. The lease is left to run
+    // out: that spaces the next try. After a staff edit (version 0) the copy
+    // is known to be wrong, so the new build is used.
+    if (partial && cached && !cached.partial && cachedVersion > 0 && now - cachedVersion < LIST_CACHE_KEEP_MS) {
+      console.error("tournament list build lost a read; keeping the saved copy");
+      return { entries: cached.entries, version: cachedVersion };
+    }
     // One timestamp for the row and the version this request reports, so the
     // next reader of the row names the same build.
     const builtAt = new Date();
@@ -284,7 +304,7 @@ export const loadTournamentList = cache(
     // Best-effort write-back: a cache we failed to store is a slow next request,
     // never a failed one.
     try {
-      const payload = storedPayload(entries);
+      const payload = storedPayload(entries, partial);
       await getDb()
         .insert(tournamentListCache)
         .values({

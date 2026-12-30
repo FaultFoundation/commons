@@ -3,6 +3,7 @@
 import { useMemo, useState, type CSSProperties } from "react";
 
 import { Bubble } from "@/components/dashboard/bubbles/Bubble";
+import { PanZoomFrame } from "@/components/dashboard/bubbles/PanZoomFrame";
 import {
   MatchDetailPopup,
   RoundSchedule,
@@ -204,7 +205,7 @@ export function SwissView({
           </div>
         ) : null}
 
-        <div className="ff-swiss-flow-wrap">
+        <PanZoomFrame label="the record flow">
           <div
             className={`ff-swiss-flow${selected ? " ff-swiss-flow--tracing" : ""}`}
             style={{ width: layout.width, height: layout.height }}
@@ -329,7 +330,7 @@ export function SwissView({
               );
             })}
           </div>
-        </div>
+        </PanZoomFrame>
       </Bubble>
 
       <Bubble title="Swiss · Map Differential" span="full" className="ff-bubble--divided">

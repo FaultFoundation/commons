@@ -1846,6 +1846,25 @@ two-row rule:
   number typed twice. A height copied by hand drifts the first time one side
   changes.
 
+#### Things too big for their bubble
+
+Wrap them in `PanZoomFrame` (components/dashboard/bubbles/PanZoomFrame.tsx).
+It is one fixed-size window for anything wide or tall, and it knows nothing
+about what is inside: the elimination bracket and the Swiss record flow are
+its first two uses.
+
+- The content is fitted inside. If fitting would make it too small to read, it
+  starts at the top left at a readable size, and **Fit** shows the whole of it.
+  Content that already fits gets no window at all.
+- A click or tap turns the window on in place, with the white selected
+  outline. Until then it takes no wheel and no swipe, so it never traps the
+  page. Done, Escape, a click outside or scrolling past it turns it off.
+- The zooming is react-zoom-pan-pinch (MIT, about 16 KB compressed). It loads
+  when someone reaches for a window, never with the page.
+- Render popups outside the window: `position: fixed` inside it is placed
+  against the window, not the screen. Code that measures elements inside must
+  divide by the window's zoom, as the bracket's connector lines do.
+
 #### A league page lists its tournaments
 
 League, series, circuit and organizer pages live under

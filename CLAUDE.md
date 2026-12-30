@@ -1849,7 +1849,12 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     one is dropped. Never a form, a waiver, a sign-up, results, or a chat,
     video, social, payment or bracket site. A link's line speaks for it only
     when it has no words of its own (a bare address, "here") and is the only
-    link there: in "[Rules](a) | [Merch](b)" only the first is rules.
+    link there: in "[Rules](a) | [Merch](b)" only the first is rules. When
+    the line is nothing but that link, the line above speaks for it if it is
+    a heading, bold from end to end, or ends in a colon; with nothing above,
+    the box's title does. (2026-12-30, measured on the 3,489 stored pages
+    that have a link and a rules word: 15 more addresses on 31 pages, all
+    rules, none lost.)
     Measured on about 7,600 stored pages (2026-12-28): 865 links, the five that
     were a schedule, a draft sheet or a store page gone, and two real
     rulesets whose own words name only the game missed. A link to a

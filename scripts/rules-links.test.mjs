@@ -51,6 +51,23 @@ test("'Ruleset:' on one line and the address alone on the next is that link", ()
   eq(links(`Thanks for coming.\n\n${DOC}`), []);
 });
 
+test("a heading, a bold line or the box's title that names the rules speaks for the lone link under it", () => {
+  const label = "Official Event Guidelines and Ruleset";
+  eq(links(`# ${label} #\n\n${DOC}`), [{ url: DOC, label, kind: "gdoc" }]);
+  eq(links(`**${label}**\n[here](${DOC})`), [{ url: DOC, label, kind: "gdoc" }]);
+  eq(ruleLinksFromAbout(page({ ...md(DOC), title: "Rulebook" })).links, [{ url: DOC, label: "Rulebook", kind: "gdoc" }]);
+  // Only the line right above, and only a heading that names rules.
+  eq(links(`# Rules\n\nBe on time.\n\n${DOC}`), []);
+  eq(links(`# Venue\n\n${DOC}`), []);
+  eq(links(`# Rules waiver\n\n${DOC}`), []);
+  eq(ruleLinksFromAbout(page({ ...md(`Be on time.\n\n${DOC}`), title: "Rulebook" })).links, []);
+  // A link with words of its own, or with others beside it, speaks for itself.
+  eq(links(`# Rules\n\n[Venue map](${DOC})`), []);
+  eq(links(`# Rules\n\n${DOC} https://example.com/shop`), []);
+  // A picture written in HTML is not a link.
+  eq(links(`# Rules\n\n<img src="https://example.com/a.png">`), []);
+});
+
 test("links that sit beside rules on the same pages are left", () => {
   // No rules word of its own or on its line.
   eq(links(`# Rules\n\nBe on time.\n\n[Venue map](${DOC})`), []);

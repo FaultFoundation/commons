@@ -55,10 +55,11 @@ through signed out, and it does not re-run on client navigation (see "Public,
 indexed and measured routes" below).
 Public invite pages keep their standalone shell. Client-side
 requests and page changes show one shared bubble between the site header and the
-page: the Statistics loader's label and bar in the breadcrumb's bubble. Render
-`<PageLoading label="…" />` ([PageLoading.tsx](../components/PageLoading.tsx))
-for as long as something loads, with a label that says what, and don't add an indicator beside the button that started
-it. Statistics keeps its loading card. Tournament details keep their more
+page: the Statistics loader's bar in the breadcrumb's bubble, with no visible
+text. Render `<PageLoading label="…" />`
+([PageLoading.tsx](../components/PageLoading.tsx)) for as long as something
+loads, with a label that tells screen readers what, and don't add an indicator
+beside the button that started it. Statistics keeps its loading card. Tournament details keep their more
 specific skeleton.
 
 The core ideas:

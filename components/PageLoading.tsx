@@ -7,8 +7,9 @@ import { LoadingBar } from "@/components/dashboard/LoadingBar";
 // One loading bubble for the whole portal (owner, 2026-12-29: the Statistics
 // loader, "a breadcrumb style separate bubble below the top banner"), in place
 // of an indicator beside each button. Whatever is loading renders
-// <PageLoading label="…" /> for as long as it runs; the shell shows the bubble,
-// with the newest label, while any is mounted.
+// <PageLoading label="…" /> for as long as it runs; the shell shows the bubble
+// while any is mounted. The bubble holds only the bar (owner, 2026-12-29); the
+// newest label is for screen readers.
 
 let running: { label: string }[] = [];
 const listeners = new Set<() => void>();
@@ -80,7 +81,7 @@ export function LoadingBubble() {
     <div className="ff-loading" role="status">
       {shown ? (
         <div className="ff-loading__bubble">
-          <p className="ff-owload__label">{shown}</p>
+          <span className="screen-reader-text">{shown}</span>
           <LoadingBar />
         </div>
       ) : null}

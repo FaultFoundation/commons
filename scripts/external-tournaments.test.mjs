@@ -797,6 +797,10 @@ test("rules links and rules pictures from the tournament's own page: through the
   // Rules the platform's own field already holds are not shown a second time.
   const twice = pageRules(layout, null, [{ kind: "tournament", title: null, text: "Ruleset: 3 stock, 7 minutes, hazards off. Have fun." }]);
   assert.ok(!twice.sections[0].parts.some((part) => /3 stock/.test(part.text ?? "")));
+  // Heading marks inside a list are not printed; a real heading keeps its own.
+  const marked = pageRules([{ title: null, columns: [[{ type: "md", content: "# Ruleset\n3 stocks, 7 minutes\n\n## Starters\n- ### Battlefield\n1. ## Smashville\n> ### No items" }]] }], null, []);
+  const markedText = marked.sections[0].text;
+  assert.match(markedText, /^- Battlefield\n1\. Smashville\n> No items/m);
   // An uncaptioned picture under a rules title is not shown: it can be a banner.
   eq(pageRules([{ title: null, columns: [[{ type: "md", content: "# Ruleset" }, { type: "img", url: "https://images.start.gg/images/z.png", caption: null, link: null }]] }], null, []).sections, []);
   // The blocked site's link is not a card; the Google Doc is.

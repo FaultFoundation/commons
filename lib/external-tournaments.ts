@@ -1632,6 +1632,10 @@ export type RulePart = {
     the other end: a Google Doc, a PDF, a Drive file or another page. */
 export type RuleLink = { url: string; label: string; kind: "gdoc" | "pdf" | "drive" | "page" };
 
+/** Heading marks inside a list item or a quote ("- ### Battlefield"): the
+    renderer has no headings there, so the marks would show as typed. */
+const NESTED_HEADING_MARKS = /^([ \t]*(?:>[ \t]*)*(?:(?:[-*+•]|\d+[.)])[ \t]+)?)(?<=[>\-*+•.)][ \t]*)#{1,6}[ \t]+(?=\S)/gm;
+
 /** A picture written inside a passage, linked or not. */
 const INLINE_PICTURE = /\[?!\[[^\]]*\]\([^)]*\)(?:\]\([^)]*\))?|<img\b[^>]*>/gi;
 
@@ -1669,7 +1673,7 @@ export function pageRules(
   for (const passage of rulesFromAbout(layout, description).sections) {
     // Pictures inside the passage follow the same rule as the rest: only a
     // captioned one is shown, under the passage and once.
-    const text = passage.text.replace(INLINE_PICTURE, "").replace(/\n{3,}/g, "\n\n").trim();
+    const text = passage.text.replace(INLINE_PICTURE, "").replace(NESTED_HEADING_MARKS, "$1").replace(/\n{3,}/g, "\n\n").trim();
     const words = plainWords(text);
     if (!words || shown.some((held) => held.includes(words))) continue;
     const part: RulePart = { heading: passage.heading || null, text, pictures: [] };

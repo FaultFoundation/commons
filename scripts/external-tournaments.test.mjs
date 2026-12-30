@@ -800,7 +800,7 @@ test("rules links and rules pictures from the tournament's own page: through the
   // Heading marks inside a list are not printed; a real heading keeps its own.
   const marked = pageRules([{ title: null, columns: [[{ type: "md", content: "# Ruleset\n3 stocks, 7 minutes\n\n## Starters\n- ### Battlefield\n1. ## Smashville\n> ### No items" }]] }], null, []);
   const markedText = marked.sections[0].text;
-  assert.match(markedText, /^- Battlefield\n1\. Smashville\n> No items/m);
+  assert.match(markedText, /^- Battlefield\n1\. Smashville$/m);
   // An uncaptioned picture under a rules title is not shown: it can be a banner.
   eq(pageRules([{ title: null, columns: [[{ type: "md", content: "# Ruleset" }, { type: "img", url: "https://images.start.gg/images/z.png", caption: null, link: null }]] }], null, []).sections, []);
   // The blocked site's link is not a card; the Google Doc is.

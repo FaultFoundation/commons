@@ -3085,8 +3085,14 @@ export function rulesFromAbout(given: readonly AboutRulesRow[] | null | undefine
     text: section.text.split("\n").map((line) => line.replace(/^([^*_]*[^*_\s])[*_]{1,3}\s*$/, "$1")).join("\n"),
   }));
   const way = (section: AboutRuleSection) => (!section.pictures.length && section.text.length < 400 && /\bunter rules findest\b|\bunder rules (?:below )?you (?:will |can )?find\b/.test(plainWords(section.text))) || !section.pictures.length && section.text.length < 160 && section.text.trim().split("\n").filter((line) => line.trim()).length <= 2 && !/\bdouble elim|\bown controller/.test(plainWords(section.text)) && !/https?:|\]\(|<img/.test(section.text) && /\b(?:bas de (?:la )?page|bottom of (?:the |this )?page|down below|see below|m[aá]s abajo|further down)\b/.test(plainWords(section.text)) && playEvidence(section.text) === 0;
-  const shown = sections.filter((section) => !way(section));
+  // Nothing but a link that is listed with the links.
+  const linkOnly = (section: AboutRuleSection) => {
+    if (section.pictures.length || /!\[|<img/.test(section.text)) return false;
+    const urls = section.text.match(/https?:\/\/[^\s)\]<>"]+/g) ?? [];
+    return urls.length > 0 && !/[\p{L}\p{N}]/u.test(section.text.replace(/\[[^\]]*\]\([^)]*\)/g, "").replace(/https?:\/\/\S+/g, "")) && urls.every((url) => found.links.some((link) => link.url.startsWith(url) || url.startsWith(link.url)));
+  };
+  const shown = sections.filter((section) => !way(section) && !linkOnly(section));
   // The same list given twice, for two events, is one list.
   const once = shown.filter((section, at) => !shown.slice(Math.max(0, at - 1), at).some((other) => other.heading === section.heading && other.text === section.text && other.pictures.length === section.pictures.length && section.pictures.length === 0));
-  return { sections: once.length ? once : inPassing(rows), links: found.links };
+  return { sections: once.length || sections.some(linkOnly) ? once : inPassing(rows), links: found.links };
 }

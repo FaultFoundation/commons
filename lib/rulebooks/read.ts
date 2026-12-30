@@ -193,6 +193,7 @@ export async function readRulebook(
     if (!response.ok) {
       await response.body?.cancel();
       const { status } = response;
+      console.warn(`rules document ${id}: answered ${status}`);
       throw new ReadFailure(
         status === 404 || status === 410 ? "gone" : status === 401 || status === 403 ? "not_shared" : status === 429 ? "busy" : "unreachable",
       );
@@ -238,6 +239,7 @@ export async function readRulebook(
   } catch (error) {
     if (error instanceof ReadFailure) return { status: "failed", reason: error.reason };
     if (error instanceof Error && error.message === "too_large") return { status: "failed", reason: "too_large" };
+    console.warn(`rules document ${id}: ${error}`);
     return { status: "failed", reason: "unreachable" };
   }
 }

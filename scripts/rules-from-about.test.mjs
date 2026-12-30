@@ -109,10 +109,9 @@ test("a ruleset title over chat or a schedule shows nothing", () => {
   assert.deepEqual(headings(read(md("Every Other Thursday @ 7:00 EST (Registration closes 30 minutes prior)", "1v1 Coinbox Ruleset"))), []);
 });
 
-test("a closing line is not part of the rules", () => {
-  const text = all(read(md("- 3 stocks\n- 7 minutes\n- Best of 3 until top 8\n\nGood luck and have fun!!", "Rules")));
-  assert.match(text, /Best of 3/);
-  assert.doesNotMatch(text, /Good luck/);
+test("a section the organizer titled as rules is copied as written", () => {
+  const rules = "This is our first time hosting. Come ready to have a fun time.\n\n- 3 stocks\n- 7 minutes\n- Best of 3 until top 8. The prize pool is $200.\n\nGood luck and have fun!!";
+  assert.equal(all(read(md(rules, "Rules"))), rules);
 });
 
 test("plainly worded house rules under a rules title are kept", () => {
@@ -122,13 +121,6 @@ test("plainly worded house rules under a rules title are kept", () => {
 test("rules are shown whole, with nothing missing from the middle", () => {
   const rules = "- 3 stocks\n- 7 minutes\n- Keep the noise down after nine\n- Leave the chairs where they are\n- Best of 3 until top 8\n- Winner reports the score";
   assert.equal(all(read(md(rules, "Rules"))), rules);
-});
-
-test("a sentence about prizes is taken out of a rule, not the rule with it", () => {
-  const text = all(read(md("- 3 stocks\n- 7 minutes\n- All sets are best of 3 until top 8, which is best of 5. The prize pool is $200 and first place takes home sixty percent of it.\n- Players 10 minutes late are disqualified", "Rules")));
-  assert.match(text, /which is best of 5\./);
-  assert.match(text, /10 minutes late/);
-  assert.doesNotMatch(text, /\$200|sixty percent/);
 });
 
 test("a penalty stays though it names money", () => {
@@ -157,12 +149,6 @@ test("a rule keeps the sentence it speaks of", () => {
   assert.match(all(read(md("* **All high school students can participate!** You will be removed from bracket if you don't meet this requirement."))), /high school students/);
 });
 
-test("hype under a rules title is left out", () => {
-  const text = all(read(md("This is our first time hosting. Come ready to have a fun time.\n\n- 3 stocks\n- 7 minutes\n- Best of 3 until top 8", "Rules")));
-  assert.match(text, /3 stocks/);
-  assert.doesNotMatch(text, /first time hosting|fun time/);
-});
-
 test("one plain rule in an invitation is read, and the invitation is not", () => {
   const text = all(read(md("Torneo quincenal con premio de $500 al primer lugar.\n\nProhibido el multitorneo o multicuentas.")));
   assert.match(text, /multicuentas/);
@@ -171,4 +157,26 @@ test("one plain rule in an invitation is read, and the invitation is not", () =>
 
 test("a captioned stage list picture on its own line stays with the rules", () => {
   assert.match(all(read(md("# Ruleset\n4 stocks, 8 minutes, items off.\n\n![Stagelist](https://example.com/stages.png)\n\n# Prizes\n1st: $50"))), /items off\.\n\n!\[Stagelist\]/);
+});
+
+test("a prize or closing line is left out where no title says rules", () => {
+  const text = all(read(md("Double elimination, best of 3 until top 8.\nThe prize pool is $200 and first place takes sixty percent.\nGood luck and have fun!!")));
+  assert.match(text, /best of 3 until top 8/);
+  assert.doesNotMatch(text, /\$200|Good luck/);
+});
+
+test("a rule said in passing is read without the invitation around it", () => {
+  const text = all(read(md("## Come join us at the library!\n\n### All sets will be best of 3s except for top 4, which will be best of 5s.\n\n### If you bring a setup you will get a cookie")));
+  assert.match(text, /best of 3s except/);
+  assert.doesNotMatch(text, /cookie|library/);
+});
+
+test("a list of ranking points is not rules", () => {
+  assert.equal(read(md("### Each Best of 3 sets\n- 1st game won - 45 Pts\n- 2nd game won - 55 Pts", "Winners Side Points")).length, 0);
+});
+
+test("a setup wish list under the format is left out", () => {
+  const text = all(read(md("* Double Elimination bracket.\n* BO5 all the way.\n***\n# PLEASE BRING YOUR SETUP\nTo get more friendlies, please bring your setup.\n## A setup generally includes:\nNintendo Switch with dock, HDMI cable", "Format")));
+  assert.match(text, /BO5/);
+  assert.doesNotMatch(text, /HDMI|friendlies/);
 });

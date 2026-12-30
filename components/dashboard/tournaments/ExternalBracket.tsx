@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { PanZoomFrame } from "@/components/dashboard/bubbles/PanZoomFrame";
 import { bracketConnectorEdges } from "@/lib/bracket-connectors";
 import { resolveExternalFormat } from "@/lib/tournament-format";
 import { compareOrderKeys, splitPools } from "@/lib/bracket-graph-shared";
@@ -243,6 +244,8 @@ function BracketSection({
       const cont = scrollRef.current;
       if (!cont) return;
       const base = cont.getBoundingClientRect();
+      // Inside a zoomed PanZoomFrame the rects are scaled and the SVG is not.
+      const zoom = base.width / cont.offsetWidth || 1;
       // Measure each card by its source id: left/right edges + its vertical
       // centre (in scroll space).
       const cards = new Map<
@@ -256,9 +259,9 @@ function BracketSection({
           if (!id) return;
           const r = el.getBoundingClientRect();
           cards.set(id, {
-            left: r.left - base.left + cont.scrollLeft,
-            right: r.right - base.left + cont.scrollLeft,
-            cy: r.top - base.top + cont.scrollTop + r.height / 2,
+            left: (r.left - base.left) / zoom + cont.scrollLeft,
+            right: (r.right - base.left) / zoom + cont.scrollLeft,
+            cy: (r.top - base.top + r.height / 2) / zoom + cont.scrollTop,
           });
         });
 
@@ -443,7 +446,8 @@ export function ExternalBracket({
   }
 
   const sectionsFor = (sub: (typeof subBrackets)[number]) => (
-    <>
+    <PanZoomFrame key={sub.key} label="the bracket">
+      <div className="ff-bracket">
       <BracketSection
         columns={sub.winners}
         title={sub.losers.length ? "Winners Bracket" : null}
@@ -454,7 +458,8 @@ export function ExternalBracket({
         title="Losers Bracket"
         geometricFallback={geometricFallback}
       />
-    </>
+      </div>
+    </PanZoomFrame>
   );
 
   // A single sub-bracket (a plain event / FACEIT): render directly, no tabs.

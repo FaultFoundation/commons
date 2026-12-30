@@ -118,9 +118,11 @@ indexed or measured:
   `redirect("/login/")`. Middleware also doesn't run on every path, so a missing
   header reads as "not public". Every member page keeps its own session check —
   the recipe below still starts with one.
-- **Signed out, the same page minus the member pieces.** The rail's foot shows
-  **Sign in** instead of Sign out. Register becomes **Sign in to register** (only
-  while registration is open), Follow becomes **Sign in to follow**; all three are
+- **Signed out, the same page minus the member pieces.** The rail's foot,
+  Sign out for a member, is not rendered, and neither the site header nor the
+  homepage offers a sign-in: nothing a visitor comes for needs an account
+  (Oscar, December 2026). Members sign in at `/login/`. Register becomes **Sign in to register** (only
+  while registration is open), Follow becomes **Sign in to follow**; both are
   `SignInLink` (`components/auth/SignInLink.tsx`), an outline link back to the
   current page through `?next=`. Claim, Edit, the "?" correction buttons and the
   "Only followed" filter are not rendered, and follows, registerable teams and the
@@ -786,10 +788,10 @@ the design: the header bar, the menu, each tournament tile and the search bar
 are each one.
 
 - **The header bar is the navigation.** Logo, the page's name with a yellow
-  chevron, and a person icon. The name is the menu button (`pageNameFor`,
-  `lib/nav-shared.ts`); yellow is what says it opens. The person icon is a
-  sign-in link that comes back to the page, or the account dropdown
-  (Dashboard, Settings, Sign out) once signed in. There is no hamburger on a
+  chevron and, once signed in, the avatar. The name is the menu button (`pageNameFor`,
+  `lib/nav-shared.ts`); yellow is what says it opens. The avatar opens
+  the account dropdown (Dashboard, Settings, Sign out); signed out there is
+  nothing in its place. There is no hamburger on a
   phone: until December 2026 there were two, the header's and the rail's
   "Menu", one above the other.
 - **The menu is one bubble under the bar**, in `components/MainNav.tsx`
@@ -1130,8 +1132,8 @@ the copy button always writes the real URL.
 visitors get a splash (team, school, the role they'd join as, who invited
 them) with a **Sign in or register to join** button carrying `?next=` back to
 the invite. That page renders **without** `DashboardShell` when there's no
-session — an invitee came for that one team, and a rail of member tabs (plus the
-public pages' Sign in) would only compete with its button — so it
+session — an invitee came for that one team, and a rail of member tabs
+would only compete with its button — so it
 falls back to the auth pages' container inside a plain `ff-dash` wrapper
 (`.ff-join`).
 
@@ -1538,8 +1540,8 @@ in `components/auth/TwoFactorChallenge.tsx`.
 `npx tsc --noEmit` && `npm run build`, then `npm run dev` (:3000) for the
 fast loop or `npm run preview` (:3999) for the production-like Workers
 runtime. A change to a public tournament page also wants a private-window pass:
-`/tournaments/`, a tournament and a series render signed out with Sign in in the
-rail, `/home/` still bounces to `/login/`, and `/robots.txt`, `/sitemap.xml`
+`/tournaments/`, a tournament and a series render signed out with no Sign in in the
+header or rail, `/home/` still bounces to `/login/`, and `/robots.txt`, `/sitemap.xml`
 (the index; the URLs are in `/sitemap/pages.xml`, `/sitemap/open.xml` and
 `/sitemap/closed.xml`) and the page's canonical and robots tags agree (`curl -s <url> | grep -oE
 '<title>[^<]*|rel="canonical"[^>]*|name="robots"[^>]*|application/ld\+json'`).
@@ -1852,6 +1854,25 @@ two-row rule:
 - Get the match from the layout (a shared row, the same classes), not from a
   number typed twice. A height copied by hand drifts the first time one side
   changes.
+
+#### Things too big for their bubble
+
+Wrap them in `PanZoomFrame` (components/dashboard/bubbles/PanZoomFrame.tsx).
+It is one fixed-size window for anything wide or tall, and it knows nothing
+about what is inside: both brackets (scraped and our own Challonge ones) and the Swiss record flow are
+its first uses.
+
+- The content is fitted inside. If fitting would make it too small to read, it
+  starts at the top left at a readable size, and **Fit** shows the whole of it.
+  Content that already fits gets no window at all.
+- A click or tap turns the window on in place, with the white selected
+  outline. Until then it takes no wheel and no swipe, so it never traps the
+  page. Done, Escape, a click outside or scrolling past it turns it off.
+- The zooming is react-zoom-pan-pinch (MIT, about 16 KB compressed). It loads
+  when someone reaches for a window, never with the page.
+- Render popups outside the window: `position: fixed` inside it is placed
+  against the window, not the screen. Code that measures elements inside must
+  divide by the window's zoom, as the bracket's connector lines do.
 
 #### A league page lists its tournaments
 

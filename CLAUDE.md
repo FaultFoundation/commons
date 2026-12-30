@@ -747,7 +747,7 @@ has no dotted URL, so the main matcher covers it.
   `SNAPSHOT_TTL_MS` window on one shared row, exactly as `/t/<id>/` and its poll
   route always have. Register becomes "Sign in to register"
   (only while registration is open), Follow becomes "Sign in to follow", and the
-  rail shows "Sign in". All three are one client
+  rail's foot is empty. Both links are one client
   [SignInLink](components/auth/SignInLink.tsx), which returns to `usePathname()`
   through `withNext` — client-side because the shell doesn't re-render on
   navigation, so a server-built `next` would go stale. Claim, Edit,
@@ -3019,7 +3019,7 @@ The full description is in
 what will bite:
 
 - **The site header owns navigation on a phone.** The bar is the logo, the
-  page's name as the menu button and a person icon; the menu is one bubble
+  page's name as the menu button and, signed in, the avatar; the menu is one bubble
   under it (`PhoneMenu` in [components/MainNav.tsx](components/MainNav.tsx)).
   The portal's tab list is `PORTAL_NAV` in
   [lib/nav-shared.ts](lib/nav-shared.ts), read by both the rail

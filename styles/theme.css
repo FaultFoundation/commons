@@ -273,9 +273,9 @@ html.ff-no-scroll givebutter-widget {
   width: auto;
   height: 40px;
 }
-/* The wordmark — "The Fault Foundation" as it appears in the header, footer,
-   and the homepage signature — is Montserrat Bold everywhere per the brand
-   book (styles/fonts.css), not the Manrope this app otherwise uses. */
+/* The wordmark ("The Esports Commons" in the header, "The Fault Foundation"
+   in the footer and the homepage signature) is Montserrat Bold everywhere per
+   the brand book (styles/fonts.css), not the Manrope this app otherwise uses. */
 .ff-header__title {
   margin: 0;
   color: #fff;
@@ -952,24 +952,14 @@ select.ff-auth__input option {
   flex: 1 0 auto;
 }
 
-/* There is no signed-out header control — a logged-out visitor has nothing
+/* There is no signed-out header control: a logged-out visitor has nothing
    to hide, only an avatar to withhold until a session is confirmed. Whether
-   .ff-auth-when-in (MainNav.tsx's <li>) shows at all is decided pre-paint by
-   the data-auth attribute (inline script in app/layout.tsx + lib/auth-hint.ts),
-   so there's no empty-slot flash on page load.
-
-   .ff-auth-when-out is the mirror, used by the landing hero (app/page.tsx) for
-   the Log in / Create account pair. Because the header withholds its control,
-   that pair is the landing page's only sign-in affordance (the portal rail has
-   its own "Sign in" on the public tournament pages) — so the two selectors are
-   deliberately asymmetric: when-in hides unless data-auth is exactly "in",
-   when-out hides only when it IS "in". A missing attribute (inline script
-   blocked, storage unavailable) therefore falls back to showing the way in,
-   never to a hero with no button at all. */
+   .ff-auth-when-in (MainNav.tsx's <li>, the landing hero's "Open the Esports
+   Commons") shows at all is decided pre-paint by the data-auth attribute
+   (inline script in app/layout.tsx + lib/auth-hint.ts), so there's no
+   empty-slot flash on page load. A missing attribute (inline script blocked,
+   storage unavailable) reads as signed out. */
 html:not([data-auth="in"]) .ff-auth-when-in {
-  display: none;
-}
-html[data-auth="in"] .ff-auth-when-out {
   display: none;
 }
 
@@ -1192,10 +1182,6 @@ a.ff-dash__link--brand:hover {
 }
 .ff-dash__foot .ff-btn {
   width: 100%;
-  /* The signed-out "Sign in" is a link, and a link is content-box: at 100%
-     its padding pushed it out past the rail's edge. (Sign out is a button,
-     which is border-box already.) */
-  box-sizing: border-box;
 }
 /* Tablet: rail collapses to a horizontal pill row above the content (same
    breakpoint as the policy TOC). The slide is dropped here — the active panel
@@ -3754,11 +3740,6 @@ a.ff-dash__link--brand:hover {
   flex-direction: column;
   gap: var(--ff-space-section, 24px);
   min-width: 0;
-}
-.ff-swiss-flow-wrap {
-  overflow-x: auto; /* a long Swiss scrolls here, never the page body */
-  min-width: 0;
-  padding-bottom: 6px;
 }
 .ff-swiss-flow {
   position: relative;
@@ -7677,8 +7658,8 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
 }
 
 /* --- Find a tournament (game links into the public list) ---
-   Heading + blurb left, the game pills wrapping in the middle, "Browse all"
-   right; the pills are plain links (crawlable), styled as the dashed "More
+   Heading + blurb left, the game pills wrapping on the right (the
+   hero has the "Browse Tournaments" button); the pills are plain links (crawlable), styled as the dashed "More
    coming" pill's solid sibling. */
 .ff-home-browse {
   display: flex;
@@ -7725,9 +7706,6 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
   background: rgba(255, 255, 255, 0.09);
   border-color: rgba(255, 255, 255, 0.35);
   color: #fff;
-}
-.ff-home-browse__all {
-  flex: none;
 }
 
 /* --- Responsive --- */
@@ -11229,7 +11207,7 @@ label.ff-fopt__row:has(input:disabled) {
     --ff-phone-line: rgba(255, 255, 255, 0.12);
   }
 
-  /* ---- Header bar: logo, the page's name (the menu button), person ---- */
+  /* ---- Header bar: logo, the page's name (the menu button), avatar ---- */
   .ff-header {
     border-radius: 18px;
   }
@@ -11288,7 +11266,6 @@ label.ff-fopt__row:has(input:disabled) {
     flex: none;
     color: var(--ff-accent);
   }
-  .ff-pbar__person,
   .ff-pbar__account {
     display: flex;
     flex: none;
@@ -11749,4 +11726,163 @@ label.ff-fopt__row:has(input:disabled) {
   givebutter-widget {
     visibility: hidden;
   }
+}
+
+/* ===========================================================================
+   PanZoomFrame: a fixed-size window onto anything too big for its bubble
+   (components/dashboard/bubbles/PanZoomFrame.tsx). Nothing here names what is
+   inside, except the last block, which lets the site's own scrollers lay out
+   at full size because the window moves them instead.
+   =========================================================================== */
+.ff-pz {
+  position: relative;
+  min-width: 0;
+}
+.ff-pz__view {
+  position: relative;
+  max-height: 640px;
+  overflow: hidden;
+  border-radius: var(--ff-radius-md);
+  outline: 2px solid transparent;
+  transition: outline-color var(--ff-transition);
+}
+.ff-pz--fits .ff-pz__view {
+  overflow: visible;
+}
+.ff-pz__content {
+  box-sizing: border-box;
+  width: max-content;
+  transform-origin: 0 0;
+}
+.ff-pz--fits .ff-pz__content {
+  min-width: 100%;
+}
+/* Room at the edges, so an outline or a line end is not cut by the window. */
+.ff-pz:not(.ff-pz--fits) .ff-pz__content {
+  padding: 16px;
+}
+/* On: the site's selected state, a white outline. */
+.ff-pz--on .ff-pz__view {
+  outline-color: #fff;
+  cursor: grab;
+  touch-action: none;
+}
+.ff-pz--on .ff-pz__view:active {
+  cursor: grabbing;
+}
+/* Off: one button over the whole window. It takes the click and nothing else,
+   so a wheel or a swipe over it still scrolls the page. */
+.ff-pz__open {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ff-radius-md);
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--ff-transition);
+}
+.ff-pz__open:focus-visible {
+  outline: 2px solid #fff;
+}
+.ff-pz__hint,
+.ff-pz__bar {
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: var(--ff-radius-pill);
+  background: #0f3f73;
+  box-shadow: var(--ff-shadow-card);
+}
+.ff-pz__hint {
+  padding: 10px 20px;
+  font-size: var(--ff-dash-text-md);
+  font-weight: 700;
+  opacity: 0;
+  transition: opacity var(--ff-transition);
+}
+.ff-pz__hint--touch {
+  display: none;
+}
+.ff-pz__open:hover,
+.ff-pz__open:focus-visible {
+  background: rgba(0, 25, 56, 0.35);
+}
+.ff-pz__open:hover .ff-pz__hint,
+.ff-pz__open:focus-visible .ff-pz__hint {
+  opacity: 1;
+}
+/* No pointer to hover with: the hint is always there, out of the way. */
+@media (hover: none) {
+  .ff-pz__open {
+    align-items: flex-end;
+    padding-bottom: 14px;
+  }
+  .ff-pz__open:hover {
+    background: transparent;
+  }
+  .ff-pz__hint--mouse {
+    display: none;
+  }
+  .ff-pz__hint--touch {
+    display: block;
+    opacity: 1;
+  }
+}
+.ff-pz__bar {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  transform: translateX(-50%);
+}
+.ff-pz__btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ff-radius-pill);
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: var(--ff-dash-text-md);
+  font-weight: 700;
+  cursor: pointer;
+}
+.ff-pz__btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.ff-pz__btn:focus-visible {
+  outline: 2px solid #fff;
+}
+.ff-pz__btn svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+/* A phone keeps a strip of page above and below to scroll by. */
+@media (max-width: 767.98px) {
+  .ff-pz__view {
+    max-height: min(420px, 60svh);
+  }
+}
+
+.ff-pz__content .ff-bracket__rounds {
+  overflow: visible;
+}
+.ff-pz__content .ff-bracket__round {
+  flex: none;
+  width: 220px;
 }

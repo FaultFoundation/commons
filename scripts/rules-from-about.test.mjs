@@ -140,3 +140,31 @@ test("a label in the middle of the settings does not split them", () => {
   assert.deepEqual(headings(sections), ["Rules"]);
   assert.match(all(sections), /Stage Selection:\nItems: Off/);
 });
+
+test("a list the page leads in as its rules is read without a title", () => {
+  const text = all(read(md("Welcome to our weekly!\n\nThe rules are strict here, these are the important ones:\n- Players under 16 must bring an adult\n- Insults are forbidden\n- Do not start a match before the organizer calls it, or you will be disqualified")));
+  assert.match(text, /under 16[\s\S]*Insults[\s\S]*disqualified/);
+  assert.doesNotMatch(text, /Welcome/);
+});
+
+test("a rules box that points at the picture after it shows the picture", () => {
+  const sections = read(md("Please see the image below.", "Tournament Rules"), { type: "img", url: "https://example.com/rules.png", title: null });
+  assert.deepEqual(headings(sections), ["Tournament Rules"]);
+  assert.equal(sections[0].pictures.length, 1);
+});
+
+test("a rule keeps the sentence it speaks of", () => {
+  assert.match(all(read(md("* **All high school students can participate!** You will be removed from bracket if you don't meet this requirement."))), /high school students/);
+});
+
+test("hype under a rules title is left out", () => {
+  const text = all(read(md("This is our first time hosting. Come ready to have a fun time.\n\n- 3 stocks\n- 7 minutes\n- Best of 3 until top 8", "Rules")));
+  assert.match(text, /3 stocks/);
+  assert.doesNotMatch(text, /first time hosting|fun time/);
+});
+
+test("one plain rule in an invitation is read, and the invitation is not", () => {
+  const text = all(read(md("Torneo quincenal con premio de $500 al primer lugar.\n\nProhibido el multitorneo o multicuentas.")));
+  assert.match(text, /multicuentas/);
+  assert.doesNotMatch(text, /quincenal/);
+});

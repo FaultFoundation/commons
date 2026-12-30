@@ -1024,7 +1024,10 @@ has no dotted URL, so the main matcher covers it.
     `ExternalTournamentDetail.listedOnly`; it has a name and a date but is
     on no list and in no sitemap file, and the list's own tournaments are
     where a new site's crawl should go. Its links are still followed),
-    but cancelled tournaments and ones that ended with no entrants are NOT, by
+    and so is a tournament its platform has deleted (owner, 2026-12-30:
+    `offSearch`; it leaves the sitemap too, and stays on the site as
+    Cancelled), unless it was played, which keeps its results in search,
+    but other cancelled tournaments and ones that ended with no entrants are NOT, by
     decision (2026-12-18): they stay indexed and in the sitemap as part of the
     record. (Taking them out was tried, about 1,200 of 7,300 pages, to spend a
     new site's crawl on pages with results; it was declined.)
@@ -2325,7 +2328,10 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
   `discovery_*` overlay, and the per-member `follows` is a separate query — so it
   is cached as one row in `tournament_list_cache` (website-sql) and rebuilt
   lazily past a 10-minute TTL, the same seam as `tournament_brackets` one level
-  up. `loadTournamentList()` is the same read plus the row's `built_at` as a
+  up. The row is brotli in base64 (`storedPayload`): as plain JSON it
+  outgrew what D1 takes in one value on 2026-12-30, every write failed, and the
+  site showed an hours-old list. Keep it well under D1's published 2 MB.
+  `loadTournamentList()` is the same read plus the row's `built_at` as a
   `version`, for the `/tournaments/` page and the list API (see "The
   tournaments page carries its first view, not the list"). Whichever reader claims `lease_until` rebuilds; the rest serve the stale
   copy rather than stampeding cen-sql (the `claimSync` idiom in

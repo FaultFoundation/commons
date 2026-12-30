@@ -5,11 +5,14 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
+import { brotliCompressSync } from 'node:zlib';
 import ts from 'typescript';
 import { drizzle } from 'drizzle-orm/d1';
 
 const require = createRequire(import.meta.url);
 const root = resolve(import.meta.dirname, '..');
+// A tournament list row as the site stores it.
+const storedList = (version, packed) => JSON.stringify({ version, brotli: brotliCompressSync(JSON.stringify(packed)).toString('base64') });
 
 // Execute production TS with controlled provider I/O. Queries still go through
 // the real Drizzle D1 driver and SQLite, including compare-and-swap and JSON_SET.
@@ -315,7 +318,7 @@ test('the cached list names its build, and the list API serves exactly that buil
     ];
     const builtAt = Date.now() - 60_000;
     f.sqlite.prepare('INSERT INTO tournament_list_cache (id,payload,built_at) VALUES (?,?,?)')
-      .run('default', JSON.stringify({ version: 11, data: packTournamentEntries(entries) }), builtAt);
+      .run('default', storedList(12, packTournamentEntries(entries)), builtAt);
 
     // A fresh row: the version is when it was built, so every reader of the
     // row names the same build.
@@ -360,15 +363,36 @@ test('tournament list cache rebuilds old discovery versions and reuses current s
     const entries = [{ id: 'public:1', name: 'Old grouping', status: 'active', startsAt: null, featured: false }];
     f.sqlite.prepare('INSERT INTO tournament_list_cache (id,payload,built_at) VALUES (?,?,?)')
       .run('default', JSON.stringify(entries), Date.now());
-    for (const old of [entries, { version: 1, data: packTournamentEntries(entries) }, { version: 2, data: packTournamentEntries(entries) }, { version: 3, data: packTournamentEntries(entries) }, { version: 4, data: packTournamentEntries(entries) }, { version: 5, data: packTournamentEntries(entries) }, { version: 6, data: packTournamentEntries(entries) }, { version: 7, data: packTournamentEntries(entries) }]) {
+    for (const old of [entries, { version: 1, data: packTournamentEntries(entries) }, { version: 2, data: packTournamentEntries(entries) }, { version: 3, data: packTournamentEntries(entries) }, { version: 4, data: packTournamentEntries(entries) }, { version: 5, data: packTournamentEntries(entries) }, { version: 6, data: packTournamentEntries(entries) }, { version: 7, data: packTournamentEntries(entries) }, { version: 11, data: packTournamentEntries(entries) }]) {
       f.sqlite.prepare('UPDATE tournament_list_cache SET payload = ?, built_at = ?, lease_until = NULL WHERE id = ?')
         .run(JSON.stringify(old), Date.now(), 'default');
       assert.deepEqual(JSON.parse(JSON.stringify(await loadTournamentEntries())), []);
       const saved = JSON.parse(f.sqlite.prepare("SELECT payload FROM tournament_list_cache WHERE id = 'default'").get().payload);
-      assert.equal(saved.version, 11);
+      assert.equal(saved.version, 12);
     }
     f.sqlite.prepare('UPDATE tournament_list_cache SET payload = ? WHERE id = ?')
-      .run(JSON.stringify({ version: 11, data: packTournamentEntries(entries) }), 'default');
+      .run(storedList(12, packTournamentEntries(entries)), 'default');
     assert.deepEqual(JSON.parse(JSON.stringify(await loadTournamentEntries())), entries);
+  } finally { f.sqlite.close(); }
+});
+
+test('a list far past what D1 stores in one value is stored small and read back whole', async () => {
+  const f = fixture();
+  try {
+    const insert = f.sqlite.prepare(`INSERT INTO tournaments (id,program_id,source,name,format,status,created_at,updated_at)
+      VALUES (?,'program','challonge',?,'single_elim','completed',0,0)`);
+    for (let i = 0; i < 9000; i++) insert.run(String(100000 + i), `Weekly Bracket ${i} at the Community Hall`);
+    const { loadTournamentList } = f.load('@/lib/tournament-entries');
+    const { packTournamentEntries } = f.load('@/lib/tournament-wire');
+    const built = await loadTournamentList();
+    assert.equal(built.entries.length, 9000);
+    assert.ok(JSON.stringify(packTournamentEntries(built.entries)).length > 2_000_000);
+    const row = f.sqlite.prepare("SELECT length(payload) AS size, built_at FROM tournament_list_cache WHERE id = 'default'").get();
+    assert.ok(row.size < 1_000_000, `stored ${row.size}`);
+    // The next reader gets the stored build, not a new one.
+    f.sqlite.exec('DELETE FROM tournaments');
+    const read = await loadTournamentList();
+    assert.equal(read.version, row.built_at);
+    assert.deepEqual(JSON.parse(JSON.stringify(read.entries)), JSON.parse(JSON.stringify(built.entries)));
   } finally { f.sqlite.close(); }
 });

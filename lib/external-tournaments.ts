@@ -99,6 +99,8 @@ export type ExternalTournamentListItem = {
       (start.gg), else when the scraper first saw it. Null for rows that
       predate the scraper's upload-date columns — unknown, so never "new". */
   addedAt: Date | null;
+  /** Its platform has deleted it, and it was not played (`offSearch`). */
+  offSearch: boolean;
 };
 
 /**
@@ -278,6 +280,14 @@ function listedStatus(status: string, deleted: boolean, eventStates: (string | n
       return TERMINAL_EVENT_STATES.has(known) && !CANCELLED_EVENT_STATES.has(known);
     });
   return status === "completed" && happened ? status : "cancelled";
+}
+
+/** Whether a tournament is kept out of search engines because its platform has
+    deleted it (owner, 2026-12-30). One that was played and is over stays in:
+    its page holds real results. So this is every deleted one that reads
+    Cancelled. */
+function offSearch(status: string, deleted: boolean): boolean {
+  return deleted && status === "cancelled";
 }
 
 /**
@@ -477,6 +487,11 @@ function signUpFields(closesAt: Date | null, { answer, opensAt, eventsCloseAt }:
   };
 }
 
+/** A list row with its `offSearch` answer, from the ids `readDeleted` found. */
+function withOffSearch<T extends { id: string; status: string }>(deleted: Set<string>, row: T): T & { offSearch: boolean } {
+  return { ...row, offSearch: offSearch(row.status, deleted.has(row.id)) };
+}
+
 /** Every external tournament, newest first — for the unified Tournaments list. */
 export const listExternalTournaments = cache(async function listExternalTournaments(strict = false): Promise<
   ExternalTournamentListItem[]
@@ -589,7 +604,7 @@ export const listExternalTournaments = cache(async function listExternalTourname
         )
       : new Map<string, SignUps>();
     const deleted = rows.length ? await readDeleted(db) : new Set<string>();
-    return rows.map(({ updatedAt, ...r }) => ({
+    return rows.map(({ updatedAt, ...r }) => withOffSearch(deleted, {
       ...r,
       ...signUpFields(r.registrationClosesAt, signUps.get(r.id)),
       numAttendees: rowEntrants(r.id, r.numAttendees, entrantsByTournament.get(r.id) ?? []),
@@ -744,7 +759,7 @@ async function readTiles(
         ),
       ),
     );
-    return rows.map(({ updatedAt, sourceCreatedAt, addrState, isOnline, ...r }) => ({
+    return rows.map(({ updatedAt, sourceCreatedAt, addrState, isOnline, ...r }) => withOffSearch(deleted, {
       ...r,
       ...placeFields({ addrState, isOnline }),
       ...signUpFields(r.registrationClosesAt, signUps.get(r.id)),
@@ -872,6 +887,9 @@ export type ExternalTournamentDetail = {
       and the sitemap, and out of search engines (lib/seo.ts). Read as exactly
       1, so a cen-sql without the column says false. */
   listedOnly?: boolean;
+  /** Its platform has deleted it, and it was not played (`offSearch`): kept
+      out of search engines and the sitemap. */
+  offSearch?: boolean;
   slug: string | null;
   game: string | null;
   status: string;
@@ -2095,6 +2113,12 @@ export const readExternalTournament = cache(async function readExternalTournamen
       readDeleted(db, eq(extTournaments.id, t.id)),
     ]);
     const eventStates = events.map((event) => event.state);
+    const status = listedStatus(
+      deriveStatus(t.startAt, t.endAt, eventStates, t.updatedAt, play?.playedAt, signUps.get(t.id)?.startggReadAt),
+      deleted.has(t.id),
+      eventStates,
+      play,
+    );
     const signUp = signUpFields(t.registrationClosesAt, signUps.get(t.id));
     const extra = supplement.data;
     const layout = parseAboutLayout(t.aboutLayout);
@@ -2121,14 +2145,10 @@ export const readExternalTournament = cache(async function readExternalTournamen
       source: t.source,
       name: t.name,
       listedOnly: t.listedOnly === 1,
+      offSearch: offSearch(status, deleted.has(t.id)),
       slug: t.slug,
       game: t.game,
-      status: listedStatus(
-        deriveStatus(t.startAt, t.endAt, eventStates, t.updatedAt, play?.playedAt, signUps.get(t.id)?.startggReadAt),
-        deleted.has(t.id),
-        eventStates,
-        play,
-      ),
+      status,
       startAt: t.startAt,
       endAt: t.endAt,
       numAttendees: rowEntrants(t.id, t.numAttendees, events.map((e) => toNum(e.numEntrants))),

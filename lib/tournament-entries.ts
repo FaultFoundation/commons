@@ -1,4 +1,6 @@
 // Server-only (it reads D1 through listTournaments / the cen-sql projection).
+import { Buffer } from "node:buffer";
+import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 import { cache } from "react";
 import { packTournamentEntries, unpackTournamentEntries, type PackedTournamentEntries } from "@/lib/tournament-wire";
 import { and, eq, isNull, lt, or } from "drizzle-orm";
@@ -60,6 +62,7 @@ function externalEntry(t: ExternalTournamentListItem): TournamentListEntry {
     game: t.game,
     gameLogoUrl: null,
     addedAt: t.addedAt?.getTime() ?? null,
+    offSearch: t.offSearch || undefined,
   };
 }
 
@@ -147,6 +150,21 @@ async function buildTournamentEntries(): Promise<TournamentListEntry[]> {
   return entries.map(({ description: _description, ...entry }) => entry);
 }
 
+/** Which shape of list a stored payload holds; any other is rebuilt. */
+const LIST_CACHE_VERSION = 12;
+
+/**
+ * The list as it is stored: brotli, then base64 (the column is text). D1 keeps
+ * at most 2 MB in a value by its published limit. The plain JSON reached
+ * 8.5 MB on 2026-12-30, D1 stopped taking it, and the site served an old list
+ * for hours. Packed, that list is 1.3 MB, and unpacking takes about 15 ms.
+ */
+function storedPayload(entries: TournamentListEntry[]): string {
+  const json = JSON.stringify(packTournamentEntries(entries));
+  const packed = brotliCompressSync(json, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } });
+  return JSON.stringify({ version: LIST_CACHE_VERSION, brotli: packed.toString("base64") });
+}
+
 /** Parse a cached payload, treating anything malformed as a cache miss rather
  *  than letting it reach the pages as a broken list. */
 function parseCached(payload: string): TournamentListEntry[] | null {
@@ -154,9 +172,11 @@ function parseCached(payload: string): TournamentListEntry[] | null {
     const parsed: unknown = JSON.parse(payload);
     // Earlier snapshots predate broader audience matching, test-name and template exclusion,
     // the external "cancelled" status, upload dates (`addedAt`) and stored
-    // leagues, and what the platform says about sign-ups; rebuild them.
-    if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === 11 && "data" in parsed) {
-      return unpackTournamentEntries(parsed.data as PackedTournamentEntries);
+    // leagues, what the platform says about sign-ups, and `offSearch`;
+    // rebuild them.
+    if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === LIST_CACHE_VERSION && "brotli" in parsed) {
+      const json = brotliDecompressSync(Buffer.from(String(parsed.brotli), "base64")).toString("utf8");
+      return unpackTournamentEntries(JSON.parse(json) as PackedTournamentEntries);
     }
     return null;
   } catch {
@@ -264,7 +284,7 @@ export const loadTournamentList = cache(
     // Best-effort write-back: a cache we failed to store is a slow next request,
     // never a failed one.
     try {
-      const payload = JSON.stringify({ version: 11, data: packTournamentEntries(entries) });
+      const payload = storedPayload(entries);
       await getDb()
         .insert(tournamentListCache)
         .values({
@@ -278,7 +298,10 @@ export const loadTournamentList = cache(
           set: { payload, builtAt, leaseUntil: null },
         });
     } catch (error) {
-      console.error("tournament list cache write failed", error);
+      // The reason only: the driver's own message repeats the whole payload,
+      // which is past the size a log line may have, so nothing was logged.
+      const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+      console.error("tournament list cache write failed", String(cause).slice(0, 500));
     }
 
     return { entries, version: builtAt.getTime() };

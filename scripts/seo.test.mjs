@@ -1152,6 +1152,8 @@ test("an open tournament's title and description say Sign Up, and go back when r
   assert.deepEqual(plain(page({ listedOnly: true, status: "completed" }).robots), { index: false });
   // A cancelled tournament on the list stays indexed (2026-12-18).
   assert.equal(page({ status: "cancelled" }).robots, undefined);
+  // One its platform has deleted does not (2026-12-30).
+  assert.deepEqual(plain(page({ status: "cancelled", offSearch: true }).robots), { index: false });
 });
 
 test("a league page is indexable only while it is a stored league of two or more with registration open", () => {

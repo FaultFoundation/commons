@@ -64,7 +64,9 @@ const HEADERS = {
  *   addresses (`?page=2`) are deliberately not listed: what is on page 2
  *   changes daily, and a crawler reaches them by the links under the list.
  * - Cancelled tournaments and ones that ended with no entrants stay in, by
- *   decision (2026-12-18): they are part of the record people search for.
+ *   decision (2026-12-18): they are part of the record people search for. One
+ *   its platform has deleted without it being played is out (`offSearch`,
+ *   owner, 2026-12-30): its page is noindex.
  * - `lastModified` only where it's honest: a concluded tournament's results
  *   are final by its end date. Upcoming and live ones change on every scrape,
  *   and the list carries no per-row write time, so they go without one rather
@@ -118,7 +120,7 @@ export async function GET(
     }
 
     const now = Date.now();
-    const mine = listed.filter((t) => sitemapFileOf(t, now) === file);
+    const mine = listed.filter((t) => !t.offSearch && sitemapFileOf(t, now) === file);
     if (mine.length > MAX_URLS) {
       console.warn(
         `sitemap: ${mine.length} tournaments in "${file}" exceed the ${MAX_URLS}-URL limit; ` +

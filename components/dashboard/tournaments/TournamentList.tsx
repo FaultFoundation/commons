@@ -114,6 +114,9 @@ export type TournamentListEntry = {
       external one's provider creation date or first sighting. Null when
       unknown. Read by the Weekly Roundup. */
   addedAt?: number | null;
+  /** Set when its platform has deleted it and it was not played: the sitemap
+      leaves it out (its page is noindex). It is listed as Cancelled. */
+  offSearch?: boolean;
   bannerUrl: string | null;
   /** At most one is featured — the hero at the top of the tab. */
   featured: boolean;

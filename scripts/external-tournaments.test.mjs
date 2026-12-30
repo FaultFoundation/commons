@@ -1021,6 +1021,10 @@ test("the list, an organizer's tiles and the page give a tournament the same sta
         assert.equal(tiles.get(id), status, `tile ${id}, ${when}`);
         assert.equal((await f.readExternalTournament(id)).status, status, `page ${id}, ${when}`);
       }
+      // Off Google: deleted by the platform and not played (2026-12-30).
+      const off = (await f.listExternalTournaments()).filter((t) => t.offSearch).map((t) => t.id).sort();
+      assert.deepEqual(off, when === "deleted" ? ["startgg:gone", "startgg:gone-past"] : [], `off search, ${when}`);
+      for (const id of Object.keys(want)) assert.equal((await f.readExternalTournament(id)).offSearch, off.includes(id), `page off search ${id}, ${when}`);
     };
     // D1 answers a column it lacks with its name, which is not a count.
     await check("before 0038");

@@ -305,7 +305,9 @@ export type TournamentSeo = {
     So does a history-only tile (`listedOnly`, by decision 2026-12-27): it
     fills out an organizer's page, is not on the list or in the sitemap, and
     nearly always has no description, so indexed it would be thousands of thin
-    pages. Its links are still followed. A cancelled or no-entrant tournament
+    pages. Its links are still followed. So does one its platform has deleted,
+    unless it was played (`offSearch`, owner, 2026-12-30): it outranked the
+    tournament that replaced it. Any other cancelled or no-entrant tournament
     on the list is NOT one of these and stays indexed (decision 2026-12-18). */
 const NOINDEX: Metadata = { robots: { index: false } };
 
@@ -403,7 +405,7 @@ export function externalTournamentSeo(t: ExternalTournamentDetail): TournamentSe
         url: canonical,
         image: banner ? { url: banner, alt: t.name } : null,
       }),
-      ...(isDiscordSourced(t) || isTestTournamentName(t.name) || isTemplateTournament(t.name, t.numAttendees) || t.listedOnly ? NOINDEX : {}),
+      ...(isDiscordSourced(t) || isTestTournamentName(t.name) || isTemplateTournament(t.name, t.numAttendees) || t.listedOnly || t.offSearch ? NOINDEX : {}),
     },
     jsonLd: [...(event ? [event] : []), breadcrumbJsonLd(crumbs)],
   };

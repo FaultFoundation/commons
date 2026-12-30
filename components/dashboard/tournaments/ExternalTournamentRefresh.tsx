@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { UpdatingBar } from "@/components/dashboard/LoadingBar";
 import { isHeadFirstClient } from "@/lib/crawlers";
 
 // Fires the on-demand top-up when anyone opens an external tournament, signed
@@ -48,10 +49,5 @@ export function ExternalTournamentRefresh({ id }: { id: string }) {
   }, [id, router]);
 
   if (!updating) return null;
-  return (
-    <span className="ff-ext-refresh" aria-live="polite">
-      <span className="ff-ext-refresh__dot" aria-hidden="true" />
-      Updating…
-    </span>
-  );
+  return <UpdatingBar />;
 }

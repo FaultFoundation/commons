@@ -9,6 +9,7 @@ import {
   type PanelChrome,
 } from "@/components/dashboard/bubbles/PanelChrome";
 import { MatchList } from "@/components/dashboard/statistics/MatchList";
+import { UpdatingBar } from "@/components/dashboard/LoadingBar";
 import { StatLoading } from "@/components/dashboard/statistics/StatLoading";
 import {
   PD_PROVIDER_LABELS,
@@ -150,12 +151,7 @@ export function MatchPanel({ chrome }: { chrome?: PanelChrome } = {}) {
         span: "full",
         actions: (
           <span className="ff-pd-toolbar">
-            {refreshing ? (
-              <span className="ff-ext-refresh" aria-live="polite">
-                <span className="ff-ext-refresh__dot" aria-hidden="true" />
-                Updating…
-              </span>
-            ) : null}
+            {refreshing ? <UpdatingBar /> : null}
             <button
               type="button"
               className="ff-icon-btn"

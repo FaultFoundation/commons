@@ -3,6 +3,8 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
+import { UpdatingBar } from "@/components/dashboard/LoadingBar";
+
 // The external player-data top-up controls for the Teams surfaces, following
 // the ExternalTournamentRefresh pattern: pages render from D1 first (never
 // blank), then these fire the sync route after paint. Only a real change
@@ -44,12 +46,7 @@ export function PlayerDataAutoRefresh() {
   }, [router]);
 
   if (!updating) return null;
-  return (
-    <span className="ff-ext-refresh" aria-live="polite">
-      <span className="ff-ext-refresh__dot" aria-hidden="true" />
-      Updating…
-    </span>
-  );
+  return <UpdatingBar />;
 }
 
 /**

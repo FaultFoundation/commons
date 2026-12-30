@@ -1415,7 +1415,11 @@ portal conventions specific to these surfaces:
   server floors at 2 minutes.
 - **Match Data** (`/statistics/`, second tab) fetches
   `/api/statistics/matches` behind the same `StatLoading` climbing bar as
-  Player Data, and caches its last response in sessionStorage
+  Player Data (the bar is
+  [LoadingBar](../components/dashboard/LoadingBar.tsx), the site's one loading
+  bar; a background refresh shows its compact form beside "Updating…" through
+  `UpdatingBar`, on tournament, organizer and team pages too, so don't add
+  another indicator), and caches its last response in sessionStorage
   (stale-while-revalidate) so tab-hopping paints instantly. Per-provider sync
   problems render as `.ff-pd-problem` strips ("set your profile to public…",
   "usually temporary") — an inaccessible account is an explained state, never

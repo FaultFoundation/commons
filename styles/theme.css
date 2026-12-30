@@ -5172,6 +5172,7 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
   cursor: pointer;
 }
 .ff-orghero__actions { display: flex; align-items: center; padding-top: 18px; }
+.ff-orghero__actions .ff-ext-refresh { margin-right: 12px; }
 @media (max-width: 767.98px) {
   .ff-orghero__banner { height: 110px; }
   .ff-orghero__row { padding: 0 16px 16px; gap: 8px 14px; }
@@ -6772,27 +6773,6 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
   font-size: var(--ff-dash-text-xs);
   color: var(--ff-text-dim);
 }
-.ff-ext-refresh__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ff-accent);
-  animation: ff-ext-pulse 1.1s ease-in-out infinite;
-}
-@keyframes ff-ext-pulse {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ff-ext-refresh__dot {
-    animation: none;
-  }
-}
 
 /* ---------- Loading skeletons + route error state ----------
    Route-segment loading.tsx fallbacks render these while a page's server
@@ -8157,12 +8137,20 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
   font-size: var(--ff-dash-text-md);
 }
 .ff-owload__track {
+  display: block;
   height: 10px;
   border-radius: var(--ff-radius-pill);
   background: var(--ff-surface-2);
   overflow: hidden;
 }
+/* The short bar beside "Updating…" (LoadingBar's compact form). */
+.ff-owload__track--compact {
+  flex: none;
+  width: 72px;
+  height: 6px;
+}
 .ff-owload__bar {
+  display: block;
   height: 100%;
   border-radius: var(--ff-radius-pill);
   background: linear-gradient(90deg, var(--ff-blue), var(--ff-accent));
@@ -8173,6 +8161,11 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
 @keyframes ff-owslide {
   0% { background-position: 0% 0; }
   100% { background-position: 200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ff-owload__bar:not(.ff-owload__bar--indeterminate) {
+    animation: none;
+  }
 }
 .ff-owload__hint {
   margin: 0;

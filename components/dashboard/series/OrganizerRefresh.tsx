@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { UpdatingBar } from "@/components/dashboard/LoadingBar";
 import { isHeadFirstClient } from "@/lib/crawlers";
 
 /** Rounds asked for in one visit, across the organizer's accounts. A round
@@ -73,10 +74,5 @@ export function OrganizerRefresh({ number, accounts }: { number: number; account
   }, [number, key, router]);
 
   if (!updating) return null;
-  return (
-    <span className="ff-ext-refresh" aria-live="polite">
-      <span className="ff-ext-refresh__dot" aria-hidden="true" />
-      Updating…
-    </span>
-  );
+  return <UpdatingBar />;
 }

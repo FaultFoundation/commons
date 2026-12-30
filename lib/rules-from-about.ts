@@ -1284,7 +1284,7 @@ type Open = { kind: AboutRuleSection["kind"]; heading: string; level: number; li
  * a rules box, with their pictures, and the links that name rules.
  * `description` is read only when there is no layout (FACEIT).
  */
-export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefined, description?: string | null): AboutRules {
+function findRules(layout: readonly AboutRulesRow[] | null | undefined, description?: string | null): AboutRules {
   const rows: AboutRulesRow[] =
     layout && layout.length
       ? [...layout]
@@ -1835,4 +1835,467 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
       return words.length < 80 || section.pictures.length > 0 || !all.some((other, at) => at !== index && (said(other).length > words.length || (said(other).length === words.length && at < index)) && said(other).includes(words));
     });
   return { sections: written && !starters ? proved.filter((section) => !/^counter[- ]?picks?(?: stages?)?$/.test(plainWords(section.heading).replace(/:$/, ""))) : proved, links: [...links.values()] };
+}
+
+// ---------------------------------------------------------------------------
+// The rebuild: whole blocks instead of picked lines
+// ---------------------------------------------------------------------------
+//
+// The reader above finds WHERE a page has rules, line by line. Shown as it
+// finds them, lines get lost in between ("Counterpicks" without the starters,
+// "Stages:" over the next paragraph). So what is shown is built again from the
+// page itself, in whole blocks: a title with its paragraphs and lists, as the
+// organizer wrote them. Only text that is clearly about something else (a
+// prize, a price, the timetable, an invitation) is taken out, a whole sentence
+// or list item at a time.
+
+type Block = {
+  title: string | null;
+  /** 1 to 6 for headings, 7 bold or marked, 8 a label; 9 no title. */
+  level: number;
+  /** What the title names: rules, something else, or neither. */
+  topic: "rules" | "conduct" | "other" | null;
+  /** The titles over this one, outermost first, as indexes. */
+  over: number[];
+  /** Line numbers of the title and of each paragraph under it. */
+  at: number | null;
+  paragraphs: number[][];
+};
+
+const TITLE_MARK = /^\s*(?:【[^】]{1,40}】|[■◾◼▪◆♦▼★●◎○▶►✦✧☆]\s?\S.{0,38})\s*$/u;
+const LIST_ITEM = /^\s*(?:[-•●○◦▪·‣–・+>]|\*(?!\*)|\d{1,2}\s?[.)-]|[a-z][.)]|<li>)\s?\S/i;
+
+/** Titles about something else that the reader above has no word for. */
+const OTHER_TITLE =
+  /\bmembership\b|\bmembers?\b.{0,12}\b(?:info|perks|benefits)|\bcancel(?:l?ation|l?ed)?\b|\brefunds?\b|\babout\b|\bwho (?:are|is)\b|\bwhat is\b|\bdescripci[oó]n\b|\bdescription\b|\bannounce|\bnews\b|\bupdates?\b|\bpartners?\b|\bdonat|\bmerch|\blinks?\b|\bprevious\b|\bpast (?:events|winners)\b|\bwinners\b|\bresults\b|\bpower rank|\bdate\b|\bfecha\b|\bdatum\b|\bwhen\b|\bwhere\b|\bdirections\b|\bdoors\b|\bhours\b|\bside (?:events?|activit)|\bset-?ups? (?:bonus|discount)|\bcasuals?\b|\bfriendlies\b|\bphotograph|\bcovid|キャンセル|概要|日時|日程|場所|会場(?!.*ルール)|開催|募集|参加資格|参加費|連絡|主催|協力|配信|交流|フリー対戦|観戦|備考|持参/;
+
+function inLargeList(lines: readonly string[], index: number): boolean {
+  const size = (at: number) => /^\s{0,3}(#{1,6})\s*\S/.exec(lines[at] ?? "")?.[1].length ?? 0;
+  const own = size(index);
+  const plain = (at: number) => size(at) === own && ruleHeadingKind(lines[at]) === null && gameOf(lines[at]) === null && !/[:：]\W*$/.test(plainWords(lines[at]));
+  if (!own || !plain(index)) return false;
+  let count = 1;
+  let end = index;
+  for (let at = index - 1; at >= 0 && (!lines[at].trim() || plain(at)); at -= 1) if (lines[at].trim()) count += 1;
+  for (let at = index + 1; at < lines.length && (!lines[at].trim() || plain(at)); at += 1) if (lines[at].trim()) [count, end] = [count + 1, at];
+  if (count < 3) return false;
+  // The last one may be the title of what comes after it.
+  const next = lines.slice(end + 1).find((line) => line.trim());
+  return end !== index || next === undefined || (/^\s{0,3}#/.test(next));
+}
+
+function titleOf(lines: readonly string[], index: number): { text: string; level: number } | null {
+  const line = lines[index];
+  if (!line.trim()) return null;
+  const words = plainWords(line);
+  if (!words) return null;
+  const hash = /^\s{0,3}(#{1,6})\s*(\S.*?)\s*#*\s*$/.exec(line);
+  const html = /^\s*(?:<(?:div|center|p|span)[^>]*>\s*)*<h([1-6])[^>]*>(.*?)<\/h\1>/i.exec(line);
+  // A sentence set large is a sentence.
+  const said = words.length > 70 || (words.split(" ").length > 6 && /[.!。]$/.test(words)) || (/[\u3040-\u30ff]/.test(words) && /(?:。|です|ます|ません|ください)$/.test(words) && words.length > 10);
+  // "## 3 stocks", "##### Smashville" and "### - Items: Off" are rules set
+  // large, not titles.
+  const itself = (text: string) => {
+    const plain = plainWords(text);
+    if (/[:：]\s*[*_\]]*$/.test(plain)) return false;
+    // "No Steve", "No indoor smoking", "Pausing off".
+    if (plain.split(" ").length <= 6 && (/^\W*(?:no|sin|pas de|kein\w*|sem) (?!show)\S/.test(plain) || /\b(?:off|banned|allowed|legal|autoris[ée]e?s?|prohibid[oa]s?)\W*$/.test(plain)) && !/\b(?:policy|rules?|clause|johns?|stages?|list)\b/.test(plain)) return true;
+    if (listsStages(text.replace(/・/g, ",")) || namesStages(plain) >= 3) return true;
+    // One stage of a list ("### Dreamland 64").
+    if (namesStages(plain) >= 1 && plain.replace(STAGE_NAMES, "").replace(/[\W\d]|\b(?:small|frozen|unfrozen|melee|league|pokemon)\b/g, "").length <= 3) return true;
+    const body = /^[^:：]{2,30}[:：]\s*(\S.*)$/.exec(plain)?.[1];
+    if (body !== undefined && playEvidence(body) >= 1) return true;
+    return ruleHeadingKind(text) === null && gameOf(text) === null && playEvidence(text) >= 1;
+  };
+  // A list set large: line after line of the same size, nothing under them.
+  if (hash && inLargeList(lines, index)) return null;
+  if (hash) return said || itself(hash[2]) || (LIST_ITEM.test(hash[2]) && !ruleHeadingKind(hash[2].replace(/^\s*[-*•]\s*/, ""))) ? null : { text: hash[2].replace(/^\s*[-*•]\s*/, ""), level: hash[1].length };
+  if (html) return said || itself(html[2]) ? null : { text: html[2], level: Number(html[1]) };
+  // The same as a list item ("* # Reglas ROA2:").
+  const listed = /^\s*[-*•]\s+(#{1,6})\s*(\S.*?)\s*#*\s*$/.exec(line);
+  if (listed && !said && !itself(listed[2]) && ruleHeadingKind(listed[2])) return { text: listed[2], level: listed[1].length };
+  const before = !lines[index - 1]?.trim();
+  const after = !lines[index + 1]?.trim();
+  const bold = /^\s*(?:<[^>]+>\s*)*(?:(\*\*|__)(.+?)\1|<(?:b|strong|u)>(.+?)<\/(?:b|strong|u)>)\s*:?\s*(?:<[^>]+>\s*)*$/i.exec(line);
+  if (bold && !said && !itself(bold[2] ?? bold[3]) && words.length <= 50 && !/[^:]\.$/.test(words) && !(ruleHeadingKind(line) === null && ruleEvidence(line) >= 1 && gameOf(line) === null && !/:\W*$/.test(words))) return { text: bold[2] ?? bold[3], level: 7 };
+  const rule = ruleHeadingKind(line) === null && ruleEvidence(line) >= 1 && gameOf(line) === null;
+  if (TITLE_MARK.test(line) && !/[:：]\s*\S/.test(words) && !(rule && !/^\s*【/.test(line) && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(line)) && !/[。.,、]$/.test(words) && words.length <= 40 && !TITLE_MARK.test(lines[index + 1] ?? "") && !TITLE_MARK.test(lines[index - 1] ?? "")) return { text: line, level: 7 };
+  if (LIST_ITEM.test(line) || /^\s*[①-⑳]/u.test(line)) return null;
+  if (/[\u3040-\u30ff\u4e00-\u9fff]/.test(words) && (words.length > 16 || /(?:です|ます|こと|する|した|ない|ください)$/.test(words))) return null;
+  const letters = line.replace(/[^\p{L}]/gu, "");
+  if (before && !rule && letters.length >= 5 && letters === letters.toUpperCase() && letters !== letters.toLowerCase() && words.length <= 50 && words.split(" ").length >= 2 && !/[.!,]$/.test(words)) return { text: line, level: 7 };
+  if (/[:：]\s*$/.test(words) && words.length <= 45 && words.split(" ").length <= 6 && !/[.,]/.test(words)) return { text: line, level: 8 };
+  if (before && after && ruleHeadingKind(line) && !itself(line) && !/[:：]\s*\S/.test(words) && words.split(" ").length <= 5 && !/[.!?,]$/.test(words)) return { text: line, level: 8 };
+  if (before && /^\s*\p{Extended_Pictographic}/u.test(line) && words.length <= 40 && !/[.!]$/.test(words) && playEvidence(line) === 0) return { text: line, level: 8 };
+  return null;
+}
+
+const HOUR = /\b\d{1,2}(?::\d{2})?\s?(?:[ap]\.?m\b|uhr\b)|\b(?:[01]?\d|2[0-3])[:：][0-5]\d(?!\d)/;
+
+function topicOf(title: string, content: string): Block["topic"] {
+  const kind = ruleHeadingKind(title, content);
+  const words = plainWords(title);
+  if (kind) return kind;
+  if (gameOf(title) === null && HOUR.test(words)) return "other";
+  // "Who goes first?" is about the match; "Was?" and "Why play?" are not.
+  if (/[?？]\W*$/.test(words)) return playEvidence(title) >= 1 || /\b(?:first|set|game|match|stage|round|win|loss)\b/.test(words) ? null : "other";
+  if (playEvidence(title) >= 1 || /\bno (?:outside )?(?:food|drinks?|refunds?)\b/.test(words)) return null;
+  if (isMixedRulesTitle(title)) return "rules";
+  if (OTHER_TOPIC.test(words) || ASIDE_TITLE.test(words) || OTHER_TITLE.test(words) || BRING_TITLE.test(words) || opensPrizes(title)) return "other";
+  return null;
+}
+
+function blocksOf(content: string): { lines: string[]; blocks: Block[] } {
+  const lines = content.split("\n");
+  const blocks: Block[] = [];
+  let block: Block = { title: null, level: 9, topic: null, over: [], at: null, paragraphs: [] };
+  let paragraph: number[] = [];
+  let open: number[] = [];
+  const endParagraph = () => {
+    if (paragraph.length) block.paragraphs.push(paragraph);
+    paragraph = [];
+  };
+  const endBlock = () => {
+    endParagraph();
+    if (block.title !== null || block.paragraphs.length) blocks.push(block);
+  };
+  lines.forEach((line, index) => {
+    if (/^\s*(?:[-*_=~—–]\s*){3,}$/.test(line)) {
+      endBlock();
+      // A divider ends the labels and bold titles over it, not the headings.
+      open = open.filter((at) => blocks[at].level <= 6);
+      block = { title: null, level: 9, topic: null, over: [...open], at: null, paragraphs: [] };
+      return;
+    }
+    const title = titleOf(lines, index);
+    if (title) {
+      endBlock();
+      open = open.filter((at) => blocks[at].level < title.level);
+      block = { title: title.text, level: title.level, topic: topicOf(title.text, content), over: [...open], at: index, paragraphs: [] };
+      open.push(blocks.length);
+      return;
+    }
+    if (!line.trim()) return endParagraph();
+    paragraph.push(index);
+  });
+  endBlock();
+  return { lines, blocks };
+}
+
+const PENALTY = /\bcobrar\w*|\bcollu|\bthrow(?:ing)? (?:a |the )?(?:game|match|set)|\bsplitting\b|\bcollusion|\bdeny\b|\bwithh[eo]ld|\breserves? the right\b|\breserva\w* el derecho\b|\bde lo contrario\b|\beligible for\b|\btricher\b|\bcheat|\bfine\b|\bfined\b|\blate fee\b|\bmulta\b|\brecargo\b|\brefund|\breembols|\bnon[- ]refund|\bforfeit|\bdisqualif|\bdq\b|\bcharged\b/;
+/** A title whose part holds no rules, whatever words are in it. */
+const NEVER = /\bmembership\b|\bcancel|キャンセル|\babout\b|^\W*(?:was|why|warum|por qu[eé]|pourquoi)\b.*[?？]/;
+/** What a sentence is about when it is not a rule. Each needs two words that
+    belong together, so "bring your own controller" and "no outside food" stay. */
+const OFF_TOPIC: RegExp[] = [
+  // Money: a prize, a fee, a discount.
+  /[$€£¥]\s?\d|\d\s?[$€£¥]|\b\d+ ?(?:usd|cad|eur|euros?|dollars?|pesos|clp|mxn|円)\b/,
+  /\bprize ?(?:pool|pot|s|money)?\b(?! ?(?:match|eligib))|\bpayouts?\b|\bpot bonus|\bcash ?prize|\bpremiaci[oó]n\b|\bpremios?\b|\bles prix\b|\bpreisgeld\b|\bdiscounts?\b|\bdescuentos?\b|賞金|景品|賞品|参加費/,
+  /\b(?:free|no) (?:entry|entrance|admission)\b|\btotally free\b|\bfree (?:event|tournament)\b|\bgratis\b|\bgratuit\b|\bflash tourney\b/,
+  /\bmembership (?:info|fee|cost)|\bper month\b|\bpatreon\b|\bdonat(?:e|ion)|\bmerch(?:andise)? (?:table|store|stand|available|for sale)\b|\bsponsor/,
+  // An invitation.
+  /(?<!\p{L})(?:join|follow|subscribe|[uú]nete|s[ií]guenos|sigue|rejoign\w*|suivez|folgt|tretet)\b.{0,70}\b(?:discord|twitter|twitch|instagram|facebook|youtube|tiktok|server|servidor|serveur|us|nous|uns)\b|discord\.gg|twitch\.tv|\bestar al tanto\b/u,
+  /^\W*(?:welcome|bienvenid|bienvenue|willkommen|benvenut|bem[- ]vind)|\bbest one yet\b|\bbetter than ever\b|\bmejor que nunca\b|\bsont les bienvenus\b|\bbeginner[- ]friendly\b/,
+  /\b(?:event|tournament|tourney) (?:is|has been|was) cancell?ed\b|\bcancell?ed due\b/,
+  // The timetable.
+  /\b(?:start(?:s|ing)?|begin(?:s|ning)?|opens?|open at|clos(?:es|ing|e)|ends?|doors?|friendlies|casuals|registration|check[- ]?in|empieza|comienza|inicia|abre|cierra|commence|d[eé]but\w*|beginn\w*|startet|inscri\w+)\b.{0,40}(?:\d{1,2}(?::\d{2})?\s?[ap]\.?m\b|\d{1,2}[:h]\d{2}\b|\d{1,2} uhr\b)/,
+  /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day,? (?:the )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|^\W*(?:date|when|where|location|venue|address|fecha|lugar|direcci[oó]n|datum)\s*:/,
+  /\b(?:hosted|held|located) (?:at|in|on)\b/,
+  /\binscri\w+ .{0,30}\b(?:abrem|abren|cierran|fecham)\b|\bregistration (?:opens|will go live|closes)\b/,
+  /\bcash[- ]only\b|\bpago se har[aá]|\bpay at the door\b|\b(?:zelle|venmo|cash ?app)\b/,
+  /^\W*(?:[01]?\d|2[0-3])[:：][0-5]\d\s*(?:[-–—~～]|(?!min|timer|time|stock)\p{L})/u,
+  /\bwait(?:ing)?[- ]?list\b|\blista de espera\b|\bwarteliste\b|\bliste d'attente\b/,
+  /^\W*time\s*:.{0,30}(?:\d ?[ap]\.?m\b|\bonce a\b)|\bregistration ends\b|\bpre-?registro termina\b|\bevery (?:mon|tues|wednes|thurs|fri|satur|sun)day\b/,
+  /\b(?:entry|entrance|admission) (?:will be|is|costs?) (?:completely |totally )?(?:free|[$€£\d])|\bentrada .{0,20}gratuita\b|\bfree[- ]to[- ]enter\b|\bentry fees? goes?\b|\binstant pay-?out\b|\beventbrite\b/,
+  /\bdiscords?\b.{0,40}\bfound below\b|\b(?:other|our) .{0,20}\btournament series\b|\bretransmit\w+|\b(?:hosted|streamed) (?:& streamed )?on (?:tiktok|twitch|youtube)\b|\bcome out,|\bget hyped\b|\btodo esto de ?parte\b|\bfees? waived\b|\bfees? can be paid\b|\boffers? a (?:wide |large )?variety\b|\bflash tourney\b/,
+  /(?<!in the )(?<!the )\bparking\b(?! lot)|\bfast[- ]?foods?\b|\bfood time\b/,
+  /\bstream(?:ing|ed)?\b.{0,40}\b(?:twitch|youtube|channel|link)\b|\bgraphics? by\b/,
+  /\bcan(?:'t|not) wait to\b|^\W*come (?:to the|and join|join)\b|\bbest (?:players|collaboration)\b|\bscenic\b|\bjoin\. the\b|\bsupport the venue\b|\bhighly doubt\b/,
+  // A sign-off.
+  /^\W*(?:good luck|have fun|(?:mucha|buena) suerte|[áa]nimo|thanks?|thank you|gracias|merci(?! de\b)|danke|suerte|see you|enjoy|bonne chance|viel (?:spa[sß]+|gl[uü]ck))\b/,
+  /\bnot (?:sponsored|affiliated)\b|\bne sponsorise\b|協賛・提携/,
+];
+/** Whom to ask: no rule, unless the sentence says one too. */
+const ASK = /\bfor (?:more|further|any) (?:info\w*|details|questions)\b.{0,30}\b(?:contact|ask|dm|message|join|visit|check|see)\b|\bif you have any (?:other |more |further )?(?:questions|suggestions)\b|\b(?:any|more|other) questions\b.{0,60}\b(?:ask|dm|contact|message|reach|discord)|\bsi vous avez des questions\b|\bsi tienes (?:alguna )?(?:dudas?|preguntas?)\b|\bfeel free to (?:ask|dm|contact|message|reach)|ご不明な点|お問い?合わせ(?:下さい|ください)/;
+/** Kinds of evidence that make a sentence a rule whatever else it names. */
+const RULE_KINDS = [0, 2, 4, 5, 6, 7, 8, 12, 13];
+export function offTopic(sentence: string): boolean {
+  const words = plainWords(sentence);
+  if (!words) return false;
+  const lower = sentence.toLowerCase();
+  if (ASK.test(words) && playEvidence(sentence) === 0 && !RULE_EVIDENCE[10].test(words) && !PENALTY.test(words)) return true;
+  if (!OFF_TOPIC.some((pattern) => pattern.test(words) || pattern.test(lower)) && !opensPrizes(sentence) && !isPrizeLine(sentence)) return false;
+  if (PENALTY.test(words) || /^\W*(?:please )?(?:bring your|byoc|lleva|trae)\b.{0,20}\b(?:controller|control|mando)/.test(words)) return false;
+  // "No outside food", "must check in by 7:00 PM": what may or must be done.
+  if (/\b(?:must|not allowed|no outside|not permitted|have to|required to|obligat|deben?|prohib)\b/.test(words) && !/[$€£¥]|\bprize|\bpremio|\bpayout/.test(words)) return false;
+  return !RULE_KINDS.some((index) => RULE_EVIDENCE[index].test(words));
+}
+
+/** A line's sentences. "p.m.", "7.30" and "vs." end none, and what stands in
+    brackets stays in one piece. */
+function sentencesOf(line: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  let depth = 0;
+  for (let at = 0; at < line.length; at += 1) {
+    const sign = line[at];
+    if (/[([（「『]/.test(sign)) depth += 1;
+    if (/[)\]）」』]/.test(sign)) depth = Math.max(0, depth - 1);
+    if (depth || !/[.!?。！？]/.test(sign) || /[.!?。！？]/.test(line[at + 1] ?? "")) continue;
+    const word = /[\p{L}\d]+$/u.exec(line.slice(from, at))?.[0] ?? "";
+    const next = line.slice(at + 1);
+    const ends = /[。！？]/.test(sign) || /^(?:[*_~"'”»]|<[^>]*>)*(?:\s+["'“«(*_¡¿]*[\p{Lu}\p{Lo}\d\p{Extended_Pictographic}¡¿]|\s*$)/u.test(next) || (word.length >= 3 && /^\p{Lu}\p{Ll}/u.test(next));
+    if (!ends || (sign === "." && (/^\p{L}$/u.test(word) || (/^\d+$/.test(word) && !/\p{L}/u.test(line.slice(from, at))) || /^(?:vs|etc|approx|min|max|no|nr|st|dr|mr|ca)$/i.test(word)))) continue;
+    out.push(line.slice(from, at + 1));
+    from = at + 1;
+  }
+  if (line.slice(from).trim()) out.push(line.slice(from));
+  return out;
+}
+
+/** A line without its sentences about something else; null when none is left. */
+function onTopic(line: string): string | null {
+  if (!offTopicPart(line)) return line;
+  if (offTopic(line) && plainWords(line).length < 90) return null;
+  const pieces = sentencesOf(line);
+  // Joined too closely to take apart ("7.30pm", an address).
+  if (pieces.length < 2) return offTopic(line) ? null : line;
+  const kept = pieces.filter((piece) => !offTopic(piece));
+  const out = kept.join("").replace(/\s{2,}/g, " ").trim();
+  return plainWords(out).length < 4 ? null : out;
+}
+function offTopicPart(line: string): boolean {
+  const words = plainWords(line);
+  const lower = line.toLowerCase();
+  return ASK.test(words) || OFF_TOPIC.some((pattern) => pattern.test(words) || pattern.test(lower)) || opensPrizes(line) || isPrizeLine(line);
+}
+
+const key = (value: string) => plainWords(value).replace(/[\s:：・\-–—.()（）]+/g, "");
+
+const STAGE_NAMES = /battlefield|final destination|smashville|town (?:and|&|y) city|pok[eé]mon stadium|kalos|hollow bastion|yoshi'?s story|dream ?land|fountain of dreams|\bps2\b|小戦場|戦場|終点|村と街|村街|すま村|ホロウ?バス(?:ティオン)?|ポケ(?:モン)?スタ(?:ジアム)?/g;
+function namesStages(words: string): number {
+  return new Set(words.match(STAGE_NAMES) ?? []).size;
+}
+
+/** Whether a paragraph is a list of stages or maps: names, most of them known. */
+function listsStages(text: string): boolean {
+  const items = text.split(/\n|,|、|\/|\||(?<=[^\s#])・/).map((item) => plainWords(item).replace(/^\W+/, "")).filter(Boolean);
+  if (items.length === 2 && namesStages(text.toLowerCase()) >= 2 && items.every((item) => item.length <= 25 && namesStages(item) >= 1)) return true;
+  return items.length >= 3 && items.every((item) => item.length <= 45) && items.filter((item) => RULE_EVIDENCE[6].test(item)).length * 2 >= items.length;
+}
+
+/** Whether a paragraph says rules by itself, most of its lines at least. */
+function saysRules(text: string): boolean {
+  const lines = text.split("\n").filter((line) => plainWords(line));
+  if (!lines.length || lines.some((line) => offTopicPart(line) || SOCIAL_LINE.test(line) || CLOCK.test(plainWords(line)))) return false;
+  const said = lines.filter((line) => playEvidence(line) >= 1 || ruleEvidence(line) >= 2).length;
+  return said * 5 >= lines.length * 3 && playEvidence(text) >= 2 && gameEvidence(text) >= 2;
+}
+
+type Rebuilt = { section: AboutRuleSection; box: number; first: number; over: string | null };
+
+function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSection[]): AboutRuleSection[] {
+  const out: Rebuilt[] = [];
+  const boxes = rows.flatMap((row) => row.columns.flat().flatMap((widget) => (widget.type === "md" ? [{ row, title: widget.title ?? row.title ?? null, content: clean(widget.content) }] : [])));
+  // A box that ends on a title with nothing under it ("# ULTIMATE RULESET")
+  // heads the untitled boxes after it, for as long as they open with a smaller
+  // title of their own.
+  for (let number = 0; number + 1 < boxes.length; number += 1) {
+    const { blocks } = blocksOf(boxes[number].content);
+    const last = blocks[blocks.length - 1];
+    if (!last || last.title === null || last.paragraphs.length || last.level > 6) continue;
+    while (number + 1 < boxes.length && boxes[number + 1].title === null) {
+      const opening = blocksOf(boxes[number + 1].content).blocks[0];
+      if (!opening || opening.title === null || opening.level <= last.level) break;
+      boxes[number].content += `\n\n${boxes[number + 1].content}`;
+      boxes.splice(number + 1, 1);
+    }
+  }
+  const read = boxes.map((box) => blocksOf(box.content));
+  const games = new Set(read.flatMap(({ blocks }, index) => [boxes[index].title ?? "", ...blocks.map((block) => block.title ?? "")]).map((title) => gameOf(plainWords(title))?.toLowerCase()).filter(Boolean));
+  const placed = new Map<AboutRuleSection, Rebuilt>();
+  const matched = new Set<AboutRuleSection>();
+  // A passage may run over several boxes of one row: those it was read from,
+  // and how far into it the boxes so far have got.
+  const spread = new Map(found.map((section) => {
+    const own = section.text.split("\n").map(key).filter((value) => value.length > 1);
+    const all = boxes.map((box, index) => ({ row: box.row, keys: new Set(read[index].lines.map(key)) }));
+    const best = Math.max(0, ...all.map(({ keys }) => own.filter((value) => keys.has(value)).length));
+    const wide = Math.max(0, ...rows.map((row) => own.filter((value) => all.some((one) => one.row === row && one.keys.has(value))).length));
+    return [section, wide > best && wide * 10 >= own.length * 8] as const;
+  }));
+  const reached = new Map<AboutRuleSection, number>();
+  boxes.forEach((box, number) => {
+    const { lines, blocks } = read[number];
+    const keys = lines.map(key);
+    // The lines the reader found, each section where it stands in this box.
+    const anchor = new Map<number, AboutRuleSection>();
+    for (const section of found) {
+      const own = section.text.split("\n").map(key).filter((value) => value.length > 1);
+      if (!own.length) continue;
+      const hits = own.map((value) => keys.findIndex((other, index) => !anchor.has(index) && (other === value || (value.length > 3 && other.endsWith(value) && other.startsWith(key(section.heading))))));
+      const here = hits.filter((hit) => hit >= 0).length;
+      // A passage may run over several boxes of one row.
+      if (here * 10 < own.length * 7 && !(here >= 2 && spread.get(section))) continue;
+      // Repeated lines ("Battlefield") are taken in order.
+      let last = -1;
+      const start = spread.get(section) ? (reached.get(section) ?? 0) : 0;
+      own.forEach((value, place) => {
+        if (place < start) return;
+        const at = keys.findIndex((other, index) => index > last && !anchor.has(index) && (other === value || (value.length > 3 && other.endsWith(value) && other.startsWith(key(section.heading)))));
+        if (at < 0) return;
+        anchor.set(at, section);
+        last = at;
+        reached.set(section, place + 1);
+      });
+    }
+    for (const section of anchor.values()) matched.add(section);
+    if (!anchor.size) return;
+    let boxTopic = box.title ? topicOf(box.title, box.content) : null;
+    if (boxTopic === null && box.row.title && box.row.title !== box.title && ruleHeadingKind(box.row.title)) boxTopic = topicOf(box.row.title, box.content);
+    // Which lines of each paragraph are shown: under a title that says rules
+    // the whole paragraph, elsewhere what the reader found and what says rules
+    // right beside it.
+    const boxed = boxTopic === "rules" || boxTopic === "conduct";
+    const keep = blocks.map((block) => {
+      const chain = [...block.over.map((index) => blocks[index]), block];
+      const near = [...chain].reverse().find((one) => one.topic !== null)?.topic ?? boxTopic;
+      const never = chain.some((one) => one.title !== null && one.topic === "other" && NEVER.test(plainWords(one.title)));
+      return block.paragraphs.map((paragraph): number[] => {
+        if (never) return [];
+        const text = paragraph.map((index) => lines[index]).join("\n");
+        const at = paragraph.filter((index) => anchor.has(index));
+        if (near === "rules" || near === "conduct") {
+          if (at.length || saysRules(text) || listsStages(text)) return paragraph;
+          // What the reader passed over is still the organizer's rules, unless
+          // it is about something else.
+          const words = plainWords(text);
+          return !paragraph.some((index) => offTopicPart(lines[index]) || /[?？]\s*$/.test(lines[index])) && !OTHER_TOPIC.test(words) && !SOCIAL_LINE.test(text) && !CONTACT.test(words) && ruleEvidence(text) >= 1 ? paragraph : [];
+        }
+        if (!at.length) return saysRules(text) || listsStages(text) ? paragraph : [];
+        // The event's facts, one a line ("Lieu: …", "Format: …"): the found ones.
+        const facts = paragraph.filter((index) => /^[^:]{2,30}:\s*\S/.test(plainWords(lines[index]))).length;
+        if (facts >= 2 && paragraph.some((index) => offTopicPart(lines[index]) || OTHER_TOPIC.test(plainWords(lines[index]).split(":")[0]))) return at;
+        const beside = (index: number) => !offTopicPart(lines[index]) && !OTHER_TOPIC.test(plainWords(lines[index])) && playEvidence(lines[index]) >= 1;
+        let from = paragraph.indexOf(at[0]);
+        let to = paragraph.indexOf(at[at.length - 1]);
+        while (from > 0 && beside(paragraph[from - 1])) from -= 1;
+        while (to + 1 < paragraph.length && beside(paragraph[to + 1])) to += 1;
+        const shown = paragraph.slice(from, to + 1);
+        return near === "other" && !boxed && chain.some((one) => one.topic === "other") && block.paragraphs.flat().filter((index) => anchor.has(index)).length < 3 && ruleEvidence(shown.map((index) => lines[index]).join("\n")) === 0 ? [] : shown;
+      });
+    });
+    // A rule right beside what is shown, where no title says what the text is.
+    blocks.forEach((block, index) => {
+      const chain = [...block.over.map((at) => blocks[at]), block];
+      if (chain.some((one) => one.topic !== null) || boxTopic !== null) return;
+      const shown = keep[index];
+      const joins = (at: number) => {
+        const text = block.paragraphs[at].map((line) => lines[line]).join("\n");
+        const words = plainWords(text);
+        return !shown[at].length && playEvidence(text) >= 1 && words.length <= 300 && !block.paragraphs[at].some((line) => offTopicPart(lines[line]) || /[?？]\s*$/.test(lines[line])) && !OTHER_TOPIC.test(words) && !SOCIAL_LINE.test(text) && !CONTACT.test(words) && !CLOCK.test(words);
+      };
+      for (let at = 1; at < shown.length; at += 1) if (shown[at - 1].length && joins(at)) shown[at] = block.paragraphs[at];
+      for (let at = shown.length - 2; at >= 0; at -= 1) if (shown[at + 1].length && joins(at)) shown[at] = block.paragraphs[at];
+    });
+    // Sections. A box whose own title says rules is one section. Elsewhere a
+    // title that names rules opens one, the parts right after it carry it on
+    // under their own titles, and a part about something else ends it.
+    type Current = { heading: string; kind: AboutRuleSection["kind"]; root: number | null; lines: string[]; first: number; over: string | null; found: Set<AboutRuleSection> };
+    let current: Current | null = null;
+    const push = () => {
+      if (!current) return;
+      const text = current.lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+      // "Seasonal format": how the year is laid out, with nothing on how to play.
+      const plan = /\b(?:format|formato|formats)\b/.test(plainWords(current.heading)) && !isMixedRulesTitle(current.heading) && playEvidence(text) === 0 && gameEvidence(text) === 0;
+      // "(See stage list above)" is not a list.
+      const points = plainWords(text).length < 60 && /\bsee .{0,30}\babove\b/.test(plainWords(text)) && playEvidence(text) <= 1;
+      if (plainWords(text) && !plan && !points) {
+        const one: Rebuilt = { section: { kind: current.kind, heading: current.heading, text, pictures: [] }, box: number, first: current.first, over: current.over };
+        out.push(one);
+        for (const section of current.found) if (!placed.has(section)) placed.set(section, one);
+      }
+      current = null;
+    };
+    const bare = (title: string) => headingLabel(title).replace(/^[■◾◼▪◆♦▼★●◎○▶►✦✧☆【\[\s]+|[】\]:：\s]+$/gu, "");
+    const written = new Set<number>();
+    blocks.forEach((block, index) => {
+      const chain = [...block.over, index].filter((at) => blocks[at].title !== null);
+      const texts = block.paragraphs.flatMap((_, at) => {
+        const shown = keep[index][at];
+        const text = shown.flatMap((line) => onTopic(lines[line]) ?? []);
+        return text.length ? [{ paragraph: shown, text }] : [];
+      });
+      // "## Bring your own controller!" is a rule and a title at once.
+      const under = boxed || chain.slice(0, -1).some((at) => blocks[at].topic === "rules" || blocks[at].topic === "conduct");
+      const spoken = block.title !== null && !block.paragraphs.length && !offTopicPart(block.title) && ((under && block.topic === null && ruleEvidence(block.title) >= 1) || (anchor.has(block.at as number) && plainWords(block.title).split(" ").length >= 3 && !/:\W*$/.test(plainWords(block.title))));
+      if (!texts.length && !spoken) {
+        if (!boxed && block.title !== null && block.topic === "other") push();
+        return;
+      }
+      let root = boxed ? null : (chain.find((at) => blocks[at].topic === "rules" || blocks[at].topic === "conduct") ?? null);
+      // A label in the middle of a list ("Stage Selection:") opens no part.
+      if (current && root === index && block.level === 8 && index > 0 && lines[(block.at as number) - 1]?.trim() && current.first < (block.at as number)) root = (current as Current).root;
+      const game = chain.map((at) => gameOf(blocks[at].title ?? "")).filter(Boolean).pop() ?? (box.title ? gameOf(box.title) : null);
+      if (!current || (root !== null && current.root !== root)) {
+        push();
+        const from = texts.flatMap(({ paragraph }) => paragraph).map((at) => anchor.get(at)).find((section) => section !== undefined);
+        const sole = chain[chain.length - 1];
+        const named = root ?? (!boxed && sole !== undefined && gameTitle(blocks[sole].title ?? "") !== null && (gameOf(blocks[sole].title ?? "") !== null || (chain.length === 1 && /\b(?:singles?|doubles?|main event|squad|crew|bracket|\d ?v ?\d|project|melee|ultimate)\b/.test(plainWords(blocks[sole].title ?? "")))) ? sole : null);
+        let heading = named !== null ? bare(blocks[named].title ?? "") : boxed && box.title ? headingLabel(box.title) : "Rules";
+        // "Singles: 12:00 PM", "Stream here: …": not what the rules are called.
+        if (!heading || (!boxed && (offTopicPart(heading) || CLOCK.test(plainWords(heading)) || /https?:/.test(heading) || topicOf(heading, "") === "other"))) heading = "Rules";
+        if (game && games.size >= 2 && !gameOf(heading)) heading = `${game}: ${heading}`;
+        const topic = root !== null ? blocks[root].topic : boxed ? boxTopic : null;
+        current = { heading, kind: topic === "conduct" ? "conduct" : topic === "rules" ? "rules" : (from?.kind ?? "rules"), root, lines: [], first: block.at ?? texts[0]?.paragraph[0] ?? 0, over: chain.filter((at) => at < (named ?? 0) && blocks[at].topic === null).map((at) => bare(blocks[at].title ?? "")).pop() ?? null, found: new Set() };
+        if (named !== null) written.add(named);
+      }
+      const now: Current = current;
+      const top = now.root;
+      for (const at of chain) {
+        if (written.has(at) || (top !== null && at < top)) continue;
+        written.add(at);
+        // The page's own name and its slogans are not part of the rules.
+        const title = blocks[at].title ?? "";
+        const own = anchor.has(blocks[at].at as number) && !NEVER.test(plainWords(title));
+        if (blocks[at].topic !== "rules" && blocks[at].topic !== "conduct" && offTopicPart(title)) continue;
+        if (blocks[at].topic === "other" && !own) continue;
+        if (!own && top === null && !boxed && blocks[at].topic === null && gameOf(title) === null && (at !== index || /!\W*$/.test(plainWords(title)) || offTopicPart(title))) continue;
+        now.lines.push("", lines[blocks[at].at as number]);
+      }
+      texts.forEach(({ paragraph, text }, at) => {
+        for (const line of paragraph) {
+          const section = anchor.get(line);
+          if (section) now.found.add(section);
+        }
+        now.lines.push(...(at > 0 || block.at === null ? [""] : []), ...text);
+      });
+    });
+    push();
+  });
+  // "Format" under Singles and "Format" under Doubles are told apart.
+  const names = out.map((one) => plainWords(one.section.heading));
+  out.forEach((one, index) => {
+    if (one.over && names.filter((name) => name === names[index]).length > 1) one.section.heading = `${one.over}: ${one.section.heading}`;
+  });
+  // Pictures, and passages the page's own lines could not be matched to.
+  const result: AboutRuleSection[] = [];
+  for (const section of found) {
+    const place = placed.get(section);
+    if (!place) {
+      if (!matched.has(section)) result.push(section);
+      else if (section.pictures.length) result.push({ ...section, text: "" });
+      continue;
+    }
+    place.section.pictures.push(...section.pictures);
+  }
+  const order = out.sort((a, b) => a.box - b.box || a.first - b.first).map((one) => one.section);
+  return [...order, ...result];
+}
+
+export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefined, description?: string | null): AboutRules {
+  const rows: AboutRulesRow[] =
+    layout && layout.length ? [...layout] : description && description.trim() ? [{ title: null, columns: [[{ type: "md", content: description }]] }] : [];
+  const found = findRules(layout, description);
+  return { sections: rebuild(rows, found.sections), links: found.links };
 }

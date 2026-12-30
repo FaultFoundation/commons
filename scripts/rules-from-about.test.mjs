@@ -39,7 +39,7 @@ test("a page about a venue, prizes and sign-up shows nothing", () => {
 
 test("starters beside counterpicks are both read", () => {
   const sections = read(md("Starters: BF Smashville Town and City PS2 and Small BF\nCounterpicks: FD Hollow Bastion Kalos"));
-  assert.deepEqual(headings(sections), ["Starters", "Counterpicks"]);
+  assert.match(all(sections), /Starters: BF[\s\S]*Counterpicks: FD/);
 });
 
 test("a section that only points at a list above it is not a section", () => {
@@ -79,8 +79,10 @@ test("a numbered list starts at its first point", () => {
 });
 
 test("the starters over a titled counterpick list are shown with it", () => {
-  const text = all(read(md("# Starting Stages:\n### Battlefield\n### Yoshi's Story\n### Dreamland 64\n# Counterpicks:\n### Pokemon Stadium\n# Other Rules:\nTimer MUST be set to 8 Minutes.\nWobbling is BANNED.")));
-  assert.match(text, /Yoshi's Story[\s\S]*Counterpicks[\s\S]*Pokemon Stadium/);
+  const sections = read(md("# Starting Stages:\n### Battlefield\n### Yoshi's Story\n### Dreamland 64\n# Counterpicks:\n### Pokemon Stadium\n# Other Rules:\nTimer MUST be set to 8 Minutes.\nWobbling is BANNED."));
+  assert.deepEqual(headings(sections), ["Rules", "Counterpicks", "Other Rules"]);
+  assert.match(sections[0].text, /Battlefield[\s\S]*Yoshi's Story[\s\S]*Dreamland 64/);
+  assert.match(sections[1].text, /Pokemon Stadium/);
 });
 
 test("rules for two games on one page say which game each is for", () => {
@@ -115,4 +117,26 @@ test("a closing line is not part of the rules", () => {
 
 test("plainly worded house rules under a rules title are kept", () => {
   assert.match(all(read(md("- 3 stocks\n- 7 minutes\n\n## Player Eligibility\nThis event is region locked to North America.\n\n## Mii Clause\nAny moveset may be used.", "Rules"))), /region locked[\s\S]*moveset/);
+});
+
+test("rules are shown whole, with nothing missing from the middle", () => {
+  const rules = "- 3 stocks\n- 7 minutes\n- Keep the noise down after nine\n- Leave the chairs where they are\n- Best of 3 until top 8\n- Winner reports the score";
+  assert.equal(all(read(md(rules, "Rules"))), rules);
+});
+
+test("a sentence about prizes is taken out of a rule, not the rule with it", () => {
+  const text = all(read(md("- 3 stocks\n- 7 minutes\n- All sets are best of 3 until top 8, which is best of 5. The prize pool is $200 and first place takes home sixty percent of it.\n- Players 10 minutes late are disqualified", "Rules")));
+  assert.match(text, /which is best of 5\./);
+  assert.match(text, /10 minutes late/);
+  assert.doesNotMatch(text, /\$200|sixty percent/);
+});
+
+test("a penalty stays though it names money", () => {
+  assert.match(all(read(md("- 3 stocks\n- 7 minutes\n- Players caught splitting a payout are disqualified and banned", "Rules"))), /splitting a payout/);
+});
+
+test("a label in the middle of the settings does not split them", () => {
+  const sections = read(md("# Rules\nStocks: 3\nTimer: 7 Minutes\nStage Selection:\nItems: Off and None\nStage Hazards: Off"));
+  assert.deepEqual(headings(sections), ["Rules"]);
+  assert.match(all(sections), /Stage Selection:\nItems: Off/);
 });

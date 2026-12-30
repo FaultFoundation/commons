@@ -253,6 +253,27 @@ html.ff-no-scroll givebutter-widget {
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
+/* The site's loading bar, just beneath the header and as wide as it. Out of
+   the flow, so nothing on the page moves when it comes and goes. It waits a
+   moment before it shows, so a quick page change doesn't flash it. */
+.ff-header__loading {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.ff-header__loading .ff-owload__track {
+  height: 6px;
+  background: rgba(0, 24, 50, 0.92);
+  animation: ff-loading-in 0.2s ease 0.15s both;
+}
+@keyframes ff-loading-in {
+  from {
+    opacity: 0;
+  }
+}
 .ff-header__inner {
   display: flex;
   align-items: center;
@@ -5172,7 +5193,6 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
   cursor: pointer;
 }
 .ff-orghero__actions { display: flex; align-items: center; padding-top: 18px; }
-.ff-orghero__actions .ff-ext-refresh { margin-right: 12px; }
 @media (max-width: 767.98px) {
   .ff-orghero__banner { height: 110px; }
   .ff-orghero__row { padding: 0 16px 16px; gap: 8px 14px; }
@@ -6764,16 +6784,6 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
   background: var(--ff-surface-2);
   border: 1px solid var(--ff-border);
 }
-/* The on-demand "Updating…" hint in the external hero actions: quiet, sits
-   beside the "View on …" button while the top-up refresh runs. */
-.ff-ext-refresh {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: var(--ff-dash-text-xs);
-  color: var(--ff-text-dim);
-}
-
 /* ---------- Loading skeletons + route error state ----------
    Route-segment loading.tsx fallbacks render these while a page's server
    component (and its D1 / cen-sql reads) resolve — a real loading screen on
@@ -8143,12 +8153,6 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
   background: var(--ff-surface-2);
   overflow: hidden;
 }
-/* The short bar beside "Updating…" (LoadingBar's compact form). */
-.ff-owload__track--compact {
-  flex: none;
-  width: 72px;
-  height: 6px;
-}
 .ff-owload__bar {
   display: block;
   height: 100%;
@@ -9190,7 +9194,7 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
    detail view, and the Statistics → Match Data tab.
    ===================================================== */
 
-/* Refresh controls row (auto "Updating…" chip + the force icon). Sits between
+/* Refresh controls row (the force icon). Sits between
    sections on /teams/ and inside bubble headers elsewhere. */
 .ff-pd-toolbar {
   display: inline-flex;

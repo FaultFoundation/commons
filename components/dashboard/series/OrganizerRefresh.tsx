@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { UpdatingBar } from "@/components/dashboard/LoadingBar";
+import { PageLoading } from "@/components/PageLoading";
 import { isHeadFirstClient } from "@/lib/crawlers";
 
 /** Rounds asked for in one visit, across the organizer's accounts. A round
@@ -27,7 +27,7 @@ const MAX_ROUNDS = 4;
  * - Anything else (checked recently, the scraper busy or not reachable, a
  *   refusal) leaves the page as it is.
  *
- * "Updating…" appears in the effect, so it is never in the server's HTML,
+ * The loading bar appears in the effect, so it is never in the server's HTML,
  * and a crawler that runs the script is turned back here and by the route.
  */
 export function OrganizerRefresh({ number, accounts }: { number: number; accounts: string[] }) {
@@ -73,6 +73,5 @@ export function OrganizerRefresh({ number, accounts }: { number: number; account
     };
   }, [number, key, router]);
 
-  if (!updating) return null;
-  return <UpdatingBar />;
+  return updating ? <PageLoading /> : null;
 }

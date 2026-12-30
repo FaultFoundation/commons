@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
+import { PageLoading } from "@/components/PageLoading";
 import { recheckConnections } from "@/app/(dashboard)/account/actions";
 
 /**
@@ -38,6 +39,7 @@ export function RecheckConnectionsButton() {
       title={error ? "Couldn't re-check — try again" : "Re-check connections"}
       aria-label="Re-check connection status"
     >
+      {pending ? <PageLoading /> : null}
       <svg
         className={pending ? "ff-spin" : undefined}
         viewBox="0 0 16 16"

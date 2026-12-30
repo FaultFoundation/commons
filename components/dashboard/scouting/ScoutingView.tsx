@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Bubble } from "@/components/dashboard/bubbles/Bubble";
 import { FaceitMatchList } from "@/components/dashboard/scouting/FaceitMatchList";
 import { ScoutAnalytics } from "@/components/dashboard/scouting/ScoutAnalytics";
+import { PageLoading } from "@/components/PageLoading";
 import { ScoutDeepLoading } from "@/components/dashboard/scouting/ScoutDeepLoading";
 import { ScoutSearchInput } from "@/components/dashboard/scouting/ScoutSearchInput";
 import { ScoutModeToggle } from "@/components/dashboard/scouting/ScoutModeToggle";
@@ -643,6 +644,7 @@ function ScoutHeader({
             title="Refresh"
             aria-label="Refresh scouting data"
           >
+            {refreshing ? <PageLoading /> : null}
             <svg
               className={refreshing ? "ff-spin" : undefined}
               viewBox="0 0 16 16"

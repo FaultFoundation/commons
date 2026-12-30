@@ -1,3 +1,5 @@
+import { PageLoading } from "@/components/PageLoading";
+
 /** The shape of a page of tournament tiles, with nothing in it: the featured
     tile (unless `hero` is false) and six cards. */
 export function TournamentTilesSkeleton({ hero = true }: { hero?: boolean }) {
@@ -25,6 +27,7 @@ export function DashboardLoading() {
   return (
     <div role="status" aria-label="Loading page content">
       <span className="screen-reader-text">Loading page content…</span>
+      <PageLoading />
       <div className="ff-bubble-grid ff-bubble-grid--single" aria-hidden="true">
         <TournamentTilesSkeleton />
       </div>

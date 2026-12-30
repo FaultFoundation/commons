@@ -54,8 +54,11 @@ the layout lets the public portal paths (the tournament pages and `/weekly/`)
 through signed out, and it does not re-run on client navigation (see "Public,
 indexed and measured routes" below).
 Public invite pages keep their standalone shell. Client-side
-requests retain their own loading indicators; tournament details keep their
-more specific skeleton.
+requests and page changes show one shared bar beneath the site header: render
+`<PageLoading />` ([PageLoading.tsx](../components/PageLoading.tsx)) for as long
+as something loads, and don't add an indicator beside the button that started
+it. Statistics keeps its loading card. Tournament details keep their more
+specific skeleton.
 
 The core ideas:
 
@@ -1417,9 +1420,7 @@ portal conventions specific to these surfaces:
   `/api/statistics/matches` behind the same `StatLoading` climbing bar as
   Player Data (the bar is
   [LoadingBar](../components/dashboard/LoadingBar.tsx), the site's one loading
-  bar; a background refresh shows its compact form beside "Updating…" through
-  `UpdatingBar`, on tournament, organizer and team pages too, so don't add
-  another indicator), and caches its last response in sessionStorage
+  bar), and caches its last response in sessionStorage
   (stale-while-revalidate) so tab-hopping paints instantly. Per-provider sync
   problems render as `.ff-pd-problem` strips ("set your profile to public…",
   "usually temporary") — an inaccessible account is an explained state, never

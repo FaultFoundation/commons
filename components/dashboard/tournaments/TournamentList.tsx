@@ -55,6 +55,7 @@ import { usePhone } from "@/lib/use-phone";
 import { readViewState, usePersistentState } from "@/lib/view-state";
 
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { PageLoading } from "@/components/PageLoading";
 import { TournamentTilesSkeleton } from "@/components/dashboard/DashboardLoading";
 import { CardRow } from "@/components/dashboard/series/CardRow";
 import { GameLogo } from "@/components/brand/GameLogo";
@@ -469,6 +470,7 @@ export function TournamentList({
     fetches ? (cachedTournamentList(wantedVersion) ?? heldTournamentList()) : null,
   );
   const [loadFailed, setLoadFailed] = useState(false);
+  const [fetching, setFetching] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!fetches) return;
@@ -477,17 +479,23 @@ export function TournamentList({
     // showing until the newer one lands.
     if (cachedTournamentList(wantedVersion)) {
       setLoaded(cachedTournamentList(wantedVersion));
+      setFetching(false);
       return;
     }
     let stale = false;
     setLoadFailed(false);
+    setFetching(true);
     fetchTournamentList(wantedVersion).then(
       (list) => {
-        if (!stale) setLoaded(list);
+        if (stale) return;
+        setLoaded(list);
+        setFetching(false);
       },
       (error) => {
         console.error("Tournament list failed to load:", error);
-        if (!stale) setLoadFailed(true);
+        if (stale) return;
+        setLoadFailed(true);
+        setFetching(false);
       },
     );
     return () => {
@@ -736,6 +744,7 @@ export function TournamentList({
         className={waiting && loadFailed ? "ff-list-results ff-list-results--waiting" : "ff-list-results"}
         aria-busy={waiting || undefined}
       >
+        {fetching ? <PageLoading /> : null}
         {waiting && !loadFailed ? (
           <div aria-hidden="true">
             <TournamentTilesSkeleton hero={!phone && !noHero} />

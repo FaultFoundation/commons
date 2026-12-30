@@ -2582,9 +2582,9 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
     when that is under two minutes old, the scraper's shortest lease. A link
     posted to a busy channel then costs one refresh request, not one per
     visitor.
-  - **"Updating…" is never in the server's HTML.** The indicator appears in the
-    component's effect. The page is indexed, and rendered on the server the
-    word would be part of every external tournament's indexed text.
+  - **The loading message is never in the server's HTML.** The bar under the site
+    header (`PageLoading`) appears in the component's effect. The page is indexed, and
+    rendered on the server the words would be part of every external tournament's indexed text.
   - The LIST's after-paint refresh (`/api/dashboard/refresh`) is unchanged and
     still member-only: it starts the org-wide Challonge reconciliation and a
     member's own schedule sync, neither of which has a per-item lease like

@@ -3,20 +3,20 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { UpdatingBar } from "@/components/dashboard/LoadingBar";
+import { PageLoading } from "@/components/PageLoading";
 import { isHeadFirstClient } from "@/lib/crawlers";
 
 // Fires the on-demand top-up when anyone opens an external tournament, signed
 // in or not: POSTs the refresh route (which asks the scraper to re-pull it),
 // and only when the projection actually changed does it re-render the server
 // page with the fresh data. The page has already painted from cache, so this
-// is purely additive — a brief "Updating…" while the bracket catches up, never
+// is purely additive — a brief loading bar while the bracket catches up, never
 // a blank state. Anything but `refreshed: true` (the scraper's lease says the
 // copy is fresh, its hourly cap says `busy`, a timeout, a refusal) leaves the
 // cached view as it is.
 //
 // The indicator starts hidden and appears in the effect, so the server's HTML
-// never contains "Updating…": that HTML is what a search engine indexes, and
+// never contains a loading message: that HTML is what a search engine indexes, and
 // the tournament pages are public. A crawler that runs the script is turned
 // back here as well as by the route, which saves it the request.
 export function ExternalTournamentRefresh({ id }: { id: string }) {
@@ -48,6 +48,5 @@ export function ExternalTournamentRefresh({ id }: { id: string }) {
     };
   }, [id, router]);
 
-  if (!updating) return null;
-  return <UpdatingBar />;
+  return updating ? <PageLoading /> : null;
 }

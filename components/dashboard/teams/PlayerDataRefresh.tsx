@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
-import { UpdatingBar } from "@/components/dashboard/LoadingBar";
+import { PageLoading } from "@/components/PageLoading";
 
 // The external player-data top-up controls for the Teams surfaces, following
 // the ExternalTournamentRefresh pattern: pages render from D1 first (never
@@ -26,7 +26,7 @@ async function postRefresh(force: boolean): Promise<boolean> {
 
 /**
  * Fires the TTL-gated sync when a member opens a teams surface; shows a quiet
- * "Updating…" chip while it runs and refreshes the page only when the sync
+ * loading bar under the header while it runs and refreshes the page only when the sync
  * actually changed something.
  */
 export function PlayerDataAutoRefresh() {
@@ -45,8 +45,7 @@ export function PlayerDataAutoRefresh() {
     };
   }, [router]);
 
-  if (!updating) return null;
-  return <UpdatingBar />;
+  return updating ? <PageLoading /> : null;
 }
 
 /**
@@ -74,6 +73,7 @@ export function PlayerDataRefreshButton() {
       title="Refresh external team data"
       aria-label="Refresh external team data"
     >
+      {pending ? <PageLoading /> : null}
       <svg
         className={pending ? "ff-spin" : undefined}
         viewBox="0 0 16 16"

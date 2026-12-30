@@ -2,12 +2,12 @@
 import { Buffer } from "node:buffer";
 import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 import { cache } from "react";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { packTournamentEntries, unpackTournamentEntries, type PackedTournamentEntries } from "@/lib/tournament-wire";
 import { and, eq, isNull, lt, or } from "drizzle-orm";
 
 import type { TournamentListEntry } from "@/components/dashboard/tournaments/TournamentList";
 import { tournamentListCache } from "@/db/schema";
+import { runAfterResponse } from "@/lib/after-response";
 import { getDb } from "@/lib/db";
 import { listExternalTournaments, listOrganizerHelped, listOrganizerHistory, type ExternalTournamentListItem } from "@/lib/external-tournaments";
 import { enrichDiscovery } from "@/lib/discovery";
@@ -210,16 +210,6 @@ async function claimRebuild(now: number): Promise<boolean> {
     )
     .returning({ id: tournamentListCache.id });
   return claimed.length > 0;
-}
-
-/** Finish `work` after the response is sent, or say that this can't be done. */
-function runAfterResponse(work: Promise<unknown>): boolean {
-  try {
-    getCloudflareContext().ctx.waitUntil(work);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** The list plus which build of it this is. */

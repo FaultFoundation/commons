@@ -220,6 +220,54 @@ test('concurrent stale schedule reads elect one builder and a failure preserves 
   } finally { f.sqlite.close(); }
 });
 
+test('a reader who finds the schedule out of date gets the saved copy, and the rebuild finishes after the response', async () => {
+  const f = fixture();
+  try {
+    const { cachedPublicSchedule } = f.load('@/lib/public-schedule-cache');
+    const pending = [];
+    f.load('@opennextjs/cloudflare').getCloudflareContext = () => ({ env: {}, ctx: { waitUntil: (work) => pending.push(work) } });
+    const entry = (title) => [{ id: 'public:match', status: 'scheduled', title }];
+    // Noon, so an hour back is still the same UTC day.
+    const noon = new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00Z').getTime();
+    const realNow = Date.now;
+    Date.now = () => noon;
+    try {
+      const save = (age) => {
+        f.sqlite.exec('DELETE FROM tournament_list_cache');
+        f.sqlite.prepare('INSERT INTO tournament_list_cache (id,payload,built_at) VALUES (?,?,?)')
+          .run('public-schedule-v1', JSON.stringify(entry('Saved')), noon - age);
+      };
+      const title = () => JSON.parse(f.sqlite.prepare("SELECT payload FROM tournament_list_cache WHERE id = 'public-schedule-v1'").get().payload)[0].title;
+
+      // Answered while the build is still running, and only one build starts.
+      save(5 * 60_000);
+      let release;
+      let builds = 0;
+      const slow = () => { builds++; return new Promise((resolve) => { release = () => resolve(entry('New')); }); };
+      assert.equal((await cachedPublicSchedule(slow))[0].title, 'Saved');
+      assert.equal((await cachedPublicSchedule(slow))[0].title, 'Saved');
+      assert.equal(builds, 1);
+      assert.equal(pending.length, 1);
+      release();
+      await pending[0];
+      assert.equal(title(), 'New');
+
+      // A build that throws costs the reader nothing and keeps the copy.
+      save(5 * 60_000);
+      assert.equal((await cachedPublicSchedule(async () => { throw new Error('D1 DB is overloaded'); }))[0].title, 'Saved');
+      await pending[1];
+      assert.equal(title(), 'Saved');
+
+      // Over an hour old, or from before midnight: the reader waits.
+      for (const age of [61 * 60_000, 13 * 60 * 60_000]) {
+        save(age);
+        assert.equal((await cachedPublicSchedule(async () => entry('New')))[0].title, 'New');
+      }
+      assert.equal(pending.length, 2);
+    } finally { Date.now = realNow; }
+  } finally { f.sqlite.close(); }
+});
+
 test('schedule cache recovers from malformed data and tolerates a missing cache table', async () => {
   const f = fixture();
   try {

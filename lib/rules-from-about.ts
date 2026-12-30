@@ -353,7 +353,7 @@ export function ruleHeadingKind(heading: string, around?: string): AboutRuleSect
   if (/[?？]\s*$/.test(heading.replace(/[*_#\s]+$/g, ""))) return null;
   // "Starters" is a stage list beside counterpicks and a team's first
   // players anywhere else.
-  if (/^starters?$/.test(words)) return around && STAGE_CONTEXT.test(around) ? "rules" : null;
+  if (/^starters?(?: picks?)?$/.test(words)) return around && STAGE_CONTEXT.test(around) ? "rules" : null;
   if (NOT_RULES_HEADING.some((pattern) => pattern.test(words))) return null;
   // "Booster eligibility" is about a vaccine.
   if (/\bbooster|\bvaccin/.test(words) && !CONDUCT_WORDS.some((pattern) => pattern.test(words))) return null;
@@ -374,6 +374,8 @@ function hasSubstance(text: string): boolean {
   if (PLACEHOLDER.test(text)) return false;
   if (/!\[[^\]]*\]\([^)]+\)|<img\b/i.test(text)) return true;
   const words = plainWords(text);
+  // "(See stage list above)"
+  if (words.length < 60 && /^\W*(?:please )?see\b.*\babove\W*$/.test(words)) return false;
   // A few words are a passage only as a list (a counterpick list can be one
   // stage); a lone word after a label is a schedule entry or "TBA".
   const least = /^\s*(?:[-*•●]|\d+[.)])\s/.test(text) ? 4 : 12;
@@ -1394,6 +1396,18 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
     sections.push({ kind: "rules", heading: title ?? titleOver(lines, first) ?? (widget.title && ruleHeadingKind(widget.title) ? headingLabel(widget.title) : "Rules"), text: title ? rest.join("\n").trim() : found, pictures: [], loose: true });
   }
 
+  // "Starters: ..." on the line over "Counterpicks: ...": the other half of
+  // the same stage list.
+  const counter = sections.findIndex((section) => /^counter[- ]?picks?$/.test(plainWords(section.heading)));
+  if (counter >= 0 && !sections.some((section) => /starter/.test(plainWords(`${section.heading} ${section.text}`)))) {
+    for (const widget of rows.flatMap((row) => row.columns.flat())) {
+      const line = widget.type === "md" ? clean(widget.content).split("\n").find((candidate) => /^\s*(?:[-*•●]\s+)?starters?:\s+\S/i.test(candidate)) : undefined;
+      if (!line || playEvidence(line) < 1) continue;
+      sections.splice(counter, 0, { kind: "rules", heading: "Starters", text: line.replace(/^[^:]*:\s*/, "").trim(), pictures: [] });
+      break;
+    }
+  }
+
   // The same passage twice (an organizer's page in two languages keeps both;
   // a passage pasted twice does not).
   const seen = new Set<string>();
@@ -1408,5 +1422,14 @@ export function rulesFromAbout(layout: readonly AboutRulesRow[] | null | undefin
   const held = unique.map((section) => new Set([section.heading, ...section.text.split("\n")].map((line) => plainWords(line)).filter(Boolean)));
   const whole = (inner: number, outer: number) => !unique[inner].pictures.length && unique[inner].text.trim() !== "" && unique[inner].text.split("\n").every((line) => !plainWords(line) || held[outer].has(plainWords(line))) && (held[outer].has(plainWords(unique[inner].heading)) || plainWords(unique[inner].heading) === "rules");
   const kept = unique.filter((section, index) => !unique.some((other, at) => at !== index && other.text && whole(index, at) && (at < index || !whole(at, index))));
+  // A box taken whole can end on the title of the next box ("Turnier Regeln",
+  // "Other Info"), which says nothing by itself.
+  for (const section of kept) {
+    const lines = section.text.trimEnd().split("\n");
+    const last = lines[lines.length - 1].trim();
+    const words = plainWords(last);
+    const title = /^[^-*•●\d|<>!\[]/.test(last) && !/https?:|:\s*\S|[\u3040-\u30ff\u4e00-\u9fff]/.test(last) && !/[.!?,;)]$/.test(last) && words.split(" ").length <= 3 && (MIXED_TITLE.test(words) || RULES_LINK_WORDS.some((pattern) => pattern.test(words)));
+    if (lines.length > 2 && title) section.text = lines.slice(0, -1).join("\n").trimEnd();
+  }
   return { sections: kept, links: [...links.values()] };
 }

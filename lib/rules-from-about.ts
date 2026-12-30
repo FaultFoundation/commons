@@ -105,7 +105,8 @@ const RULES_WORDS: RegExp[] = [
   /(?<!\p{L})формат (?:турнир[ау]|проведени|матч|игр)/u,
   /правил/,
   /регламент/,
-  /\bkural(?:lar|ları)\b/,
+  /(?<!\p{L})kural(?:lar[ıi]?)?(?!\p{L})/u,
+  /^\W*(?:формат|правила|ограничения)\W*$/u,
   /ルール/,
   /ステージリスト|スターターステージ|カウンター(?:ピック)?ステージ|ステージ選択/,
   /\bstage ?lists?\b/,
@@ -378,7 +379,7 @@ function headingOf(line: string, alone: boolean): Heading | null {
   return null;
 }
 
-const POINTER_TITLE = /\b(?:please |must )?(?:read|see|check|find|visit|scroll)\b.*\b(?:rules?|page|below|bottom|here)\b|^(?:verifique|confira|leia|lee|lean|lea|consulta|consulte|lisez|consultez|lest|bitte)\b/;
+const POINTER_TITLE = /\brules? (?:are|is) (?:down |listed |found )*(?:below|here)\b|\b(?:please |must )?(?:read|see|check|find|visit|scroll)\b.*\b(?:rules?|page|below|bottom|here)\b|^(?:verifique|confira|leia|lee|lean|lea|consulta|consulte|lisez|consultez|lest|bitte)\b/;
 
 /** What a heading names, or null. Long headings are sentences an organizer
     made large, not titles. */
@@ -1215,6 +1216,8 @@ function clean(content: string): string {
   return content
     .replace(/\r\n?/g, "\n")
     .replace(/<!--[\s\S]*?-->/g, "")
+    // What the platform puts on a new page, and a bullet with nothing after it.
+    .replace(/^.*(?:customizing-your-tournament-homepage|start editing by clicking).*$/gim, "")
     .replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
     // A tag written over several lines, on one.
     .replace(/<[a-z][a-z0-9]*\b[^<>\n]*(?:\n[^<>\n]*){1,12}>/gi, (tag) => tag.replace(/\s*\n\s*/g, " "))
@@ -1955,6 +1958,8 @@ function titleOf(lines: readonly string[], index: number): { text: string; level
   const bold = /^\s*(?:<[^>]+>\s*)*(?:(\*\*|__)(.+?)\1|<(?:b|strong|u)>(.+?)<\/(?:b|strong|u)>)\s*:?\s*(?:<[^>]+>\s*)*$/i.exec(line);
   if (bold && inBoldList(lines, index)) return null;
   if (bold && !said && !itself(bold[2] ?? bold[3]) && words.length <= 50 && !/[^:]\.$/.test(words) && !(ruleHeadingKind(line) === null && ruleEvidence(line) >= 1 && gameOf(line) === null && !/:\W*$/.test(words))) return { text: bold[2] ?? bold[3], level: 7 };
+  const slanted = /^\s*(?:\*([^*]{4,30})\*|_([^_]{4,30})_)\s*:?\s*$/.exec(line);
+  if (slanted && !said && ruleHeadingKind(slanted[1] ?? slanted[2]) === "rules" && /\b(?:rules|rule ?set|reglas|reglamento|regeln|r[eè]gles|r[eè]glement|regole|regras)\b/.test(words)) return { text: slanted[1] ?? slanted[2], level: 7 };
   const rule = ruleHeadingKind(line) === null && ruleEvidence(line) >= 1 && gameOf(line) === null;
   if (TITLE_MARK.test(line) && !/[:：]\s*\S/.test(words) && !(rule && !/^\s*【/.test(line) && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(line)) && !/[。.,、]$/.test(words) && words.length <= 40 && !TITLE_MARK.test(lines[index + 1] ?? "") && !TITLE_MARK.test(lines[index - 1] ?? "")) return { text: line, level: 7 };
   // The same drawn inside a tag, with a colon ("———— Reglas : ————").
@@ -1968,7 +1973,7 @@ function titleOf(lines: readonly string[], index: number): { text: string; level
   if (/[:：]\s*$/.test(words) && words.length <= 45 && words.split(" ").length <= 6 && !/[.,]/.test(words)) return { text: line, level: 8 };
   if (before && after && ruleHeadingKind(line) && !itself(line) && !/[:：]\s*\S/.test(words) && words.split(" ").length <= 5 && !/[.!?,]$/.test(words)) return { text: line, level: 8 };
   // "The tournament will be played with the following rule set:"
-  if (before && words.length <= 110 && /[:：]\W*$/.test(words) && /\b(?:following|below|siguientes?|suivantes?|folgenden?|seguintes?|seguenti)\b.{0,20}\b(?:rules?|rule ?set|reglas?|normas?|reglamento|r[eè]gles?|r[eè]glement|regeln|regras|regole)\b|\b(?:rules?|reglas?|r[eè]gles?|regeln|regras|regole)\b.{0,20}\b(?:following|below|siguientes?|suivantes?|folgenden?|seguintes?|seguenti)\b/.test(words) && lines.slice(index + 1, index + 4).some((other) => LIST_ITEM.test(other)) && !offTopicPart(line)) return { text: line, level: 8 };
+  if (before && words.length <= 110 && /[:：]\W*$/.test(words) && /\b(?:following|below|siguientes?|suivantes?|folgenden?|seguintes?|seguenti)\b.{0,20}\b(?:rules?|rule ?set|reglas?|normas?|reglamento|r[eè]gles?|r[eè]glement|regeln|regras|regole)\b|\b(?:rules?|reglas?|r[eè]gles?|regeln|regras|regole)\b.{0,20}\b(?:following|below|siguientes?|suivantes?|folgenden?|seguintes?|seguenti)\b/.test(words) && (lines.slice(index + 1, index + 4).some((other) => LIST_ITEM.test(other)) || lines.slice(index + 1, index + 9).filter((other) => plainWords(other).length <= 90 && (playEvidence(other) > 0 || kindsIn(other) > 0)).length >= 2) && !offTopicPart(line)) return { text: line, level: 8 };
   // "DQ Policy" right on top of its text.
   if (before && words.split(" ").length <= 5 && /^\p{L}/u.test(words) && /\b(?:policy|procedure|clause)$/.test(words)) return { text: line, level: 7 };
   // "PROMOTOR & PATROCINADORES", with no blank line before it.
@@ -1985,6 +1990,7 @@ function titleOf(lines: readonly string[], index: number): { text: string; level
 
 const HOUR = /\b\d{1,2}(?::\d{2})?\s?(?:[ap]\.?m\b|uhr\b)|\b(?:[01]?\d|2[0-3])[:：h][0-5]\d(?!\d)/;
 
+const ROUND_TITLE = /^\W*(?:試合の流れ|(?:使用)?(?:可能)?ステージ(?:リスト)?|.{0,8}ルール)\W*$/;
 const STAGES_TITLE = /^\W*(?:banned|legal|allowed|illegal|prohibited|starter|counterpick)\b.{0,20}\bstages?\W*$/;
 
 function topicOf(title: string, content: string): Block["topic"] {
@@ -2097,7 +2103,7 @@ const OFF_TOPIC: RegExp[] = [
 ];
 /** What sells the event or tells about it, whatever rule words are in it. */
 const PITCH =
-  /\bven(?:id|gan)? a demostrar\b|\bdemostremos\b|\bwill be hosting (?:a|an|our)\b|\bkick some\b|\bunforgettable moments?\b|\bprove (?:themselves|yourself)\b|\bwe(?:'re| are) building\b|\bevery (?:match|round|game) matters\b|\bisn'?t (?:simply|just) about\b|\bis the name\b.{0,60}\bis the game\b|\b(?:pools?|brackets?|seeding|seeds|schedule)\b.{0,15}\bwill be (?:posted|published|released|announced)\b|\bhas been (?:moved|rescheduled|postponed|cancell?ed)\b|\bworkshopping\b|\bfeel free to provide\b|\blet'?s kick off\b|トラブルが頻発|\b(?:are|is|am) tired of\b|\bwhat does the community\b|\bis back for\b|^\W*example of\b|\bdemuestren\b|\bsaquen lo mejor\b|\bthank you all for\b|\bbest of luck\b|\bto grind\b|\bnotable differences\b|\b[a-z]\d[a-z] \d[a-z]\d\b|\b(?:main |official )(?:stream|twitch|youtube) channel\b|\b(?:created|built|have|part of) an? (?:\w+ )?(?:awesome|great|amazing) community\b|\bthe banner\b|^\W*an? (?:\w+ ){1,3}experience\b|^\W*(?:any )?questions\? ask\b|\bi will be needing\b|\bsometime in the future\b|\bbasically expect\b|^\W*this (?:is not|isn'?t) necessary but\b|\bthe more tournaments you\b|\byou don'?t need .{0,40}\bto (?:compete|have fun|enjoy)\b|^\W*p\.? ?s\.(?= )|^\W*ps ?[:,] |^\W*(?:want to|what about)\b.*[?？]|\bwhy the (?:heck|hell) not\b|\bif you want this to\b|\bnous (?:re)?voil[aà]|\bwe(?:'re| are) back\b|\b(?:estamos|volvemos) de (?:vuelta|regreso)\b|\bwir sind (?:wieder|zur[uü]ck)\b|\bun prix incroyable\b|\bpark\b.{0,60}\b(?:lots?|streets?|garages?|pass|avenue)\b|\bfor no reason\b|\bse llevar[aá] a cabo en\b|\bbring your a-game\b|^\W*inscr[ií]b(?:ete|ite|ase)\b|^\W*(?:affrontez|venez|viens|rejoignez|participez)\b|^\W*come (?!prepared|early|on time|with your)|\bin no way affiliated\b|\bnot affiliated with\b|\bsiempre y cuando\b.{0,30}\b(?:registr|inscri)\w*|\bhappy to (?:explain|answer|help)\b|\b(?:thrilling|heart-pounding|action-packed|electrifying|adrenaline|jaw-dropping)\b|^(?!.*\b(?:dsr|bans?|stocks?|characters?|stages?)\b).*\b(?:don'?t|no) worr(?:y|ies)\b|\bvolunteer (?:efforts?|run)\b|\blaid[- ]back (?:tournament|event)\b|\bfirst time hosting\b|\bflexibility\b.{0,30}\bappreciated\b|\bready to have\b.{0,15}\b(?:fun|good time)\b|\bcome one,? come all\b|^\W*hopefully\b|\bcash (?:rewards?|bonus)\b|\bi(?:'?m| am) running a (?:tournament|bracket|tourney)\b|\bset-?ups? (?:are|is) (?:required|needed) for the (?:event|tournament)\b|\bif you can bring (?:one|a set-?up)\b|\bplease (?:also )?bring (?:your |a |any )?(?:monitors?|set-?ups?)\b|^\W*(?:what|when|where|why|how) (?:(?:other|much|many) )?(?:\w+ )?(?:do|does|is|are) (?!.*\b(?:game|set|stage|match|win|round)s?\b)|^\W*(?:hi|hey|hello)\b.{0,30}\b(?:guys|everyone|all|i'?m|i am|this is)\b|\bwelcoming you\b|\bmembership\b.{0,80}\b(?:discount|credit|perks?)\b|\bje n'ai pas\b|\bphotographies?\b|\bpass inclu[ts]\b|\bpass includes\b|\bprep[aá]rate\b(?!.{0,20}\blag)|\bget ready (?:for|to)\b|\b(?:en|sur|on|in) (?:esta|cette|this) (?:p[aá]gina|page),? .{0,20}\b(?:trouverez|encontrar|find)|\bdemostrar (?:tus|tu|sus|el por)\b|\bprove (?:your|you|they)\b|\bshow off your\b|\bes para personas\b|\bit'?s time for\b|\bmissed out on\b|\bfarewell\b|\bset-?ups? (?:are|is) (?:always )?(?:very |greatly |highly )?(?:appreciated|welcome)\b|\bfree flight\b|\bwe hope\b(?! it goes without)|\besperamos (?:que|contar)\b|\b(?:is a|est la|est une|es un|es una|ist ein) (?:weekly|monthly|bi-?weekly|s[eé]rie|serie|torneo semanal) .{0,20}(?:tournament|event|tourno\w*|torneos?|semanal)\b|\buna serie di tornei\b|\bfor the .{0,12}\bfriendlies\b|\bse voit maintenant\b|^\W*we (?:are|will be) hosting\b|\bto show (?:our )?support\b|\bare you ready\b|\ba lot of interest\b|\bdecided to host\b|^\W*(?:torneo|tournament|tournoi|turnier) (?:de )?(?:singles?|doubles?|squad strike|amiibo)\b[^:]{0,30}$|\bevery (?:match|game|round) counts\b|\bepic\b|^\W*compete (?:with|against)\b|\bplay to win\b|\bonly one team\b|\bfor the grand prize\b|\bprove yourself\b|\btake (?:home )?the (?:crown|title|glory)\b|\b(?:willing|able) to bring\b|\bbring(?:ing)?\b.{0,80}\bappreciated\b|\b(?:stage ?list|rules?|ruleset)\b.{0,80}\b(?:has|have) (?:also )?been (?:updated|added|changed)\b/;
+  /\bbefindet sich\b.{0,30}\b(?:location|venue|halle|adresse)\b|\bminuten (?:weg|zu fu[sß])\b|\bhandicap accessible\b|\baccessible parking\b|外出|決めました|\bven(?:id|gan)? a demostrar\b|\bdemostremos\b|\bwill be hosting (?:a|an|our)\b|\bkick some\b|\bunforgettable moments?\b|\bprove (?:themselves|yourself)\b|\bwe(?:'re| are) building\b|\bevery (?:match|round|game) matters\b|\bisn'?t (?:simply|just) about\b|\bis the name\b.{0,60}\bis the game\b|\b(?:pools?|brackets?|seeding|seeds|schedule)\b.{0,15}\bwill be (?:posted|published|released|announced)\b|\bhas been (?:moved|rescheduled|postponed|cancell?ed)\b|\bworkshopping\b|\bfeel free to provide\b|\blet'?s kick off\b|トラブルが頻発|\b(?:are|is|am) tired of\b|\bwhat does the community\b|\bis back for\b|^\W*example of\b|\bdemuestren\b|\bsaquen lo mejor\b|\bthank you all for\b|\bbest of luck\b|\bto grind\b|\bnotable differences\b|\b[a-z]\d[a-z] \d[a-z]\d\b|\b(?:main |official )(?:stream|twitch|youtube) channel\b|\b(?:created|built|have|part of) an? (?:\w+ )?(?:awesome|great|amazing) community\b|\bthe banner\b|^\W*an? (?:\w+ ){1,3}experience\b|^\W*(?:any )?questions\? ask\b|\bi will be needing\b|\bsometime in the future\b|\bbasically expect\b|^\W*this (?:is not|isn'?t) necessary but\b|\bthe more tournaments you\b|\byou don'?t need .{0,40}\bto (?:compete|have fun|enjoy)\b|^\W*p\.? ?s\.(?= )|^\W*ps ?[:,] |^\W*(?:want to|what about)\b.*[?？]|\bwhy the (?:heck|hell) not\b|\bif you want this to\b|\bnous (?:re)?voil[aà]|\bwe(?:'re| are) back\b|\b(?:estamos|volvemos) de (?:vuelta|regreso)\b|\bwir sind (?:wieder|zur[uü]ck)\b|\bun prix incroyable\b|\bpark\b.{0,60}\b(?:lots?|streets?|garages?|pass|avenue)\b|\bfor no reason\b|\bse llevar[aá] a cabo en\b|\bbring your a-game\b|^\W*inscr[ií]b(?:ete|ite|ase)\b|^\W*(?:affrontez|venez|viens|rejoignez|participez)\b|^\W*come (?!prepared|early|on time|with your)|\bin no way affiliated\b|\bnot affiliated with\b|\bsiempre y cuando\b.{0,30}\b(?:registr|inscri)\w*|\bhappy to (?:explain|answer|help)\b|\b(?:thrilling|heart-pounding|action-packed|electrifying|adrenaline|jaw-dropping)\b|^(?!.*\b(?:dsr|bans?|stocks?|characters?|stages?)\b).*\b(?:don'?t|no) worr(?:y|ies)\b|\bvolunteer (?:efforts?|run)\b|\blaid[- ]back (?:tournament|event)\b|\bfirst time hosting\b|\bflexibility\b.{0,30}\bappreciated\b|\bready to have\b.{0,15}\b(?:fun|good time)\b|\bcome one,? come all\b|^\W*hopefully\b|\bcash (?:rewards?|bonus)\b|\bi(?:'?m| am) running a (?:tournament|bracket|tourney)\b|\bset-?ups? (?:are|is) (?:required|needed) for the (?:event|tournament)\b|\bif you can bring (?:one|a set-?up)\b|\bplease (?:also )?bring (?:your |a |any )?(?:monitors?|set-?ups?)\b|^\W*(?:what|when|where|why|how) (?:(?:other|much|many) )?(?:\w+ )?(?:do|does|is|are) (?!.*\b(?:game|set|stage|match|win|round)s?\b)|^\W*(?:hi|hey|hello)\b.{0,30}\b(?:guys|everyone|all|i'?m|i am|this is)\b|\bwelcoming you\b|\bmembership\b.{0,80}\b(?:discount|credit|perks?)\b|\bje n'ai pas\b|\bphotographies?\b|\bpass inclu[ts]\b|\bpass includes\b|\bprep[aá]rate\b(?!.{0,20}\blag)|\bget ready (?:for|to)\b|\b(?:en|sur|on|in) (?:esta|cette|this) (?:p[aá]gina|page),? .{0,20}\b(?:trouverez|encontrar|find)|\bdemostrar (?:tus|tu|sus|el por)\b|\bprove (?:your|you|they)\b|\bshow off your\b|\bes para personas\b|\bit'?s time for\b|\bmissed out on\b|\bfarewell\b|\bset-?ups? (?:are|is) (?:always )?(?:very |greatly |highly )?(?:appreciated|welcome)\b|\bfree flight\b|\bwe hope\b(?! it goes without)|\besperamos (?:que|contar)\b|\b(?:is a|est la|est une|es un|es una|ist ein) (?:weekly|monthly|bi-?weekly|s[eé]rie|serie|torneo semanal) .{0,20}(?:tournament|event|tourno\w*|torneos?|semanal)\b|\buna serie di tornei\b|\bfor the .{0,12}\bfriendlies\b|\bse voit maintenant\b|^\W*we (?:are|will be) hosting\b|\bto show (?:our )?support\b|\bare you ready\b|\ba lot of interest\b|\bdecided to host\b|^\W*(?:torneo|tournament|tournoi|turnier) (?:de )?(?:singles?|doubles?|squad strike|amiibo)\b[^:]{0,30}$|\bevery (?:match|game|round) counts\b|\bepic\b|^\W*compete (?:with|against)\b|\bplay to win\b|\bonly one team\b|\bfor the grand prize\b|\bprove yourself\b|\btake (?:home )?the (?:crown|title|glory)\b|\b(?:willing|able) to bring\b|\bbring(?:ing)?\b.{0,80}\bappreciated\b|\b(?:stage ?list|rules?|ruleset)\b.{0,80}\b(?:has|have) (?:also )?been (?:updated|added|changed)\b/;
 
 /** A line of the timetable: a name and an hour ("Top 8 (BO5): 10:00 PM"). */
 const TIMETABLE = /\b\d{1,2}(?::\d\d)? ?[ap]m (?:first|1st) round\b|^[^.!?]{3,50}\b(?:tournament|bracket|singles|doubles|pools?)\b[^.!?\d]{0,10}: ?\d{1,2}:\d\d ?[ap]\.?m\b(?! (?:dq|or))[^.!?]{0,45}$|^(?!.*\b(?:must|late|dq|before|by|until|no|not|after|check[- ]?in|timer|limit)\b)[^.!?\d]{0,20}\b\d{1,2}(?::\d\d)? ?[ap]\.?m\W*$|^\W*(?:asap|\d{1,2}[.:h]\d\d(?: ?[a-z]{2,4})?) (?:ro ?\d+|round|top ?\d|(?:semi|quarter|grand)?-? ?finals?)\b|^(?!.*\b(?:must|late|dq|before|by|until|no|not)\b)[^.!?]{3,60}[:\-–—|]\s*(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,? )?(?:\d{1,2}(?:st|nd|rd|th)? (?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.? \d{1,2}(?:st|nd|rd|th)?)\.?(?:,? \d{4})?(?: (?:at )?\d{1,2}[:.]\d\d ?[a-z]{0,4})?\W*(?:\(?bo ?\d\)?)?\W*$|^(?!.*\b(?:timers?|times?|limit|temps|tiempo|tempo|zeit|must|late|dq|after|before|by|check[- ]?in|until|no|not)\b)[^.!?:]{2,40}(?:[:\-–—|]| at )\s*(?:\d{1,2}(?::\d{2})?\s?[ap]\.?m\.?|(?:[01]?\d|2[0-3])[:h][0-5]\d(?: ?uhr)?)(?: ?[a-z]{2,4})?\W*$/;
@@ -2135,7 +2141,7 @@ function sentencesOf(line: string): string[] {
     const word = /[\p{L}\d]+$/u.exec(line.slice(from, at))?.[0] ?? "";
     const next = line.slice(at + 1);
     const ends = /[。！？]/.test(sign) || /^(?:[*_~"'”»]|<[^>]*>)*(?:\s+["'“«(*_¡¿]*[\p{Lu}\p{Lo}\d\p{Extended_Pictographic}¡¿]|\s*$)/u.test(next) || (word.length >= 3 && /^\p{Lu}\p{Ll}/u.test(next));
-    if (!ends || (sign === "." && (/^\p{L}$/u.test(word) || (/^\d+$/.test(word) && !/\p{L}/u.test(line.slice(from, at))) || /^(?:vs|bros|etc|approx|min|max|no|nr|st|ave|blvd|rd|ul|al|str|bzw|ggf|ca\.?|incl|inkl|np|tzn|dr|mr|mrs|ms|sr|sra|av|avda|pza|av|bv|ex|esp|jr|ca|ул|им|г|др|т\.?д)$/i.test(word)))) continue;
+    if (!ends || (sign === "." && (/^\p{L}$/u.test(word) || (/^\d+$/.test(word) && (!/\p{L}/u.test(line.slice(from, at)) || /^\s+(?:jan|feb|m[aä]r|apr|mai|juni|juli|aug|sept|okt|nov|dez|runde|platz|liga)/i.test(next))) || /^(?:vs|bros|etc|approx|min|max|no|nr|st|ave|blvd|rd|ul|al|str|bzw|ggf|ca\.?|incl|inkl|np|tzn|dr|mr|mrs|ms|sr|sra|av|avda|pza|av|bv|ex|esp|jr|ca|ул|им|г|др|т\.?д)$/i.test(word)))) continue;
     // The marks that close bold or a quote belong to the sentence they close.
     const closing = /^(?:\*{1,3}|_{1,3}|~~|["'”»])+(?=\s|$)/.exec(next)?.[0].length ?? 0;
     out.push(line.slice(from, at + 1 + closing));
@@ -2148,8 +2154,8 @@ function sentencesOf(line: string): string[] {
 
 /** A sentence that means nothing without the one before it. */
 const THESE = /\b(?:violate|break|breaking|violating) any of the(?:se)? (?:guidelines|rules)\b|(?:^|\s)(?:à|a|de|con|with|by|follow|of|meet|meets|fulfil|fulfill) (?:any of )?(?:cette|cet|ces|esta|estas|estos|this|these) (?:consigne|r[eè]gle|norma|regla|rule|procedure|restriction|guideline|polic(?:y|ie)|requirement)s?\b/;
-const LEANING = /^\W*(?:donc|deshalb|daher|por lo tanto|por eso)\b|^\W*si no sabes cu[aá]l|^\W*if you (?:don'?t|do not) know (?:which|what)|^\W*(?:choosing|picking|using|playing) (?:any|an)(?:y)? ?other\b|^\W*(?:any(?:thing|one|body)|every(?:thing|one)|those|players?) (?:above|below|over|under|higher|lower|else)\b(?! (?:the )?(?:age|\d))|^\W*(?:this (?!tournament|tourney|event|bracket|week|month|year|season|edition|series|is\b|will\b|server|venue|league|weekly|monthly|competition|local|online|page|rule)\w+|this means|[eé]videmment|obviously|sinc[eè]rement|they|it(?! (?:will be|is) (?:best|bo|an?)\b)|both players must agree to it|if (?:they|it|not,)|however|but|mais|pero|aber|and|or|otherwise|then|using (?:this|these))\b|^[^,;:]{0,60}(?<!who )\b(?:do|does|did|doing) (?:so|this)\b|[aâ]ge inf[eé]rieur\b|^\W*(?:[aà] ce moment|dans ce cas|en (?:ese|este|dich[oa]s?|tal(?:es)?) |dich[oa]s?\b|estos|estas|ces |ce dernier|in diesem fall|dabei\b|such |same goes|the same)/;
-const LEANS = /\bby then\b|^\W*(?:this|that|these|those|they|it|otherwise|if (?:so|not)|in that case|also|so)\b/;
+const LEANING = /^\W*as such\b|^\W*au[- ]del[aà][\s,]|^\W*(?:pass[eé] ce d[eé]lai|after th(?:at|is)|beyond th(?:at|is)|pasado (?:ese|este) tiempo|danach)\b|^\W*(?:donc|deshalb|daher|por lo tanto|por eso)\b|^\W*si no sabes cu[aá]l|^\W*if you (?:don'?t|do not) know (?:which|what)|^\W*(?:choosing|picking|using|playing) (?:any|an)(?:y)? ?other\b|^\W*(?:any(?:thing|one|body)|every(?:thing|one)|those|players?) (?:above|below|over|under|higher|lower|else)\b(?! (?:the )?(?:age|\d))|^\W*(?:this (?!tournament|tourney|event|bracket|week|month|year|season|edition|series|is\b|will\b|server|venue|league|weekly|monthly|competition|local|online|page|rule)\w+|this means|[eé]videmment|obviously|sinc[eè]rement|they|it(?! (?:will be|is) (?:best|bo|an?)\b)|both players must agree to it|if (?:they|it|not,)|however|but|mais|pero|aber|and|or|otherwise|then|using (?:this|these))\b|^[^,;:]{0,60}(?<!who )\b(?:do|does|did|doing) (?:so|this)\b|[aâ]ge inf[eé]rieur\b|^\W*(?:[aà] ce moment|dans ce cas|en (?:ese|este|dich[oa]s?|tal(?:es)?) |dich[oa]s?\b|estos|estas|ces |ce dernier|in diesem fall|dabei\b|such |same goes|the same)/;
+const LEANS = /^\W*as such\b|\bby then\b|^\W*(?:this|that|these|those|they|it|otherwise|if (?:so|not)|in that case|also|so)\b/;
 /** A line without its sentences about something else; null when none is left. */
 function onTopic(line: string): string | null {
   if (!offTopicPart(line)) return line;
@@ -2158,6 +2164,9 @@ function onTopic(line: string): string | null {
   // Joined too closely to take apart ("7.30pm", an address).
   if (pieces.length < 2) return offTopic(line) ? null : line;
   const kept = pieces.filter((piece, at) => !offTopic(piece) && !(at > 0 && offTopic(pieces[at - 1]) && LEANS.test(plainWords(piece)) && playEvidence(piece) === 0));
+  // "(The same account as before.)", about a sentence that was left out.
+  while (kept.length && kept[0] !== pieces[0] && /^\s*[(（]/.test(kept[0])) kept.shift();
+  if (!kept.length) return null;
   const out = kept.join("").replace(/\s{2,}/g, " ").trim();
   return plainWords(out).length < 4 ? null : out;
 }
@@ -2295,6 +2304,12 @@ function saysLate(line: string): boolean {
 
 /** What is a rule in one line, wherever on the page it stands. */
 const ONE_RULE: RegExp[] = [
+  /\b\d+ min(?:ute)?s?,? (?:and )?\d stocks?\b|\b\d stocks?,? (?:and )?\d+ min/,
+  /^\W*(?:tournament )?legal stages only\W*$|\b(?:solo|only|just) (?:\p{L}+ ){0,2}(?:stages? legales|legal stages)\b/u,
+  /\brestricted to\b.{0,60}\b(?:only|students?|players?|residents?)\b/,
+  /^\W*(?:the )?(?:standard |current )?(?:genesis|frostbite|goml|vgbc|evo|shine|(?:the )?box|smash ?uk|eu|na|unified|socal|norcal|big house|supernova|collision)(?: [\p{L}\d]+){0,2} rule ?set(?: with [\p{L}\d ]{3,40})?\W*$/u,
+  /\b(?:you )?have to be from\b/,
+  /\bretards? .{0,40}\btol[eé]r[eé]s?.{0,20}\bd[eé]faite/,
   /\b(?:no|sin|sans|ohne) (?:stage )?(?:hazards?|items?|objetos|objets|al[eé]as)\b.{0,40}\b(?:no|sin|sans|ohne|\d stocks?|\d min\w*)\b/,
   // How many lives, and how the bracket runs.
   /^\W*[2-9] (?:stocks?|vidas?|vies|leben|vite|lives)\W*$/,
@@ -2354,8 +2369,9 @@ const ONE_RULE: RegExp[] = [
 /** Rule words in a line about something else: what to bring, what is won, or
     half of a rule whose other half stands elsewhere. */
 const NOT_ONE =
-  /\bno excuses\b|^\W*(?:fun )?side events?\b|\busually starts\b|\bbe prepared\b|\bset[- ]?ups?\b(?! (?:your|an?|the)\b)|\bcrt\b|\bequipment\b|\bpreise?\b|\bwinner gets\b|\bi (?:have decided|feel)\b|\b(?:the )?following (?:players?|people|characters?|stages?)\b|:\W*$|\bsame reason\b|^\W*(?:this is your|doing so|otherwise|then|therefore)\b|\bgraphics?\b|\bstarts?\b.{0,20}\bmins? before\b|\bcount(?:s|ed)? (?:for|towards?)\b/;
+  /\blike for example\b|\brefunded\b|\bwill we ever\b|\bwe most likely will\b|開催|思います|決めました|\bt[eé]cnica prohibida\b|\bno excuses\b|^\W*(?:fun )?side events?\b|\busually starts\b|\bbe prepared\b|\bset[- ]?ups?\b(?! (?:your|an?|the)\b)|\bcrt\b|\bequipment\b|\bpreise?\b|\bwinner gets\b|\bi (?:have decided|feel)\b|\b(?:the )?following (?:players?|people|characters?|stages?)\b|:\W*$|\bsame reason\b|^\W*(?:this is your|doing so|otherwise|then|therefore)\b|\bgraphics?\b|\bstarts?\b.{0,20}\bmins? before\b|\bcount(?:s|ed)? (?:for|towards?)\b/;
 /** Settings of a match in one line ("Stock: 3, Time: 7:00, Items: Off"). */
+const MATCH_SETTING = /^\W*(?:\d )?(?:stocks?|vidas|vies|leben)\b\W*\d?\W*$|^\W*(?:timer?|time ?limit|tiempo)\W+\d|^\W*\d{1,2}(?::00)? ?min\w*\W*$|\bhazards?\b.{0,12}\b(?:on|off)\b|^\W*(?:round robin|double elimination|single elimination|doble eliminaci[oó]n|double [eé]limination)\W*$|^\W*(?:items?|objetos|team attack|fs meter|final smash(?: meter)?|spirits)\W+(?:on|off|no|none)\b|\b(?:best of|bo) ?\d\b|^\W*(?:selecci[oó]n de )?(?:escenarios|stages?)\W*(?:legal\w*)\W*$|^\W*\d ?v(?:s)?\W?\d\W*$|^\W*(?:no )?dsr\W*(?:on|off)?\W*$/;
 const SETTING = /\b(?:stocks?|time(?: ?limit)?|items?|spirits?|(?:stage )?hazards?|handicap|fs meter|final smash(?: meter)?|launch rate|underdog(?: boost)?|stage morph|pausing|score display|team attack|damage ratio|custom balance)\W{0,4}(?:off|on|none|\d+)/g;
 function setsMatch(line: string): boolean {
   return new Set(plainWords(line).match(SETTING) ?? []).size >= 3 && !/[$€£¥]|\b(?:prize|register|registration|entry)\b/.test(plainWords(line));
@@ -2377,10 +2393,10 @@ function kindsIn(text: string): number {
 /** What is asked of people, in a line with no rule word in it. */
 const SAYS = /\b(?:do not|don'?t|no|not|never|only|always|use[sd]?|using|need|follow|toler\w*|respe[ck]t\w*|allowed|format|formato|region|wear|keep|be (?:kind|nice|respectful)|standard|played|playable|obligat\w*|mask|masque|mascarillas?)\b/;
 /** What only a rule says, however short. */
-const PLAIN_RULE = /\bregion[- ]?lock\w*|\b(?:only|not|never|no longer|strictly) (?:be )?(?:allowed|permitted|tolerated|accepted|eligible)\b|\b(?:is|are) the only permitted\b|\btoler(?:ad|é|at|iert)\w*|\binterdit\w*|\bprohibid\w*|\bobligat(?:oire|ori[oa]|orio)s?\b|\bdouble ?-?elim\w*|\bdoble elim\w*|\bdouble [eé]lim\w*|\bsingle ?-?elim\w*|\bround robin\b|\bbest of (?:\d|one|three|five)\b|\bbo ?\d\b|\bdq(?:'?e?d|s)?\b|\bdisqualif\w*|\bmasks? (?:is|are|must|will be)\b|\bbanned\b|\bmust be (?:from|in|located|at least)\b|\blow tier only\b|\bhave to play\b|\bbad hygiene\b/;
+const PLAIN_RULE = /\brestricted to\b|\bmust be accompanied\b|\b(?:have|has) to be from\b|\bdiskvalificer\w*|\bretard\b.{0,60}\b(?:avant d[eé]faite|disqualif)|\bregion[- ]?lock\w*|\b(?:only|not|never|no longer|strictly) (?:be )?(?:allowed|permitted|tolerated|accepted|eligible)\b|\b(?:is|are) the only permitted\b|\btoler(?:ad|é|at|iert)\w*|\binterdit\w*|\bprohibid\w*|\bobligat(?:oire|ori[oa]|orio)s?\b|\bdouble ?-?elim\w*|\bdoble elim\w*|\bdouble [eé]lim\w*|\bsingle ?-?elim\w*|\bround robin\b|\bbest of (?:\d|one|three|five)\b|\bbo ?\d\b|\bdq(?:'?e?d|s)?\b|\bdisqualif\w*|\bmasks? (?:is|are|must|will be)\b|\bbanned\b|\bmust be (?:from|in|located|at least)\b|\blow tier only\b|\bhave to play\b|\bbad hygiene\b/;
 /** Days, dates, struck-out words, links cut in two and talk about the event:
     what a line no title vouches for cannot hold, whatever else it says. */
-const NOT_PLAIN = /\bno excuses\b|^\W*[ar]\s?[:：]\s|\bin the video (?:on|below|above)\b|^\W*introducing\b|\btaken (?:it|things) (?:a|one) step (?:up|further)\b|\bvoici (?:un|le) lien\b|\bhere(?:'s| is) (?:a|the) link\b|\bfree venue\b|^\W*(?:what|who|why)\s*:|\bven(?:id|gan)? a demostrar\b|\bwill be hosting (?:a|an|our)\b|\bkick some\b|~~|\]\(\s*$|\b(?:on|this|every|next|until|very|for) (?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\b(?:buona|buon) \p{L}+|\b(?:sabato|domenica)\b|\b(?:lunes|martes|mi[eé]rcoles|jueves|viernes|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b|\b(?:presents|presenta|pr[eé]sente|proudly)\W*$|\bempezamos\b|\b(?:taking|accept(?:ing)?) (?:payments?|cash)\b|\bcash ?app\b|\b(?:short notice|just me|circuit|rendez-?vous|too long|viewing area|spectators and|setup with vods?|with vods)\b|\b(?:january|february|april|june|july|august|september|october|november|december|janvier|f[eé]vrier|avril|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre|gennaio|febbraio|aprile|giugno|luglio|settembre|ottobre|dicembre|enero|febrero|abril|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/iu;
+const NOT_PLAIN = /\blike for example\b|\brefunded\b|\bwill we ever\b|\bt[eé]cnica prohibida\b|\bno excuses\b|^\W*[ar]\s?[:：]\s|\bin the video (?:on|below|above)\b|^\W*introducing\b|\btaken (?:it|things) (?:a|one) step (?:up|further)\b|\bvoici (?:un|le) lien\b|\bhere(?:'s| is) (?:a|the) link\b|\bfree venue\b|^\W*(?:what|who|why)\s*:|\bven(?:id|gan)? a demostrar\b|\bwill be hosting (?:a|an|our)\b|\bkick some\b|~~|\]\(\s*$|\b(?:on|this|every|next|until|very|for) (?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\b(?:buona|buon) \p{L}+|\b(?:sabato|domenica)\b|\b(?:lunes|martes|mi[eé]rcoles|jueves|viernes|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b|\b(?:presents|presenta|pr[eé]sente|proudly)\W*$|\bempezamos\b|\b(?:taking|accept(?:ing)?) (?:payments?|cash)\b|\bcash ?app\b|\b(?:short notice|just me|circuit|rendez-?vous|too long|viewing area|spectators and|setup with vods?|with vods)\b|\b(?:january|february|april|june|july|august|september|october|november|december|janvier|f[eé]vrier|avril|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[eé]cembre|gennaio|febbraio|aprile|giugno|luglio|settembre|ottobre|dicembre|enero|febrero|abril|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/iu;
 /** Whether a line says a rule with nothing around it to help. */
 function standsAlone(line: string): boolean {
   if (PICTURE_LINE.test(line)) return true;
@@ -2584,14 +2600,15 @@ function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSectio
     // A part the organizer titled as rules is copied as it stands.
     const asWritten = new Set<number>();
     const chapter = rulebook && chapterOf(box.title) !== null;
-    const RULE_NAME = /\b(?:rules?|rule ?set|r[eè]gles?|r[eè]glement|reglas?|reglamento|normas?|regeln|regelwerk|regole|regolamento|regras)\b/;
+    const RULE_NAME = /\b(?:rules?|rule ?set|r[eè]gles?|r[eè]glement|reglas?|reglamento|normas?|regeln|regelwerk|regole|regolamento|regras)\b|(?<!\p{L})(?:kural(?:lar[ıi]?)?|правила|регламент|regulamin|zasady|pravidla|pravila)(?!\p{L})/u;
     // "Rules and info", "Rules & schedule": not the rules alone.
     const BESIDES = /\binfo\w*\b|\bdetails?\b|\bschedule\b|\bprizes?\b|\bpayouts?\b|\bfees?\b|\bregistration\b|\binscri\w*|\bd[eé]roulement\b|\blocation\b|\bprem\w*\b|\bfaq\b/;
     const named = (title: string, body: string): boolean => {
+      if (ROUND_TITLE.test(title.trim())) return true;
       if (STAGES_TITLE.test(plainWords(title)) && body.split("\n").filter((line) => LIST_ITEM.test(line)).length >= 2) return true;
       if ((ruleHeadingKind(title) === null && !(isMixedRulesTitle(title) && RULE_NAME.test(plainWords(title)))) || BESIDES.test(plainWords(title))) return false;
       if (plainWords(title).split(" ").length > 6 && !/^\W*(?:the |our |las? |les |los |le |die )?(?:\p{L}+ )?(?:rules?|rule ?set|r[eè]gles?|r[eè]glement|reglas?|reglamento|normas?|regeln|regole|regras)\b/u.test(plainWords(title)) && !clearRule(body.split("\n"))) return false;
-      if (!/\b(?:formats?|formato|formaat|eligib\w*)\b/.test(plainWords(title)) || RULE_NAME.test(plainWords(title))) return true;
+      if (!/\b(?:formats?|formato|formaat|eligib\w*)\b|формат/.test(plainWords(title)) || RULE_NAME.test(plainWords(title))) return true;
       // "Format" is the rules only when it speaks of nothing else.
       return playEvidence(body) >= 1 && !body.split("\n").some((line) => plainWords(line) && (offTopicPart(line) || HOUR.test(plainWords(line))));
     };
@@ -2621,8 +2638,8 @@ function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSectio
       return block.paragraphs.map((paragraph, place): number[] => {
         if (never || elsewhere) return [];
         if (copied(block)) {
-          const label = (at: number) => /^\W*([\p{L}][\p{L} ]{1,24})[:：]/u.exec(plainWords(lines[block.paragraphs[at][0]]))?.[1] ?? "";
-          const ended = !chapter && !boxed && block.level >= 7 && block.paragraphs.slice(1, place + 1).some((_, at) => { const said = label(at + 1); return /^(?:date|time|datum|fecha|hora|entry fees?|venue fee|registration|payouts?|premios?|preise|gebühren|ort|adresse|address|location|lieu|lugar|luogo|venue|schedule|prizes?|prize pool)$/.test(said); });
+          const label = (at: number) => /^\W*([\p{L}][\p{L} ]{1,24})(?:[:：]|\W*$)/u.exec(plainWords(lines[block.paragraphs[at][0]]))?.[1]?.trim() ?? "";
+          const ended = !chapter && !boxed && block.level >= 7 && block.paragraphs.slice(1, place + 1).some((_, at) => { const said = label(at + 1); return /^(?:precios?|costo|cuotas?|inscripci[oó]n|material|tarifs?|prix|kosten|date|time|datum|fecha|hora|entry fees?|venue fee|registration|payouts?|premios?|preise|gebühren|ort|adresse|address|location|lieu|lugar|luogo|venue|schedule|prizes?|prize pool)$/.test(said); });
           // Under a line that only stands as a title, what comes after the last rule
           // is the page going on.
           const alien = (at: number) => { const own = block.paragraphs[at].map((index) => lines[index]).join("\n"); const words = plainWords(own); return !block.paragraphs[at].some((index) => PICTURE_LINE.test(lines[index])) && !PENALTY.test(words) && ruleEvidence(own) === 0 && playEvidence(own) === 0 && !own.split("\n").some((line) => saysOne(line)) && !SAYS.test(words) && (HOUR.test(words) || PITCH.test(words) || opensPrizes(own) || /\b(?:twitch|youtube|streamed|stream|parking|doors open|donat\w+|sponsors?|see you|good luck|have fun|thank(?:s| you)|any questions?|questions regarding|contact|feel free to|prizes?|payouts?|gift card|discord|power ranking|sorpresas|building [a-z]-?\d|\d+ \w+ (?:st|street|ave|avenue|dr|drive|rd|road|blvd)\b)/.test(words)); };
@@ -2633,15 +2650,15 @@ function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSectio
             const size = /^\s{0,3}(#{1,6})\s*\S/.exec(first)?.[1].length ?? 9;
             return (size <= block.level && size < 9 && alien(at)) || (PICTURE_LINE.test(first) && OTHER_TOPIC.test(captionOf(first))) || (stagey && alien(at));
           })));
-          if (!ended && over) return [];
+          if ((!ended && over) || (ended && paragraph.length === 1 && plainWords(lines[paragraph[0]]).split(" ").length <= 3)) return [];
           if (!ended) { for (const index of paragraph) asWritten.add(index); return paragraph; }
         }
         if (stages && near !== "other") return paragraph;
         // A list goes with the line that leads into it ("Discount for a setup:").
         const lead = place > 0 ? lines[block.paragraphs[place - 1][block.paragraphs[place - 1].length - 1]] : "";
-        if (/[:：]\W*$/.test(plainWords(lead)) && offTopicPart(lead) && !saysLate(lead) && paragraph.every((index) => LIST_ITEM.test(lines[index]) || /^\s*<br/.test(lines[index]))) return ones(paragraph);
         // What a setup is made of.
-        if (/[:：]\W*$/.test(plainWords(lead)) && /\bset-?ups?\b|\bplease bring\b|\bbring the following\b/.test(plainWords(lead)) && !RULE_NAME.test(plainWords(lead)) && paragraph.every((index) => LIST_ITEM.test(lines[index]))) return [];
+        if (/[:：]\W*$/.test(plainWords(lead)) && /\bdiscounts?\b|\bdescuento\b|\bset-?ups?\b|\bplease bring\b|\bbring the following\b/.test(plainWords(lead)) && !RULE_NAME.test(plainWords(lead)) && paragraph.every((index) => LIST_ITEM.test(lines[index]))) return [];
+        if (/[:：]\W*$/.test(plainWords(lead)) && offTopicPart(lead) && !saysLate(lead) && paragraph.every((index) => LIST_ITEM.test(lines[index]) || /^\s*<br/.test(lines[index]))) return ones(paragraph);
         const text = paragraph.map((index) => lines[index]).join("\n");
         const at = paragraph.filter((index) => anchor.has(index));
         if (block.title !== null && block.topic === "rules" && /^\W*(?:late|lateness|tardiness|dq|disqualification)\b/.test(plainWords(block.title)) && plainWords(text).length <= 400 && !paragraph.some((index) => offTopicPart(lines[index]))) return paragraph;
@@ -2995,6 +3012,9 @@ function rebuild(rows: readonly AboutRulesRow[], found: readonly AboutRuleSectio
 /** A list the page leads in as its rules ("The rules are strict. These are the
     important points:") where no title says so. */
 const LEADS_RULES = /\b(?:rules?|r[eè]glement|r[eè]gles?|reglas?|reglamento|normas?|regeln|regole|regolamento|regras)\b/;
+const FOLLOWING_RULES = /\b(?:following|siguientes?|suivantes?|folgenden?|seguintes?|seguenti) (?:rules?|reglas?|normas?|r[eè]gles?|regeln|regras|regole)\b|\b(?:reglas?|normas?|r[eè]gles|regras|regole) (?:siguientes?|suivantes?|seguintes?|seguenti)\b/;
+/** "Players who break these rules": the list right above it is those rules. */
+const THESE_RULES = /\b(?:these|diese|estas|ces|queste|estas) (?:rules|regeln|reglas|normas|r[eè]gles|regole|regras)\b/;
 function ledLists(rows: readonly AboutRulesRow[], found: readonly AboutRuleSection[]): AboutRuleSection[] {
   const held = new Set(found.flatMap((section) => section.text.split("\n").map(key)));
   const out: AboutRuleSection[] = [];
@@ -3003,14 +3023,26 @@ function ledLists(rows: readonly AboutRulesRow[], found: readonly AboutRuleSecti
     const lines = clean(widget.content).split("\n");
     lines.forEach((line, index) => {
       const words = plainWords(line);
-      if (!/[:：][\s*_]*$/.test(line) || words.length > 200 || !LEADS_RULES.test(words) || /\b(?:check out|make sure to (?:check|see|read))\b/.test(words) || offTopicPart(line)) return;
+      if (THESE_RULES.test(words) && /\b(?:break|breaks|breaking|violat\w*|follow|versto\w*|incumpl\w*|respect\w*|disqual\w*|dq\w*|descalific\w*)\b/.test(words) && !LIST_ITEM.test(line)) {
+        const above: string[] = [];
+        for (let at = index - 1; at >= 0; at -= 1) {
+          if (!lines[at].trim()) continue;
+          if (!/^\s*[-•●*]/.test(lines[at])) break;
+          above.unshift(lines[at]);
+        }
+        if (above.length >= 3 && !above.some((item) => held.has(key(item))) && above.filter((item) => offTopicPart(item)).length <= 1) out.push({ kind: "rules", heading: "Rules", text: [...above, "", line].join("\n"), pictures: [] });
+        return;
+      }
+      const inline = /\b(?:suivantes?|siguientes?|folgenden|following)(?: rules?)? ?[:：]\s*(\S.*)$/i.exec(line)?.[1] ?? null;
+      if ((!/[:：][\s*_]*$/.test(line) && !inline) || words.length > 200 || !LEADS_RULES.test(words) || /\b(?:check out|make sure to (?:check|see|read))\b/.test(words) || (offTopicPart(line) && !FOLLOWING_RULES.test(words))) return;
       const list: string[] = [];
       for (let at = index + 1; at < lines.length; at += 1) {
         if (!lines[at].trim()) continue;
-        if (!LIST_ITEM.test(lines[at])) break;
+        if (!LIST_ITEM.test(lines[at]) && !(inline && !/^\s*#/.test(lines[at]) && !offTopicPart(lines[at]) && !PITCH.test(plainWords(lines[at])) && !/^\W*(?:bonne chance|good luck|viel (?:erfolg|gl[uü]ck|spa[sß])|buena suerte|suerte)\b/.test(plainWords(lines[at])))) break;
         list.push(lines[at]);
       }
-      if (list.length < 3 || list.some((item) => held.has(key(item))) || list.filter((item) => vouched(item) && !offTopicPart(item)).length < Math.max(2, list.length / 2)) return;
+      if (inline) list.unshift(inline);
+      if (list.length < 3 || list.some((item) => held.has(key(item))) || list.filter((item) => vouched(item) && !offTopicPart(item)).length < (inline ? 2 : FOLLOWING_RULES.test(words) ? (list.some((item) => offTopicPart(item)) ? 1 : 0) : Math.max(2, list.length / 2))) return;
       out.push({ kind: "rules", heading: "Rules", text: list.join("\n"), pictures: [] });
     });
   }
@@ -3049,9 +3081,9 @@ function unquoted(content: string): string {
     whole sentences that each say one, and nothing around them. */
 function inPassing(rows: readonly AboutRulesRow[]): AboutRuleSection[] {
   const out: AboutRuleSection[] = [];
-  const plain = (said: string): boolean => {
+  const plain = (said: string, leans = false): boolean => {
     const words = plainWords(said);
-    if (words.length < 12 || words.length > 320 || NOT_PLAIN.test(said) || LEANING.test(words) || PITCH.test(words) || offTopicPart(said) || SOCIAL_LINE.test(said) || CONTACT.test(words) || CLOCK.test(words) || HOUR.test(words) || DATED.test(words) || /[$€£¥]|[?？:：]\W*$|https?:|\]\(/.test(said) || /\b(?:prizes?|premios?|prix|cash|register|registration|inscri\w*|sign(?:ing)?[ -]?ups?|free|welcome|bienvenid\w*|bienvenue|willkommen|join|stream\w*|last (?:time|week|year)|i|we'?ve|excited|fun|events?|side|schedule)\b/.test(words)) return false;
+    if (words.length < 12 || words.length > 320 || NOT_PLAIN.test(said) || (!leans && LEANING.test(words)) || PITCH.test(words) || offTopicPart(said) || SOCIAL_LINE.test(said) || CONTACT.test(words) || CLOCK.test(words) || HOUR.test(words) || DATED.test(words) || /[$€£¥]|[?？:：]\W*$|https?:|\]\(/.test(said) || /\b(?:prizes?|premios?|prix|cash|register|registration|inscri\w*|sign(?:ing)?[ -]?ups?|free|welcome|bienvenid\w*|bienvenue|willkommen|join|stream\w*|last (?:time|week|year)|i|we'?ve|excited|fun|events?|side|schedule)\b/.test(words)) return false;
     if (/^\W*(?:this (?:is|will|means)|dies|das|thus|also|anyway|so|sometimes|then|please note that this)\b|\bshow ?match|\b(?:reduce|avoid|prevent|due to)\b.{0,30}\bdq|\bohne dqs?\b|\bguarantee you\b|\bno excuses\b|\bwinner gets\b|^\W*bringing\b|\bas above\b|\bsame reason\b|\bfollowing \p{L}+\W*$|\bcounts? towards?\b|^\W*pr[eé]parez\b|^\W*we will then\b|\bmario kart\b|\bseeding\b|\bbesoin\b|\bor else\b|\bgets? me\b|\bearns?\b|\bsettled\b|\bcool\b|\brefund|\brembours|\bfeatures\b|\b(?:bottom|top) of (?:the )?page\b|\bneed for dq\b/u.test(words)) return false;
     // A title with nothing said ("Banned spirit abilities", "DQs und Nicht-Erscheinen").
     if (words.length < 45 && !/\d/.test(words) && !setsMatch(said) && !/\b(?:is|are|will|must|be|no|not|only|required|ist|sind|est|sont|es|son|sera|banned|prohibid\w*|interdit\w*|dq|elimination|locked(?: to .*)?)\W*$|\b(?:is|are|will|must|no|not|only|ist|est|sont|es|son|we|double|single)\b/.test(words)) return false;
@@ -3065,12 +3097,60 @@ function inPassing(rows: readonly AboutRulesRow[]): AboutRuleSection[] {
       const bare = line.replace(/^\s{0,3}#{1,6}\s*/, "").replace(/^\s*\d{1,2}\s?[.)]\s+/, "").trim();
       if (told.has(plainWords(bare))) return [];
       told.add(plainWords(bare));
-      const kept = sentencesOf(bare).filter(plain);
+      const kept: string[] = [];
+      let before = false;
+      for (const one of sentencesOf(bare)) { before = plain(one, before); if (before) kept.push(one); }
       return kept.length ? [kept.length === sentencesOf(bare).length ? bare : kept.map((one) => one.trim()).join(" ")] : [];
     });
+    // Settings of a match, a line each, with no title over them.
+    const settings = clean(widget.content).split("\n").filter((line, at, all) => all.findIndex((other) => plainWords(other) === plainWords(line)) === at).filter((line) => {
+      const words = plainWords(line);
+      return words && words.length <= 100 && !said.includes(line.trim()) && !NOT_PLAIN.test(line) && !offTopicPart(line) && !PITCH.test(words) && !/[$€£¥?？]|https?:|\b(?:am|pm)\b/.test(words) && (MATCH_SETTING.test(words) || /\b\d+ minutos de tolerancia\b/.test(words) || saysOne(line) || (PLAIN_RULE.test(words) && standsAlone(line)));
+    });
+    if (settings.filter((line) => MATCH_SETTING.test(plainWords(line))).length >= 4) said.push(...settings.map((line) => line.trim()));
     if (said.length) out.push({ kind: "rules", heading: "Rules", text: said.join("\n"), pictures: [] } as AboutRuleSection);
   }
   return out;
+}
+
+/** A title at the end whose own text was left out goes too, and a list of
+    stages stays with the line that names it. */
+function settled(rows: readonly AboutRulesRow[], section: AboutRuleSection): AboutRuleSection {
+  const lines = section.text.split("\n");
+  const from = rows.flatMap((row) => row.columns.flat()).flatMap((widget) => (widget.type === "md" ? [clean(widget.content).split("\n").filter((line) => line.trim())] : []));
+  const after = (line: string): string[] => {
+    for (const source of from) {
+      const at = source.findIndex((other) => other.trim() === line.trim());
+      if (at >= 0) return source.slice(at + 1);
+    }
+    return [];
+  };
+  const shown = new Set(lines.map((line) => line.trim()));
+  const out: string[] = [];
+  for (const line of lines) {
+    out.push(line);
+    if (!/[:：][\s*_]*$/.test(line) || !plainWords(line)) continue;
+    const next = after(line);
+    if (!next.length || shown.has(next[0].trim())) continue;
+    // A label over something that was left out.
+    if (!/\b(?:stages?|starters?|counter ?picks?|escenarios|eligible|allowed|legal|banned)\W*[:：]\W*$/.test(plainWords(line))) {
+      if (section.heading === "Rules" && plainWords(line).length <= 40 && ruleEvidence(line) === 0) out.pop();
+      continue;
+    }
+    for (const one of next.slice(0, 15)) {
+      if (shown.has(one.trim()) || one.trim().length > 30 || /[:：$€£]|^\s*#/.test(one) || offTopicPart(one)) break;
+      out.push(one);
+    }
+  }
+  while (out.length > 1) {
+    const last = out[out.length - 1];
+    if (!last.trim()) { out.pop(); continue; }
+    const next = after(last)[0];
+    if (/[:：][\s*_]*$/.test(last) && next && !shown.has(next.trim()) && plainWords(last).length <= 50 && ruleEvidence(last) === 0 && !section.pictures.length) { out.pop(); continue; }
+    if (/^\s*(?:\*\*[^*]{2,25}\*\*|#{1,6}\s+\S.{1,25})\s*$/.test(last) && next && !shown.has(next.trim()) && !/\d/.test(last) && saysOne(last) === false && !/\b(?:no|not|is|are|legal|on|off|banned|allowed|only|must|all|sin|sans|nur)\b/.test(plainWords(last)) && !/^\s*(?:\*\*[^*]{2,25}\*\*|#{1,6}\s+\S.{1,25})\s*$/.test(out.slice(0, -1).filter((line) => line.trim()).pop() ?? "")) { out.pop(); continue; }
+    break;
+  }
+  return { ...section, text: out.join("\n") };
 }
 
 export function rulesFromAbout(given: readonly AboutRulesRow[] | null | undefined, text?: string | null): AboutRules {
@@ -3079,19 +3159,21 @@ export function rulesFromAbout(given: readonly AboutRulesRow[] | null | undefine
   const rows: AboutRulesRow[] =
     layout && layout.length ? [...layout] : description && description.trim() ? [{ title: null, columns: [[{ type: "md", content: description }]] }] : [];
   const found = findRules(layout, description);
-  const sections = rebuild(rows, [...found.sections, ...ledLists(rows, found.sections)]).map((section) => withStagePicture(rows, section)).map((section) => ({
+  const sections = rebuild(rows, [...found.sections, ...ledLists(rows, found.sections)]).map((section) => settled(rows, withStagePicture(rows, section))).map((section) => ({
     ...section,
     // Bold that closes here and opened in a sentence that was left out.
-    text: section.text.split("\n").map((line) => line.replace(/^([^*_]*[^*_\s])[*_]{1,3}\s*$/, "$1")).join("\n"),
+    text: section.text.split("\n").filter((line, at, all) => !/^\s*[-•*]\s*$/.test(line) || (/\S/.test(all[at - 1] ?? "") && !/^\s*[-•*]/.test(all[at - 1]) && !/\S/.test(all[at + 1] ?? ""))).map((line) => line.replace(/^([^*_]*[^*_\s])[*_]{1,3}\s*$/, "$1")).join("\n"),
   }));
-  const way = (section: AboutRuleSection) => (!section.pictures.length && section.text.length < 400 && /\bunter rules findest\b|\bunder rules (?:below )?you (?:will |can )?find\b/.test(plainWords(section.text))) || !section.pictures.length && section.text.length < 160 && section.text.trim().split("\n").filter((line) => line.trim()).length <= 2 && !/\bdouble elim|\bown controller/.test(plainWords(section.text)) && !/https?:|\]\(|<img/.test(section.text) && /\b(?:bas de (?:la )?page|bottom of (?:the |this )?page|down below|see below|m[aá]s abajo|further down)\b/.test(plainWords(section.text)) && playEvidence(section.text) === 0;
+  const way = (section: AboutRuleSection) => (!section.pictures.length && section.text.length < 200 && !/https?:|\]\(/.test(section.text) && playEvidence(section.text) === 0 && /\b(?:click|clicking|cliquant|cliquez|clic|klick\w*)\b.{0,30}\b(?:link|lien|enlace)\b/.test(plainWords(section.text))) || (!section.pictures.length && section.text.length < 400 && /\bunter rules findest\b|\bunder rules (?:below )?you (?:will |can )?find\b/.test(plainWords(section.text))) || !section.pictures.length && section.text.length < 160 && section.text.trim().split("\n").filter((line) => line.trim()).length <= 2 && !/\bdouble elim|\bown controller/.test(plainWords(section.text)) && !/https?:|\]\(|<img/.test(section.text) && /\b(?:bas de (?:la )?page|bottom of (?:the |this )?page|down below|see below|m[aá]s abajo|further down)\b/.test(plainWords(section.text)) && playEvidence(section.text) === 0;
   // Nothing but a link that is listed with the links.
   const linkOnly = (section: AboutRuleSection) => {
     if (section.pictures.length || /!\[|<img/.test(section.text)) return false;
     const urls = section.text.match(/https?:\/\/[^\s)\]<>"]+/g) ?? [];
     return urls.length > 0 && !/[\p{L}\p{N}]/u.test(section.text.replace(/\[[^\]]*\]\([^)]*\)/g, "").replace(/https?:\/\/\S+/g, "")) && urls.every((url) => found.links.some((link) => link.url.startsWith(url) || url.startsWith(link.url)));
   };
-  const shown = sections.filter((section) => !way(section) && !linkOnly(section));
+  // Only a title, with nothing under it.
+  const titleOnly = (section: AboutRuleSection) => !section.pictures.length && plainWords(section.text).length <= 30 && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(section.text) && !/!\[|<img|https?:/.test(section.text) && section.text.split("\n").filter((line) => line.trim()).every((line) => /^\s*#{1,6}\s/.test(line) && (!saysOne(line) || /\brule ?set\W*$/.test(plainWords(line))) && playEvidence(line) === 0 && kindsIn(line) === 0 && ruleEvidence(line) === 0);
+  const shown = sections.filter((section) => !way(section) && !linkOnly(section) && !titleOnly(section));
   // The same list given twice, for two events, is one list.
   const once = shown.filter((section, at) => !shown.slice(Math.max(0, at - 1), at).some((other) => other.heading === section.heading && other.text === section.text && other.pictures.length === section.pictures.length && section.pictures.length === 0));
   return { sections: once.length || sections.some(linkOnly) ? once : inPassing(rows), links: found.links };

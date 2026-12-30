@@ -1873,13 +1873,23 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     bans, disqualification). A titled box is split into its parts and the
     parts about something else are left out. Untitled lines are taken only on
     that evidence.
-    Measured on pages from organizers it had never seen, each read by hand:
-    86 start.gg pages with typed rules shown, none wrong, about 4 rulesets
-    missed; 31 FACEIT descriptions, none wrong, about 11 missed (the FACEIT
-    sample alone is too small to prove 95%). **The bar for changing it**
-    (owner: "We really shouldn't be pushing anything that isn't near 100%"):
-    a new sample from unseen organizers, 0 wrong in 59 or 1 in 93, and no
-    rule for a single organizer.
+    A last look then drops what is clearly not rules: invitations, closing
+    lines, a schedule under a rules title. On a page with rules for two
+    games, each heading starts with its game.
+    **It has not met the bar and is not to be released as it is.** Measured
+    2026-12-30 on 300 start.gg pages with typed rules shown, all from
+    organizers it had never seen, read by hand and again by a second reader:
+    10 wrong where 8 are allowed (16 on the strictest reading; 8 are the
+    reader's own mistakes, 2 are lines inside the organizer's own rules).
+    **Wrong includes more than "not rules"**: rules that run on into prizes,
+    promo or a schedule, and a cut that misleads, such as counterpicks
+    without the starters above them. An earlier count of none wrong read it
+    too narrowly. On FACEIT only 23 of 208 descriptions showed anything,
+    which is too few to prove 95%, and about 10 with real rules were missed.
+    **The bar for changing it** (owner: "We really shouldn't be pushing
+    anything that isn't near 100%"): a new sample from unseen organizers,
+    at least 95% right at 95% confidence (0 wrong in 59, 1 in 93, 8 in 300),
+    and no rule for a single organizer.
     A passage the platform's rules field already holds is not shown twice.
     Pictures inside a passage follow the caption rule above: one uncaptioned
     picture under a "Ruleset" title in the test pages was an event banner.

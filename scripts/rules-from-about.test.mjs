@@ -56,3 +56,63 @@ test("a description is read when there is no layout", () => {
   assert.deepEqual(headings(sections), ["Rules"]);
   assert.doesNotMatch(all(sections), /100 EUR/);
 });
+
+test("rules about the prizes are not rules of play", () => {
+  assert.deepEqual(headings(read(md("Prizes are given after each match, to each player of the winning team, including a substitute player.", "REWARDS RULES"))), []);
+});
+
+test("a box about something else under a rules row is left out", () => {
+  const row = (...boxes) => [{ title: "Event Rules", titleFrom: "row", columns: [boxes] }];
+  assert.deepEqual(headings(rulesFromAbout(row(md("Want to support us while getting perks? All tiers get the preregistration perk!", "Patreon")), null).sections), []);
+  assert.match(all(rulesFromAbout(row(md("- 3 stocks\n- 7 minutes\n- Best of 3", "Settings"), md("* If any unforeseen situations occur, judgement of the TOs is final!\n* The TO reserves the right to alter rules or format during the tournament.", "Final Rulings")), null).sections), /Final Rulings/);
+});
+
+test("a passage does not end on the title of a part that was left out", () => {
+  const text = all(read(md("- 3 stocks, 7 minutes\n- Best of 3 until top 8\n\n**Cost**\n- $5 venue fee\n- $5 entry fee", "Rules")));
+  assert.match(text, /3 stocks/);
+  assert.doesNotMatch(text, /Cost|venue fee/);
+});
+
+test("a numbered list starts at its first point", () => {
+  const text = all(read(md("#### REGRAS\n1. O PC do stream fica com a mesa da organização\n2. Jogador ausente por 15 minutos toma DQ no set\n3. Partidas em melhor de 3")));
+  assert.match(text, /^1\. O PC/);
+});
+
+test("the starters over a titled counterpick list are shown with it", () => {
+  const text = all(read(md("# Starting Stages:\n### Battlefield\n### Yoshi's Story\n### Dreamland 64\n# Counterpicks:\n### Pokemon Stadium\n# Other Rules:\nTimer MUST be set to 8 Minutes.\nWobbling is BANNED.")));
+  assert.match(text, /Yoshi's Story[\s\S]*Counterpicks[\s\S]*Pokemon Stadium/);
+});
+
+test("rules for two games on one page say which game each is for", () => {
+  const rules = (stocks, minutes) => `# Rules\n- ${stocks} stocks\n- ${minutes} minutes\n- Best of 3 until top 8`;
+  const found = headings(read(md(rules(3, 7), "Ultimate Information"), md(rules(4, 8), "Melee Information")));
+  assert.equal(found.length, 2);
+  assert.match(found[0], /^Ultimate: /);
+  assert.match(found[1], /^Melee: /);
+});
+
+test("a contact line beside untitled rules is not taken in", () => {
+  const text = all(read(md("Welcome to our local!\n###### | Connect with us. Reach out to the coach on **Discord** to learn more!\n**Information:**\n[Ruleset]  ***Riptide 2025***.\n-- 3 Stocks, 7 minutes, 1-2-1 Striking, Character First, No DSR, No Hazards.\n**Starters:**\n-\n- Battlefield, Small Battlefield, Pokemon Stadium 2, Smashville, Town & City\n**Counterpicks:**\n-\n- Final Destination, Hollow Bastion, Kalos Pokemon League")));
+  assert.match(text, /3 Stocks/);
+  assert.doesNotMatch(text, /coach/);
+});
+
+test("an invitation inside a passage is left out", () => {
+  const text = all(read(md("- 3 stocks\n- 7 minutes\n- Best of 3 until top 8\n\n## Why play at our fest?\n- **Community:** Connect with fellow players and cheer on your friends.\n- **Glory:** Prove your skills in front of a crowd.", "Rules")));
+  assert.match(text, /7 minutes/);
+  assert.doesNotMatch(text, /Community|Glory|Why play/);
+});
+
+test("a ruleset title over chat or a schedule shows nothing", () => {
+  assert.deepEqual(headings(read(md("Every Other Thursday @ 7:00 EST (Registration closes 30 minutes prior)", "1v1 Coinbox Ruleset"))), []);
+});
+
+test("a closing line is not part of the rules", () => {
+  const text = all(read(md("- 3 stocks\n- 7 minutes\n- Best of 3 until top 8\n\nGood luck and have fun!!", "Rules")));
+  assert.match(text, /Best of 3/);
+  assert.doesNotMatch(text, /Good luck/);
+});
+
+test("plainly worded house rules under a rules title are kept", () => {
+  assert.match(all(read(md("- 3 stocks\n- 7 minutes\n\n## Player Eligibility\nThis event is region locked to North America.\n\n## Mii Clause\nAny moveset may be used.", "Rules"))), /region locked[\s\S]*moveset/);
+});

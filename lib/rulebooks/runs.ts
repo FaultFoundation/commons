@@ -54,7 +54,9 @@ export function runsToMarkdown(runs: readonly Run[], plain = false): string {
     .flatMap((run) => run.text.split("\n").flatMap((text, i) => (i ? ["\n", { ...run, text }] : [{ ...run, text }])))
     .map((run) => {
       if (typeof run === "string") return run;
-      const [, before, words, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(run.text)!;
+      const words = run.text.trim();
+      const from = run.text.indexOf(words);
+      const [before, after] = [run.text.slice(0, from), run.text.slice(from + words.length)];
       if (!words) return run.text;
       const href = webAddress(run.href);
       const isAddress = /^https?:\/\/\S+$/.test(words);
@@ -114,12 +116,15 @@ export function withoutPageNumbers(markdown: string): string {
   return lines.join("\n").replace(/(\S)\t+/g, "$1 ");
 }
 
+const MAX_CELLS = 50_000;
+
 /** Rows of cells as a markdown table; the first row is the header. A table of
     one cell is a box drawn round text, so it is that text. */
 export function tableToMarkdown(rows: readonly (readonly string[])[]): string {
   const filled = rows.filter((row) => row.some((cell) => cell.trim()));
   if (!filled.length) return "";
   const width = Math.max(...filled.map((row) => row.length));
+  if (width * filled.length > MAX_CELLS) throw new Error("too_large");
   if (width === 1) return filled.map((row) => row[0].trim()).join("\n\n");
   const line = (row: readonly string[]) =>
     `| ${Array.from({ length: width }, (_, i) => (row[i] ?? "").replace(/\s*\n\s*/g, " ").trim()).join(" | ")} |`;
@@ -131,7 +136,9 @@ export function tidy(markdown: string): string {
   return markdown
     .replace(/\r\n?/g, "\n")
     .replace(/[\u200b\u200c\u2060\ufeff\u00ad]/g, "")
-    .replace(/[ \t]+$/gm, "")
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .replace(/^\n+|\n+$/g, "");
 }

@@ -359,3 +359,42 @@ test("a Google Doc shared by a Drive link is read as a Doc", async () => {
   assert.match(read.text, /Be on time/);
   assert.equal(asked.length, 2);
 });
+
+test("a PDF title over a table stays a title, a wrapped line stays with its row, and narrow spaces are kept", () => {
+  const { pdfText } = load("@/lib/rulebooks/pdf");
+  const row = (y, event, date) => [...line(y, [event, 72]), { ...line(y, [date, 380])[0], width: 140 }];
+  const text = pdfText([{ height: 800, pieces: [
+    { ...line(700, ["Points Structure - Raleigh", 72])[0], width: 158 }, ...line(700, ["Open 4, 5, and 6", 248]),
+    ...line(675, ["Place", 97], ["Teams Total", 156], ["Open Points", 273]),
+    ...line(651, ["1st", 103], ["1", 184], ["18", 298]),
+    ...line(627, ["2nd", 101], ["1", 184], ["12", 298]),
+    ...row(500, "Raleigh Open 4", "11:59 PM PT on April 14,"), ...line(485, ["2025.", 72]),
+    ...row(470, "Raleigh Open 5", "11:59 PM PT on April 28,"), ...line(455, ["2025.", 72]),
+    { ...line(300, ["both", 72])[0], width: 21 }, { ...line(300, [" ", 93])[0], width: 1.5 }, { ...line(300, ["on", 94.5])[0], width: 11 },
+  ] }]);
+  assert.match(text, /^Points Structure - Raleigh +Open 4, 5, and 6$/m);
+  assert.match(text, /\| Place \| Teams Total \| Open Points \|\n\| ---/);
+  assert.match(text, /\| Raleigh Open 4 \| 11:59 PM PT on April 14, 2025\. \|/);
+  assert.match(text, /\| Raleigh Open 5 \| 11:59 PM PT on April 28, 2025\. \|/);
+  assert.match(text, /^both on$/m);
+});
+
+test("page-sized pictures in a PDF do not make it too large; the same size of text does", async () => {
+  const opened = new Error("opened");
+  const { pdfPages } = loader({ unpdf: { getDocumentProxy: () => { throw opened; } } })("@/lib/rulebooks/pdf-file");
+  const packed = deflateSync(Buffer.alloc(14 * 1024 * 1024));
+  const file = (about) => new Uint8Array(Buffer.concat([Buffer.from("%PDF-1.4\n"), ...Array.from({ length: 6 }, (_, i) => Buffer.concat([Buffer.from(`${i + 1} 0 obj <<${about}/Filter/FlateDecode>>stream \n`), packed, Buffer.from("\nendstream endobj\n")]))]));
+  await assert.rejects(pdfPages(file("/Subtype/Image")), opened);
+  await assert.rejects(pdfPages(file("")), /too_large/);
+});
+
+test("a read that never finished is tried again after two minutes, not at once and not much later", async () => {
+  const asked = [];
+  const { sqlite, checkRulebooks } = store(async (id) => (asked.push(id), { status: "failed", reason: "unreachable" }));
+  const ago = (ms) => Date.now() - ms;
+  const add = (id, checked) => sqlite.prepare("INSERT INTO linked_rulebooks (id, lease_until, checked_at, created_at) VALUES (?, ?, ?, ?)").run(id, checked + 60_000, checked, checked);
+  add("file:https://a.example/soon.pdf", ago(90_000));
+  add("file:https://a.example/later.pdf", ago(150_000));
+  await checkRulebooks(["file:https://a.example/soon.pdf", "file:https://a.example/later.pdf"]);
+  eq(asked, ["file:https://a.example/later.pdf"]);
+});

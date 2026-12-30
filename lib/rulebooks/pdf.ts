@@ -30,10 +30,16 @@ const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floo
 /** The pieces of a page as lines, each cut into cells at its wide gaps. */
 function linesOf(page: PdfPage, number: number): Line[] {
   const rows: PdfPiece[][] = [];
+  // Pieces the file puts a space after. In tight type that space is too
+  // narrow to be seen in the gap alone.
+  const spaced = new Set<PdfPiece>();
   for (const piece of page.pieces) {
-    if (!piece.text.trim()) continue;
     const row = rows[rows.length - 1];
     const last = row?.[row.length - 1];
+    if (!piece.text.trim()) {
+      if (last && piece.text && Math.abs(last.y - piece.y) < last.size * 0.45 && piece.x >= last.x) spaced.add(last);
+      continue;
+    }
     if (last && Math.abs(last.y - piece.y) < Math.max(last.size, piece.size) * 0.45) row.push(piece);
     else rows.push([piece]);
   }
@@ -44,15 +50,16 @@ function linesOf(page: PdfPage, number: number): Line[] {
     // Cut finer than cells: what a table's columns are worked out from.
     const parts: Line["parts"] = [];
     let right = -Infinity;
-    for (const piece of row) {
+    for (const [i, piece] of row.entries()) {
       const gap = piece.x - right;
+      const space = i > 0 && spaced.has(row[i - 1]);
       const run: Run = { text: piece.text, bold: piece.bold, italic: piece.italic, href: piece.href };
       const cell = cells[cells.length - 1];
       const before = cell?.runs[cell.runs.length - 1]?.text ?? "";
       const onlyMark = cells.length === 1 && /^\s*(?:\S{1,2}|\d{1,3}(?:\.\d{1,3})*[.)]?|[a-z]{1,4}[.)])\s*$/i.test(cell.runs.map((r) => r.text).join(""));
       if (!cell || (gap > size * 1.6 && !onlyMark)) cells.push({ x: piece.x, runs: [run] });
       else {
-        if ((gap > size * (/[“‘"([]$/.test(before) ? 0.35 : 0.15) || onlyMark) && !/\s$/.test(before) && !/^\s/.test(piece.text)) cell.runs.push({ text: " " });
+        if ((gap > size * (/[“‘"([]$/.test(before) ? 0.35 : 0.15) || space || onlyMark) && !/\s$/.test(before) && !/^\s/.test(piece.text)) cell.runs.push({ text: " " });
         cell.runs.push(run);
       }
       const part = parts[parts.length - 1];
@@ -61,7 +68,7 @@ function linesOf(page: PdfPage, number: number): Line[] {
       else {
         // A word cut into pieces is one word, so it goes to one column.
         const before = part.pieces[part.pieces.length - 1];
-        if (gap <= size * 0.15 && !/\s$/.test(before.run.text) && !/^\s/.test(piece.text) && before.run.bold === run.bold && before.run.italic === run.italic && before.run.href === run.href) {
+        if (gap <= size * 0.15 && !space && !/\s$/.test(before.run.text) && !/^\s/.test(piece.text) && before.run.bold === run.bold && before.run.italic === run.italic && before.run.href === run.href) {
           part.pieces[part.pieces.length - 1] = { x: before.x, right: placed.right, run: { ...run, text: before.run.text + run.text } };
         } else part.pieces.push(placed);
         part.right = Math.max(part.right, placed.right);
@@ -97,20 +104,6 @@ function columnsOf(rows: readonly (readonly Span[])[]): Span[] {
   return out;
 }
 
-/** A line's words with their places. A piece of several words has one place
-    for all of them, so each word's is worked out from its share. */
-function wordsOf(line: Line): (Span & { run: Run })[] {
-  return line.parts.flatMap((part) =>
-    part.pieces.flatMap(({ x, right, run }) =>
-      [...run.text.matchAll(/\S+/g)].map((word) => ({
-        x: x + ((right - x) * word.index) / run.text.length,
-        right: x + ((right - x) * (word.index + word[0].length)) / run.text.length,
-        run: { ...run, text: word[0] },
-      })),
-    ),
-  );
-}
-
 /**
  * The table that starts at a line, or null: rows of two cells or more whose
  * text keeps to the same columns. The columns are worked out from the rows
@@ -120,10 +113,16 @@ function wordsOf(line: Line): (Span & { run: Run })[] {
 function tableAt(lines: Line[], from: number, margin: number): { end: number; rows: string[][] } | null {
   // A wide space in a full line of text is not a column.
   const prose = (line: Line) => line.parts.length === 2 && line.right > margin - line.size * 6 && /[\p{Ll},]$/u.test(line.parts[0].pieces.map(({ run }) => run.text).join("").trim());
-  const isRow = (line: Line | undefined) => line !== undefined && line.page === lines[from].page && line.cells.length > 1 && line.parts.length > 1 && !prose(line);
+  const isRow = (line: Line | undefined) => line !== undefined && line.page === lines[from].page && line.cells.length > 1 && line.parts.length > 1 && line.parts.length <= 60 && !prose(line);
   if (!isRow(lines[from])) return null;
+  // A line cut into this many is not one a reader would call a row.
+  if (lines[from].parts.length > 60) return null;
   const gapTo = (i: number) => (lines[i].page === lines[i - 1].page ? lines[i - 1].y - lines[i].y : -1);
   const crosses = (line: Line, columns: Span[]) => line.parts.some((part) => columns.filter((column) => part.x < column.right && part.right > column.x).length > 1);
+
+  // "…on April 14," / "2025." is a full line and the rest of it, back at the
+  // left margin: not a new first cell.
+  const wraps = (i: number) => lines[i].cells.length === 1 && lines[i].x < lines[i - 1].cells[1]?.x && lines[i - 1].right > margin - lines[i].size * 9 && /,$/.test(lines[i - 1].text);
 
   let end = from + 1;
   let step = Infinity;
@@ -136,14 +135,14 @@ function tableAt(lines: Line[], from: number, margin: number): { end: number; ro
     if (gap <= 0 || gap > line.size * 4) break;
     // A line with one cell is the rest of a cell above, or it is a title or
     // text after the table: then it stands further off, or runs across.
-    if (!isRow(line) && (line.page !== lines[from].page || prose(line) || line.cells.length > 1 || gap > step * 1.6 || !columns.length)) break;
+    if (!isRow(line) && (line.page !== lines[from].page || prose(line) || line.cells.length > 1 || gap > step * 1.6 || (!columns.length && !wraps(end)))) break;
     if (columns.length && crosses(line, columns)) break;
     columns = columnsOf([columns, line.parts]);
     step = Math.min(step, gap);
     end += 1;
   }
   const last = (i: number) => lines[i].cells.length === 1 && lines[i].parts[0]?.x < (columns[1]?.x ?? 0);
-  while (end > from + 1 && last(end - 1)) end -= 1;
+  while (end > from + 1 && last(end - 1) && !wraps(end - 1)) end -= 1;
   if (end - from < 2) return null;
   // Two lines alone may each only have a wide space in them, so two rows are
   // a table only when every cell starts right under the one above.
@@ -154,6 +153,8 @@ function tableAt(lines: Line[], from: number, margin: number): { end: number; ro
   columns = columnsOf(lines.slice(from + 1, end).map((line) => line.parts));
   // A title over the table that only happens to have a wide space in it.
   if (end - from > 2 && gapTo(from + 1) > step * 1.6) return null;
+  const over = (span: Span) => columns.filter((column) => span.x < column.right && span.right > column.x).length;
+  if (lines[from].parts.some((part) => part.pieces.some((piece) => over(piece) > 1))) return null;
   if (!crosses(lines[from], columns)) {
     // A heading with nothing under it is a column too, unless it is only the
     // end of the heading beside it.
@@ -179,16 +180,16 @@ function tableAt(lines: Line[], from: number, margin: number): { end: number; ro
   const rows: Run[][][] = [];
   for (let i = from; i < end; i += 1) {
     const cells = columns.map((): Run[] => []);
-    for (const word of wordsOf(lines[i])) {
-      const cell = cells[at(word)];
+    for (const piece of lines[i].parts.flatMap((part) => part.pieces)) {
+      const cell = cells[at(piece)];
       const before = cell[cell.length - 1];
-      if (before && before.bold === word.run.bold && before.italic === word.run.italic && before.href === word.run.href) before.text += ` ${word.run.text}`;
-      else cell.push(...(before ? [{ text: " " }] : []), { ...word.run });
+      cell.push(...(before && !/\s$/.test(before.text) && !/^\s/.test(piece.run.text) ? [{ text: " " }] : []), piece.run);
     }
     const filled = cells.flatMap((cell, c) => (cell.length ? [c] : []));
     // Text in one later column only, right under a row: the rest of its cell.
     const above = rows[rows.length - 1];
-    if (above && filled.length === 1 && filled[0] > 0 && above[filled[0]].length && gapTo(i) < lines[i].size * 1.5) above[filled[0]].push({ text: " " }, ...cells[filled[0]]);
+    if (above && wraps(i)) above[above.findLastIndex((cell) => cell.length > 0)].push({ text: " " }, ...cells[0]);
+    else if (above && filled.length === 1 && filled[0] > 0 && above[filled[0]].length && gapTo(i) < lines[i].size * 1.5) above[filled[0]].push({ text: " " }, ...cells[filled[0]]);
     else rows.push(cells);
   }
   // Two columns that each hold text in two rows, or it is only spacing.

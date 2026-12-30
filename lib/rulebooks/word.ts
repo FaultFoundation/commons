@@ -67,6 +67,9 @@ async function inflate(packed: Uint8Array<ArrayBuffer>, limit: number): Promise<
   }
 }
 
+/** Levels a Word list can have. */
+const LEVELS = 9;
+
 type Place = { id: string; level: number };
 type Style = { heading: number; list: Place | null };
 
@@ -112,7 +115,7 @@ function numbering(xml: string): Numbering {
     for (const [level, rules] of elements(body, "w:lvl")) {
       levels.set(Number(attribute(level, "w:ilvl") ?? 0), {
         format: /<w:numFmt w:val="([^"]*)"/.exec(rules)?.[1] ?? "decimal",
-        pattern: decode(/<w:lvlText w:val="([^"]*)"/.exec(rules)?.[1] ?? ""),
+        pattern: decode(/<w:lvlText w:val="([^"]*)"/.exec(rules)?.[1]?.slice(0, 60) ?? ""),
         start: Number(/<w:start w:val="(\d+)"/.exec(rules)?.[1] ?? 1),
       });
     }
@@ -189,10 +192,7 @@ export async function wordFile(bytes: Uint8Array): Promise<{ text: string; pictu
       const n = counts.has(key) ? counts.get(key)! + 1 : (level?.start ?? 1);
       counts.set(key, n);
       // A step out starts the deeper numbers again.
-      for (const other of [...counts.keys()]) {
-        const [id, deep] = other.split(":");
-        if (id === (known?.list ?? list.id) && Number(deep) > list.level) counts.delete(other);
-      }
+      for (let deep = list.level + 1; deep < LEVELS; deep += 1) counts.delete(`${known?.list ?? list.id}:${deep}`);
       if (level && isOrdered(level)) {
         const { id, level: deepest } = list;
         number = level.pattern.replace(/%(\d)/g, (_whole, k: string) => {
@@ -244,7 +244,7 @@ export async function wordFile(bytes: Uint8Array): Promise<{ text: string; pictu
         heading = named?.heading ?? 0;
         list = named?.list ?? null;
       }
-      else if (name === "w:ilvl") list = { id: list?.id ?? "", level: Number(attribute(event.attrs, "w:val") ?? 0) };
+      else if (name === "w:ilvl") list = { id: list?.id ?? "", level: Math.min(LEVELS - 1, Number(/^\d+$/.exec(attribute(event.attrs, "w:val") ?? "")?.[0] ?? 0)) };
       else if (name === "w:numId") {
         const id = attribute(event.attrs, "w:val") ?? "0";
         list = id === "0" ? null : { id, level: list?.level ?? 0 };

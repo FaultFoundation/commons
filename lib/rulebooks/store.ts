@@ -30,6 +30,9 @@ const FRESH_MS = 30_000;
     private or deleted answers at once, and is asked for like any other: its
     organizer may be fixing that right now. */
 const RETRY_MS = 10 * 60_000;
+/** A read that never finished (the file stopped the Worker, or the Worker was
+    stopped) is tried again after this long, saved copy or not. */
+const UNFINISHED_MS = 2 * 60_000;
 /** An address that is not a document at all is asked again after this long. */
 const NOT_DOCUMENT_MS = 60 * 60_000;
 /** Longer than the slowest page of documents: three at a time, 12 seconds
@@ -94,11 +97,11 @@ export async function checkRulebooks(ids: readonly string[]): Promise<string> {
   const db = getDb();
   const now = Date.now();
   // D1 keeps timestamp_ms as whole milliseconds.
-  const due = sql`(${linkedRulebooks.leaseUntil} IS NULL OR ${linkedRulebooks.leaseUntil} < ${now}) AND (${linkedRulebooks.checkedAt} IS NULL OR ${linkedRulebooks.checkedAt} < ${now} - CASE WHEN ${linkedRulebooks.body} IS NOT NULL OR ${linkedRulebooks.lastError} IN ('gone', 'not_shared', 'no_text') THEN ${FRESH_MS} WHEN ${linkedRulebooks.lastError} = 'not_document' THEN ${NOT_DOCUMENT_MS} ELSE ${RETRY_MS} END)`;
+  const due = sql`(${linkedRulebooks.leaseUntil} IS NULL OR ${linkedRulebooks.leaseUntil} < ${now}) AND (${linkedRulebooks.checkedAt} IS NULL OR ${linkedRulebooks.checkedAt} < ${now} - CASE WHEN ${linkedRulebooks.leaseUntil} IS NOT NULL THEN ${UNFINISHED_MS} WHEN ${linkedRulebooks.body} IS NOT NULL OR ${linkedRulebooks.lastError} IN ('gone', 'not_shared', 'no_text') THEN ${FRESH_MS} WHEN ${linkedRulebooks.lastError} = 'not_document' THEN ${NOT_DOCUMENT_MS} ELSE ${RETRY_MS} END)`;
   const claimed = await db
     .insert(linkedRulebooks)
-    // `checked_at` is set before the read, not only after it: a file that
-    // stops the Worker partway is then not tried again at once.
+    // `checked_at` is set before the read too. A finished read clears the
+    // lease, so a lease that ran out marks one that did not finish.
     .values(ids.map((id) => ({ id, leaseUntil: new Date(now + LEASE_MS), checkedAt: new Date(now), createdAt: new Date(now) })))
     .onConflictDoUpdate({
       target: linkedRulebooks.id,

@@ -1,4 +1,5 @@
 import { tournamentRuleDocuments } from "@/lib/external-tournaments";
+import { runAfterResponse } from "@/lib/after-response";
 import { refreshRequestCheck } from "@/lib/external-refresh";
 import { checkRulebooks } from "@/lib/rulebooks/store";
 
@@ -32,7 +33,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   const documents = await tournamentRuleDocuments(safeDecode((await params).id));
   try {
-    return Response.json({ version: await checkRulebooks(documents.map((document) => document.id)) }, { headers: NO_STORE });
+    const work = checkRulebooks(documents.map((document) => document.id));
+    // A visitor who leaves early does not cut the read off for the next one.
+    runAfterResponse(work.catch(() => undefined));
+    return Response.json({ version: await work }, { headers: NO_STORE });
   } catch (error) {
     // No table yet, or no database: the page keeps what it shows.
     console.error("rulebook check failed", error);

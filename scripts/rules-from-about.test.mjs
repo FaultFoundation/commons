@@ -34,6 +34,28 @@ test("a Rules heading on a longer page ends where the next part begins", () => {
   assert.doesNotMatch(text, /\$50|doors open/);
 });
 
+test("a Rules heading keeps the smaller headings under it", () => {
+  const rules = "## Registration\nThis tournament is NA only. Join the Discord to enter.\n\n## Match format\nBest of 3 until top 8, then best of 5\n\n## Deciding winners\n\n#### Sudden death\nThe player with the lower percentage wins the match.\n\n## Settings\n3 stocks, 7 minutes, items off";
+  const sections = read(md("# Rules\n" + rules + "\n\n## Parking\nParking is free behind the building."));
+  assert.deepEqual(headings(sections), ["Rules"]);
+  assert.equal(all(sections), rules);
+});
+
+test("a box alone in a row titled Rules is copied whole", () => {
+  const rules = "- 3 stocks, 7 minutes\n- Best of 3 until top 8\n\n1st: $50\n2nd: $20";
+  const sections = rulesFromAbout([{ title: "Rules", columns: [[md(rules)]] }], null).sections;
+  assert.equal(all(sections), rules);
+});
+
+test("plain rules between other rules are not dropped", () => {
+  const text = all(read(md("Counterpick Stages\n\nSmashville, Town and City, Kalos Pokemon League\n\nThe winner of the previous game bans 3 stages and the loser picks from the rest.\n\nThe same stage may be played again if both players agree to it.\n\nSudden Death\n\nIf a game goes to sudden death, the winner is determined by stocks and percentage.\n\nAnyone who is not present 10 minutes after the scheduled start is disqualified.")));
+  assert.match(text, /goes to sudden death/);
+});
+
+test("a rule that does not say who it is about is left out", () => {
+  assert.equal(all(read(md("# FAQ\n\n- **Can we leave our child by themselves?**\n  - If they are under the age of 13, they must be accompanied by an adult at all times."))).startsWith("- If they"), false);
+});
+
 test("a box with rules for two games is not named after one of them", () => {
   const box = "## Ultimate\n- 3 stocks\n- 7 minutes\n- Best of 3\n\n## Melee\n- 4 stocks\n- 8 minutes\n- Best of 3";
   assert.deepEqual(headings(read(md(box, "Rulesets"))), ["Rulesets"]);

@@ -17,7 +17,7 @@ export type PdfPiece = {
 };
 export type PdfPage = { height: number; pieces: PdfPiece[] };
 
-type Line = { x: number; right: number; y: number; size: number; page: number; edge: boolean; cells: { x: number; runs: Run[] }[]; text: string; bold: boolean };
+type Line = { x: number; right: number; y: number; size: number; page: number; edge: boolean; cells: { x: number; runs: Run[] }[]; parts: { x: number; right: number; pieces: { x: number; right: number; run: Run }[] }[]; text: string; bold: boolean };
 
 const BULLET = /^\s*([●○■□•▪▫◦‣➢➤❖✓◆◇⁃·\uf0b7\uf0a7]|[-–—*](?=\s)|o(?=\s))\s*/;
 const NUMBER = /^\s*(\d{1,3})([.)])\s+/;
@@ -41,6 +41,8 @@ function linesOf(page: PdfPage, number: number): Line[] {
     row.sort((a, b) => a.x - b.x);
     const size = median(row.flatMap((piece) => Array<number>(Math.min(piece.text.length, 200)).fill(piece.size)));
     const cells: Line["cells"] = [];
+    // Cut finer than cells: what a table's columns are worked out from.
+    const parts: Line["parts"] = [];
     let right = -Infinity;
     for (const piece of row) {
       const gap = piece.x - right;
@@ -53,6 +55,17 @@ function linesOf(page: PdfPage, number: number): Line[] {
         if ((gap > size * (/[“‘"([]$/.test(before) ? 0.35 : 0.15) || onlyMark) && !/\s$/.test(before) && !/^\s/.test(piece.text)) cell.runs.push({ text: " " });
         cell.runs.push(run);
       }
+      const part = parts[parts.length - 1];
+      const placed = { x: piece.x, right: piece.x + piece.width, run };
+      if (!part || gap > size) parts.push({ x: placed.x, right: placed.right, pieces: [placed] });
+      else {
+        // A word cut into pieces is one word, so it goes to one column.
+        const before = part.pieces[part.pieces.length - 1];
+        if (gap <= size * 0.15 && !/\s$/.test(before.run.text) && !/^\s/.test(piece.text) && before.run.bold === run.bold && before.run.italic === run.italic && before.run.href === run.href) {
+          part.pieces[part.pieces.length - 1] = { x: before.x, right: placed.right, run: { ...run, text: before.run.text + run.text } };
+        } else part.pieces.push(placed);
+        part.right = Math.max(part.right, placed.right);
+      }
       right = Math.max(right, piece.x + piece.width);
     }
     const words = row.filter((piece) => /[\p{L}\p{N}]/u.test(piece.text));
@@ -64,29 +77,123 @@ function linesOf(page: PdfPage, number: number): Line[] {
       page: number,
       edge: row[0].y < page.height * 0.08 || row[0].y > page.height * 0.92,
       cells,
+      parts,
       text: cells.map((cell) => cell.runs.map((run) => run.text).join("")).join(" ").trim(),
       bold: words.length > 0 && words.every((piece) => piece.bold),
     };
   });
 }
 
-/** The end of a run of lines that are the rows of one table: at least two
-    rows, two columns or more, each column starting at the same place. */
-function tableEnd(lines: Line[], from: number, margin: number): number {
-  const first = lines[from];
-  if (first.cells.length < 2) return from;
-  let end = from + 1;
+type Span = { x: number; right: number };
+
+/** Stretches of a table's width that hold text in any row: its columns. */
+function columnsOf(rows: readonly (readonly Span[])[]): Span[] {
+  const out: Span[] = [];
+  for (const { x, right } of rows.flat().sort((a, b) => a.x - b.x)) {
+    const last = out[out.length - 1];
+    if (last && x < last.right + 2) last.right = Math.max(last.right, right);
+    else out.push({ x, right });
+  }
+  return out;
+}
+
+/** A line's words with their places. A piece of several words has one place
+    for all of them, so each word's is worked out from its share. */
+function wordsOf(line: Line): (Span & { run: Run })[] {
+  return line.parts.flatMap((part) =>
+    part.pieces.flatMap(({ x, right, run }) =>
+      [...run.text.matchAll(/\S+/g)].map((word) => ({
+        x: x + ((right - x) * word.index) / run.text.length,
+        right: x + ((right - x) * (word.index + word[0].length)) / run.text.length,
+        run: { ...run, text: word[0] },
+      })),
+    ),
+  );
+}
+
+/**
+ * The table that starts at a line, or null: rows of two cells or more whose
+ * text keeps to the same columns. The columns are worked out from the rows
+ * together, so an empty cell stays empty instead of the next one moving into
+ * its place.
+ */
+function tableAt(lines: Line[], from: number, margin: number): { end: number; rows: string[][] } | null {
   // A wide space in a full line of text is not a column.
-  const prose = (line: Line) => line.cells.length === 2 && line.right > margin - line.size * 6 && /[\p{Ll},]$/u.test(line.cells[0].runs.map((run) => run.text).join("").trim());
-  if (prose(first)) return from;
-  while (
-    end < lines.length &&
-    lines[end].page === first.page &&
-    lines[end].cells.length === first.cells.length &&
-    lines[end].cells.every((cell, i) => Math.abs(cell.x - first.cells[i].x) < first.size * 1.2)
-  )
+  const prose = (line: Line) => line.parts.length === 2 && line.right > margin - line.size * 6 && /[\p{Ll},]$/u.test(line.parts[0].pieces.map(({ run }) => run.text).join("").trim());
+  const isRow = (line: Line | undefined) => line !== undefined && line.page === lines[from].page && line.cells.length > 1 && line.parts.length > 1 && !prose(line);
+  if (!isRow(lines[from])) return null;
+  const gapTo = (i: number) => (lines[i].page === lines[i - 1].page ? lines[i - 1].y - lines[i].y : -1);
+  const crosses = (line: Line, columns: Span[]) => line.parts.some((part) => columns.filter((column) => part.x < column.right && part.right > column.x).length > 1);
+
+  let end = from + 1;
+  let step = Infinity;
+  // The first row is often a heading set wider than its column, so the
+  // columns come from the rows under it.
+  let columns: Span[] = [];
+  while (end < lines.length) {
+    const line = lines[end];
+    const gap = gapTo(end);
+    if (gap <= 0 || gap > line.size * 4) break;
+    // A line with one cell is the rest of a cell above, or it is a title or
+    // text after the table: then it stands further off, or runs across.
+    if (!isRow(line) && (line.page !== lines[from].page || prose(line) || line.cells.length > 1 || gap > step * 1.6 || !columns.length)) break;
+    if (columns.length && crosses(line, columns)) break;
+    columns = columnsOf([columns, line.parts]);
+    step = Math.min(step, gap);
     end += 1;
-  return end - from >= 2 ? end : from;
+  }
+  const last = (i: number) => lines[i].cells.length === 1 && lines[i].parts[0]?.x < (columns[1]?.x ?? 0);
+  while (end > from + 1 && last(end - 1)) end -= 1;
+  if (end - from < 2) return null;
+  // Two lines alone may each only have a wide space in them, so two rows are
+  // a table only when every cell starts right under the one above.
+  if (end - from === 2) {
+    const [one, two] = [lines[from], lines[from + 1]];
+    if (one.parts.length !== two.parts.length || one.parts.some((part, i) => Math.abs(part.x - two.parts[i].x) > one.size * 0.5)) return null;
+  }
+  columns = columnsOf(lines.slice(from + 1, end).map((line) => line.parts));
+  // A title over the table that only happens to have a wide space in it.
+  if (end - from > 2 && gapTo(from + 1) > step * 1.6) return null;
+  if (!crosses(lines[from], columns)) {
+    // A heading with nothing under it is a column too, unless it is only the
+    // end of the heading beside it.
+    for (const part of lines[from].parts) {
+      const under = columns.some((column) => part.x < column.right + 2 && part.right > column.x - 2);
+      const beside = lines[from].parts.some((other) => other.right < part.x && part.x - other.right < lines[from].size * 2);
+      if (!under && !beside) columns.push({ x: part.x, right: part.right });
+    }
+    columns = columnsOf([columns]);
+  }
+  if (columns.length < 2) return null;
+
+  const at = (span: Span) => {
+    const middle = (span.x + span.right) / 2;
+    let best = 0;
+    let off = Infinity;
+    columns.forEach((column, i) => {
+      const away = Math.max(column.x - middle, middle - column.right, 0);
+      if (away < off) [best, off] = [i, away];
+    });
+    return best;
+  };
+  const rows: Run[][][] = [];
+  for (let i = from; i < end; i += 1) {
+    const cells = columns.map((): Run[] => []);
+    for (const word of wordsOf(lines[i])) {
+      const cell = cells[at(word)];
+      const before = cell[cell.length - 1];
+      if (before && before.bold === word.run.bold && before.italic === word.run.italic && before.href === word.run.href) before.text += ` ${word.run.text}`;
+      else cell.push(...(before ? [{ text: " " }] : []), { ...word.run });
+    }
+    const filled = cells.flatMap((cell, c) => (cell.length ? [c] : []));
+    // Text in one later column only, right under a row: the rest of its cell.
+    const above = rows[rows.length - 1];
+    if (above && filled.length === 1 && filled[0] > 0 && above[filled[0]].length && gapTo(i) < lines[i].size * 1.5) above[filled[0]].push({ text: " " }, ...cells[filled[0]]);
+    else rows.push(cells);
+  }
+  // Two columns that each hold text in two rows, or it is only spacing.
+  if (columns.filter((_, c) => rows.filter((row) => row[c].length).length > 1).length < 2) return null;
+  return { end, rows: rows.map((row) => row.map((cell) => runsToMarkdown(cell).trim())) };
 }
 
 /** The contents page's lines without their page numbers. */
@@ -103,7 +210,7 @@ function withoutContentsNumbers(lines: Line[]): Line[] {
   const contents = contentsLines(parts);
   return lines.map((line, i) => {
     if (!contents.has(i)) return line;
-    return { ...line, right: -Infinity, text: parts[i].title, cells: [{ x: line.x, runs: [{ text: parts[i].title }] }] };
+    return { ...line, right: -Infinity, parts: [], text: parts[i].title, cells: [{ x: line.x, runs: [{ text: parts[i].title }] }] };
   });
 }
 
@@ -161,11 +268,11 @@ export function pdfText(pages: readonly PdfPage[]): string {
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
-    const end = tableEnd(lines, i, right);
-    if (end > i) {
+    const table = tableAt(lines, i, right);
+    if (table) {
       close();
-      out.push("", tableToMarkdown(lines.slice(i, end).map((row) => row.cells.map((cell) => runsToMarkdown(cell.runs)))), "");
-      i = end - 1;
+      out.push("", tableToMarkdown(table.rows), "");
+      i = table.end - 1;
       continue;
     }
     const runs = line.cells.flatMap((cell, n) => (n ? [{ text: "  " }, ...cell.runs] : cell.runs));

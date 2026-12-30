@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
-import { deflateRawSync } from "node:zlib";
+import { deflateRawSync, deflateSync } from "node:zlib";
 import ts from "typescript";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -282,4 +282,80 @@ test("the text takes its link's place on the Rules tab, once", () => {
   const rulesId = "2874b206-4720-417f-aa7a-877c23364e80";
   const faceit = { rulesId, url: "https://www.faceit.com/en/championship/x" };
   assert.equal(place([], [], [{ id: `faceit:${rulesId}`, text: "Rules" }], faceit).rules[0].kind, "tournament");
+});
+
+/** A line of a PDF: [text, left edge] pairs at one height. */
+const line = (y, ...cells) => cells.map(([text, x]) => ({ text, x, y, width: text.length * 5.5, size: 11, bold: false, italic: false, href: null }));
+
+test("a PDF table keeps its empty cells, so a value stays under its own column", () => {
+  const { pdfText } = load("@/lib/rulebooks/pdf");
+  const text = pdfText([{ height: 800, pieces: [
+    ...line(600, ["Stage", 215], ["Port 1", 298], ["Port 2", 352], ["Port 3", 406], ["Port 4", 460]),
+    ...line(583, ["Final Destination", 180], ["X", 310], ["X", 364]),
+    ...line(566, ["Dream Land 64", 180], ["X", 364], ["X", 472]),
+    ...line(549, ["Battlefield", 180], ["X", 418], ["X", 472]),
+  ] }]);
+  assert.match(text, /\| Stage \| Port 1 \| Port 2 \| Port 3 \| Port 4 \|/);
+  assert.match(text, /\| Final Destination \| X \| X \|\s+\|\s+\|/);
+  assert.match(text, /\| Dream Land 64 \|\s+\| X \|\s+\| X \|/);
+  assert.match(text, /\| Battlefield \|\s+\|\s+\| X \| X \|/);
+});
+
+test("two lines of a PDF that only have a wide space in them are not a table", () => {
+  const { pdfText } = load("@/lib/rulebooks/pdf");
+  const text = pdfText([{ height: 800, pieces: [
+    ...line(600, ["2.2.4 Raleigh", 72], ["Major In-Person Event Format", 190]),
+    ...line(585, ["The Raleigh", 72], ["Major begins with a Swiss Stage", 165]),
+  ] }]);
+  assert.doesNotMatch(text, /\|/);
+});
+
+test("a Word file keeps its text boxes and the numbers Word writes", async () => {
+  const { wordFile } = load("@/lib/rulebooks/word");
+  const p = (text, props = "") => `<w:p><w:pPr>${props}</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  const at = (level) => `<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="5"/></w:numPr>`;
+  const box = (text) => `<w:txbxContent>${p(text)}</w:txbxContent>`;
+  const made = await wordFile(zip({
+    "word/document.xml": `<w:document><w:body><w:p><w:r><mc:AlternateContent><mc:Choice><w:drawing>${box("No coaching")}</w:drawing></mc:Choice><mc:Fallback><w:pict>${box("No coaching")}</w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>${p("Conduct", '<w:pStyle w:val="H"/>' + at(0))}${p("Be on time", at(1))}${p("Be kind", at(1))}${p("By style", '<w:pStyle w:val="N"/>')}</w:body></w:document>`,
+    "word/styles.xml": '<w:style w:styleId="H"><w:name w:val="heading 1"/></w:style><w:style w:styleId="N"><w:name w:val="List Number"/><w:pPr><w:numPr><w:numId w:val="5"/></w:numPr></w:pPr></w:style>',
+    "word/numbering.xml": '<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%1.%2"/></w:lvl></w:abstractNum><w:num w:numId="5"><w:abstractNumId w:val="1"/></w:num>',
+  }));
+  assert.equal(made.text.match(/No coaching/g).length, 1);
+  assert.match(made.text, /^# 1\. Conduct$/m);
+  assert.match(made.text, /- 1\.a Be on time/);
+  assert.match(made.text, /- 1\.b Be kind/);
+  assert.match(made.text, /^2\. By style$/m);
+});
+
+test("a file built to use up memory or time is refused", async () => {
+  const { readMarkup } = load("@/lib/rulebooks/markup");
+  const started = Date.now();
+  for (const _event of readMarkup("<!".repeat(200_000))) assert.fail("no event in broken markup");
+  for (const _event of readMarkup(`<a b="${"<a ".repeat(100_000)}`)) assert.fail("no event in broken markup");
+  assert.ok(Date.now() - started < 1000);
+
+  const { pdfPages } = loader({ unpdf: { getDocumentProxy: () => assert.fail("the file was opened") } })("@/lib/rulebooks/pdf-file");
+  const packed = deflateSync(Buffer.alloc(60 * 1024 * 1024, 32));
+  const file = Buffer.concat([Buffer.from("%PDF-1.4\n1 0 obj <</Filter/FlateDecode>>stream\n"), packed, Buffer.from("\nendstream")]);
+  assert.ok(file.length < 100_000);
+  await assert.rejects(pdfPages(new Uint8Array(file)), /too_large/);
+
+  const { wordFile } = load("@/lib/rulebooks/word");
+  const half = " ".repeat(7 * 1024 * 1024);
+  await assert.rejects(wordFile(zip({ "word/document.xml": half, "word/styles.xml": half })), /too_large/);
+});
+
+test("a Google Doc shared by a Drive link is read as a Doc", async () => {
+  const id = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd";
+  const asked = [];
+  const { readRulebook } = loader({}, {
+    fetch: async (url) => {
+      asked.push(url);
+      return url.includes("/export?format=md") ? new Response("# Rules\n\nBe on time.", { headers: { "content-type": "text/markdown" } }) : new Response("", { status: 404 });
+    },
+  })("@/lib/rulebooks/read");
+  const read = await readRulebook(`drive:${id}`);
+  assert.equal(read.status, "text");
+  assert.match(read.text, /Be on time/);
+  assert.equal(asked.length, 2);
 });

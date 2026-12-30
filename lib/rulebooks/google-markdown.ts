@@ -17,14 +17,14 @@ export function googleMarkdown(source: string): { text: string; pictures: number
   const pictures = new Set<string>();
   const body = (cut ? source.slice(0, cut.index) : source)
     .replace(/\r\n?/g, "\n")
-    .replace(/!\[[^\]]*\]\[(image\d+)\]/g, (_whole, name: string) => (pictures.add(name), GONE))
-    .replace(/!\[[^\]]*\]\(\s*data:[^)]*\)/g, () => (pictures.add(`inline${pictures.size}`), GONE))
+    .replace(/!\[[^\]]{0,500}\]\[(image\d+)\]/g, (_whole, name: string) => (pictures.add(name), GONE))
+    .replace(/!\[[^\]]{0,500}\]\(data:[^)]*\)/g, () => (pictures.add(`inline${pictures.size}`), GONE))
     // The marks round a picture, left holding nothing.
-    .replace(/(\*{1,3})[ \t]*\u0000[ \t]*\1/g, "")
+    .replace(/(\*{1,3})[ \t]{0,20}\u0000[ \t]{0,20}\1/g, "")
     .replace(/\u0000/g, "")
-    .replace(/[ \t]*\{#[^}\n]*\}/g, "")
+    .replace(/[ \t]{0,20}\{#[^}\n]{0,300}\}/g, "")
     // A link to a place in the same document goes nowhere here.
-    .replace(/\[((?:\\.|[^\]\\])*)\]\(#[^)\n]*\)/g, "$1")
+    .replace(/(?<!\\)\[((?:\\.|[^\]\\]){0,500})\]\(#[^)\n]{0,300}\)/g, "$1")
     .replace(/\\</g, "&lt;")
     .replace(/\\>/g, "&gt;")
     // Marks this site's renderer does not take as escapes.

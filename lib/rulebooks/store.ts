@@ -25,14 +25,18 @@ export type SavedRulebook = {
 /** A copy this fresh is not asked for again: two people opening one page, or
     one person going back and forth, is one read of the file. */
 const FRESH_MS = 30_000;
-/** An address with no text to show is asked again after this long, so a dead
-    site does not hold up the loading bar on every visit... */
+/** A site that did not answer is asked again after this long, so a dead one
+    does not hold up the loading bar on every visit. A document that is only
+    private or deleted answers at once, and is asked for like any other: its
+    organizer may be fixing that right now. */
 const RETRY_MS = 10 * 60_000;
-/** ...and one that is not a document at all, after this long. */
-const NOT_DOCUMENT_MS = 24 * 60 * 60_000;
-const LEASE_MS = 30_000;
+/** An address that is not a document at all is asked again after this long. */
+const NOT_DOCUMENT_MS = 60 * 60_000;
+/** Longer than the slowest page of documents: three at a time, 12 seconds
+    each at most. */
+const LEASE_MS = 60_000;
 /** How long to wait for another visitor's check of the same document. */
-const WAIT_MS = 10_000;
+const WAIT_MS = 15_000;
 const AT_ONCE = 3;
 
 /** The saved copies of these documents. None, rather than an error, when the
@@ -90,13 +94,15 @@ export async function checkRulebooks(ids: readonly string[]): Promise<string> {
   const db = getDb();
   const now = Date.now();
   // D1 keeps timestamp_ms as whole milliseconds.
-  const due = sql`(${linkedRulebooks.leaseUntil} IS NULL OR ${linkedRulebooks.leaseUntil} < ${now}) AND (${linkedRulebooks.checkedAt} IS NULL OR ${linkedRulebooks.checkedAt} < ${now} - CASE WHEN ${linkedRulebooks.body} IS NOT NULL THEN ${FRESH_MS} WHEN ${linkedRulebooks.lastError} = 'not_document' THEN ${NOT_DOCUMENT_MS} ELSE ${RETRY_MS} END)`;
+  const due = sql`(${linkedRulebooks.leaseUntil} IS NULL OR ${linkedRulebooks.leaseUntil} < ${now}) AND (${linkedRulebooks.checkedAt} IS NULL OR ${linkedRulebooks.checkedAt} < ${now} - CASE WHEN ${linkedRulebooks.body} IS NOT NULL OR ${linkedRulebooks.lastError} IN ('gone', 'not_shared', 'no_text') THEN ${FRESH_MS} WHEN ${linkedRulebooks.lastError} = 'not_document' THEN ${NOT_DOCUMENT_MS} ELSE ${RETRY_MS} END)`;
   const claimed = await db
     .insert(linkedRulebooks)
-    .values(ids.map((id) => ({ id, leaseUntil: new Date(now + LEASE_MS), createdAt: new Date(now) })))
+    // `checked_at` is set before the read, not only after it: a file that
+    // stops the Worker partway is then not tried again at once.
+    .values(ids.map((id) => ({ id, leaseUntil: new Date(now + LEASE_MS), checkedAt: new Date(now), createdAt: new Date(now) })))
     .onConflictDoUpdate({
       target: linkedRulebooks.id,
-      set: { leaseUntil: new Date(now + LEASE_MS) },
+      set: { leaseUntil: new Date(now + LEASE_MS), checkedAt: new Date(now) },
       setWhere: due,
     })
     .returning({ id: linkedRulebooks.id, body: linkedRulebooks.body, fingerprint: linkedRulebooks.fingerprint, etag: linkedRulebooks.etag });

@@ -24,6 +24,9 @@ const MAX_REDIRECTS = 6;
 /** Longer than any rulebook seen (125,000 characters), and well inside what
     one database row holds. */
 const MAX_TEXT = 600_000;
+/** The renderer looks for marks along a whole line, so a line of a hundred
+    thousand of them would hold up the page. The longest real one: 5,000. */
+const MAX_LINE = 10_000;
 /** Less text than this in a PDF is a picture of a page with a title on it. */
 const MIN_PDF_TEXT = 200;
 
@@ -178,7 +181,14 @@ export async function readRulebook(
 ): Promise<RulebookRead> {
   const current = known.fingerprint?.startsWith(`${READER_VERSION}:`) ? known : { fingerprint: null, etag: null };
   try {
-    const { response, kind } = await open(id, current.etag, AbortSignal.timeout(TIMEOUT_MS));
+    const signal = AbortSignal.timeout(TIMEOUT_MS);
+    let { response, kind } = await open(id, current.etag, signal);
+    // A Google Doc is also shared by a Drive link, which looks like a file's
+    // and gives nothing to download. Ask for the same id as a Doc.
+    if (kind === "drive" && (response.status === 404 || response.status === 400)) {
+      await response.body?.cancel();
+      ({ response, kind } = await open(`gdoc:${id.slice(id.indexOf(":") + 1)}`, current.etag, signal));
+    }
     if (response.status === 304 && current.fingerprint) return { status: "same" };
     if (!response.ok) {
       await response.body?.cancel();
@@ -202,7 +212,8 @@ export async function readRulebook(
     if (kind === "faceit") {
       const payload = (JSON.parse(new TextDecoder().decode(bytes)) as { payload?: { body?: unknown; name?: unknown } }).payload;
       title = typeof payload?.name === "string" ? payload.name.trim() || null : null;
-      made = { text: typeof payload?.body === "string" ? tidy(payload.body) : "", pictures: 0 };
+      made = { // No rules text there has HTML in it: a "<" is only a "<".
+        text: typeof payload?.body === "string" ? tidy(payload.body.replace(/</g, "&lt;")) : "", pictures: 0 };
     } else if (head.includes("%PDF-")) {
       const { pdfPages } = await import("@/lib/rulebooks/pdf-file");
       made = { text: pdfText(await pdfPages(bytes)), pictures: 0 };
@@ -221,7 +232,7 @@ export async function readRulebook(
     }
     if (!made) throw new ReadFailure("not_document");
     if (!/\p{L}/u.test(made.text)) throw new ReadFailure("no_text");
-    if (made.text.length > MAX_TEXT) throw new ReadFailure("too_large");
+    if (made.text.length > MAX_TEXT || made.text.split("\n").some((line) => line.length > MAX_LINE)) throw new ReadFailure("too_large");
     if (isDisguised(made.text)) throw new ReadFailure("disguised");
     return { status: "text", title, ...pick(made), fingerprint, etag: response.headers.get("etag") };
   } catch (error) {

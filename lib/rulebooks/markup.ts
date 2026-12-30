@@ -7,16 +7,64 @@ export type MarkupEvent =
   | { type: "close"; name: string }
   | { type: "text"; text: string };
 
-const TOKEN = /<!--[\s\S]*?-->|<[!?][^>]*>|<(\/?)([a-zA-Z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|([^<]+)|</g;
-
-export function* readMarkup(source: string): Generator<MarkupEvent> {
-  for (const match of source.matchAll(TOKEN)) {
-    if (match[2]) {
-      if (match[1]) yield { type: "close", name: match[2] };
-      else yield { type: "open", name: match[2], attrs: match[3], empty: match[3].endsWith("/") };
-    } else if (match[4]) {
-      yield { type: "text", text: decode(match[4]) };
+/** Where a tag that starts at `from` ends: the first ">" outside quotes.
+    -1 when it never does. */
+function tagEnd(source: string, from: number): number {
+  for (let i = from; i < source.length; i += 1) {
+    const ch = source[i];
+    if (ch === ">") return i;
+    if (ch === '"' || ch === "'") {
+      i = source.indexOf(ch, i + 1);
+      if (i < 0) return -1;
     }
+  }
+  return -1;
+}
+
+/** Goes through the source once. A tag or comment that never closes ends the
+    read, so a broken file cannot make it start over again and again. */
+export function* readMarkup(source: string): Generator<MarkupEvent> {
+  let at = 0;
+  while (at < source.length) {
+    const open = source.indexOf("<", at);
+    if (open !== at) yield { type: "text", text: decode(source.slice(at, open < 0 ? undefined : open)) };
+    if (open < 0) return;
+    if (source[open + 1] === "!" || source[open + 1] === "?") {
+      const comment = source.startsWith("<!--", open);
+      const end = source.indexOf(comment ? "-->" : ">", open + 2);
+      if (end < 0) return;
+      at = end + (comment ? 3 : 1);
+      continue;
+    }
+    const name = /^<(\/?)([a-zA-Z][\w:.-]{0,60})/.exec(source.slice(open, open + 64));
+    if (!name) {
+      at = open + 1;
+      continue;
+    }
+    const end = tagEnd(source, open + name[0].length);
+    if (end < 0) return;
+    const attrs = source.slice(open + name[0].length, end);
+    if (name[1]) yield { type: "close", name: name[2] };
+    else yield { type: "open", name: name[2], attrs, empty: attrs.endsWith("/") };
+    at = end + 1;
+  }
+}
+
+/** Every `<name …>…</name>` in the source, as its attributes and what is
+    inside it. For elements that never hold one of their own kind. */
+export function* elements(source: string, name: string): Generator<[attrs: string, inside: string]> {
+  for (let at = source.indexOf(`<${name}`); at >= 0; at = source.indexOf(`<${name}`, at)) {
+    const start = at + name.length + 1;
+    at = start;
+    if (!/[\s/>]/.test(source[start] ?? "")) continue;
+    const end = tagEnd(source, start);
+    if (end < 0) return;
+    at = end + 1;
+    if (source[end - 1] === "/") continue;
+    const close = source.indexOf(`</${name}>`, end);
+    if (close < 0) return;
+    yield [source.slice(start, end), source.slice(end + 1, close)];
+    at = close;
   }
 }
 

@@ -39,7 +39,7 @@ export function RecheckConnectionsButton() {
       title={error ? "Couldn't re-check — try again" : "Re-check connections"}
       aria-label="Re-check connection status"
     >
-      {pending ? <PageLoading /> : null}
+      {pending ? <PageLoading label="Checking your accounts…" /> : null}
       <svg
         className={pending ? "ff-spin" : undefined}
         viewBox="0 0 16 16"

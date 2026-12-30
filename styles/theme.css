@@ -253,27 +253,6 @@ html.ff-no-scroll givebutter-widget {
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
-/* The site's loading bar, just beneath the header and as wide as it. Out of
-   the flow, so nothing on the page moves when it comes and goes. It waits a
-   moment before it shows, so a quick page change doesn't flash it. */
-.ff-header__loading {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  z-index: -1;
-  pointer-events: none;
-}
-.ff-header__loading .ff-owload__track {
-  height: 6px;
-  background: rgba(0, 24, 50, 0.92);
-  animation: ff-loading-in 0.2s ease 0.15s both;
-}
-@keyframes ff-loading-in {
-  from {
-    opacity: 0;
-  }
-}
 .ff-header__inner {
   display: flex;
   align-items: center;
@@ -8175,6 +8154,64 @@ a.ff-orgmenu__item:focus-visible { color: #fff; background: rgba(255, 255, 255, 
   margin: 0;
   font-size: var(--ff-dash-text-sm);
   color: var(--ff-text-dim);
+}
+
+/* The same loader in a bubble of its own, for everything outside Statistics
+   (components/PageLoading.tsx): the breadcrumb's bubble (.ff-crumbs) holding
+   the label and bar above, on one row. It sits in the middle of the space
+   between the site header and the page, out of the flow, so nothing moves
+   when it comes and goes. --ff-loading-gap is that space: the portal's own
+   top margin (.ff-section--tight), with a floor that leaves the bubble air on
+   a phone. Where the tabs sit above the page, it is the gap between them. */
+.ff-dash {
+  --ff-loading-gap: max(var(--wp--preset--spacing--50), 44px);
+  margin-top: var(--ff-loading-gap);
+}
+@media (max-width: 1023.98px) {
+  .ff-dash {
+    row-gap: var(--ff-loading-gap);
+  }
+}
+.ff-dash__content {
+  position: relative;
+}
+.ff-loading {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  height: var(--ff-loading-gap);
+  pointer-events: none;
+}
+.ff-loading__bubble {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 var(--ff-bubble-pad);
+  border: 1px solid var(--ff-border);
+  border-radius: var(--ff-radius-lg);
+  background: var(--ff-surface-2);
+  box-shadow: var(--ff-shadow-card);
+  /* Waits a moment before it shows, so a quick page change doesn't flash it. */
+  animation: ff-loading-in 0.2s ease 0.15s both;
+}
+.ff-loading__bubble .ff-owload__label {
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.ff-loading__bubble .ff-owload__track {
+  flex: 1;
+}
+@keyframes ff-loading-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* Progress-over-time charts (single-series, hover crosshair + tooltip). */

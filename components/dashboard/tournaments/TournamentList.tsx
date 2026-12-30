@@ -744,7 +744,7 @@ export function TournamentList({
         className={waiting && loadFailed ? "ff-list-results ff-list-results--waiting" : "ff-list-results"}
         aria-busy={waiting || undefined}
       >
-        {fetching ? <PageLoading /> : null}
+        {fetching ? <PageLoading label="Loading tournaments…" /> : null}
         {waiting && !loadFailed ? (
           <div aria-hidden="true">
             <TournamentTilesSkeleton hero={!phone && !noHero} />

@@ -73,5 +73,5 @@ export function OrganizerRefresh({ number, accounts }: { number: number; account
     };
   }, [number, key, router]);
 
-  return updating ? <PageLoading /> : null;
+  return updating ? <PageLoading label="Checking for new tournaments…" /> : null;
 }

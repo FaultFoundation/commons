@@ -26,7 +26,7 @@ async function postRefresh(force: boolean): Promise<boolean> {
 
 /**
  * Fires the TTL-gated sync when a member opens a teams surface; shows a quiet
- * loading bar under the header while it runs and refreshes the page only when the sync
+ * loading bubble under the header while it runs and refreshes the page only when the sync
  * actually changed something.
  */
 export function PlayerDataAutoRefresh() {
@@ -45,7 +45,7 @@ export function PlayerDataAutoRefresh() {
     };
   }, [router]);
 
-  return updating ? <PageLoading /> : null;
+  return updating ? <PageLoading label="Updating team data…" /> : null;
 }
 
 /**
@@ -73,7 +73,7 @@ export function PlayerDataRefreshButton() {
       title="Refresh external team data"
       aria-label="Refresh external team data"
     >
-      {pending ? <PageLoading /> : null}
+      {pending ? <PageLoading label="Updating team data…" /> : null}
       <svg
         className={pending ? "ff-spin" : undefined}
         viewBox="0 0 16 16"

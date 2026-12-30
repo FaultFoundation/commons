@@ -48,5 +48,5 @@ export function ExternalTournamentRefresh({ id }: { id: string }) {
     };
   }, [id, router]);
 
-  return updating ? <PageLoading /> : null;
+  return updating ? <PageLoading label="Updating this tournament…" /> : null;
 }

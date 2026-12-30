@@ -4,17 +4,25 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { LoadingBar } from "@/components/dashboard/LoadingBar";
 
-// One loading bar for the whole site, under the header (owner, 2026-12-29:
-// "across the bottom beneath the top banner ... sitewide"), in place of an
-// indicator beside each button. Whatever is loading renders <PageLoading />
-// for as long as it runs; the header shows the bar while any is mounted.
+// One loading bubble for the whole portal (owner, 2026-12-29: the Statistics
+// loader, "a breadcrumb style separate bubble below the top banner"), in place
+// of an indicator beside each button. Whatever is loading renders
+// <PageLoading label="…" /> for as long as it runs; the shell shows the bubble,
+// with the newest label, while any is mounted.
 
-let running = 0;
+let running: { label: string }[] = [];
 const listeners = new Set<() => void>();
 
-function change(by: number) {
-  running += by;
+function set(next: typeof running) {
+  running = next;
   listeners.forEach((listener) => listener());
+}
+
+/** Adds a load; the returned function ends it. */
+function start(label: string): () => void {
+  const load = { label };
+  set([...running, load]);
+  return () => set(running.filter((other) => other !== load));
 }
 
 function subscribe(listener: () => void) {
@@ -26,56 +34,55 @@ function subscribe(listener: () => void) {
 
 const MARK = "data-page-loading";
 
-/** Shows nothing itself: turns the header's bar on while it is mounted. */
-export function PageLoading() {
-  useEffect(() => {
-    change(1);
-    return () => change(-1);
-  }, []);
-  return <span hidden {...{ [MARK]: "" }} />;
+/** Shows nothing itself: turns the bubble on while it is mounted. */
+export function PageLoading({ label }: { label: string }) {
+  useEffect(() => start(label), [label]);
+  return <span hidden {...{ [MARK]: label }} />;
 }
 
-/** The bar itself. Rendered once, by SiteHeader. Never on in the server's
-    HTML, so a search engine doesn't index a loading message. */
-export function HeaderLoadingBar() {
-  const loading = useSyncExternalStore(subscribe, () => running > 0, () => false);
+/** The bubble itself. Rendered once, by DashboardShell. Never on in the
+    server's HTML, so a search engine doesn't index a loading message. */
+export function LoadingBubble() {
+  const label = useSyncExternalStore(
+    subscribe,
+    () => running.at(-1)?.label ?? null,
+    () => null,
+  );
   // Stays a moment after the last load ends, so one that follows straight on
   // (a page arriving, then its list) carries the bar on instead of restarting it.
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState<string | null>(null);
   useEffect(() => {
-    const timer = setTimeout(() => setShown(loading), loading ? 0 : 300);
+    const timer = setTimeout(() => setShown(label), label ? 0 : 300);
     return () => clearTimeout(timer);
-  }, [loading]);
+  }, [label]);
 
   // A page opened by its address: React leaves a loading.tsx placeholder
   // inert while the server is still sending the page, so the PageLoading in
   // it never runs. Its mark is in the document all the same, and goes when
   // the page takes the placeholder's place.
   useEffect(() => {
-    const waiting = () => document.querySelector(`[${MARK}]`) !== null;
-    if (!waiting()) return;
-    change(1);
-    let on = true;
-    const stop = () => {
-      if (!on) return;
-      on = false;
-      observer.disconnect();
-      change(-1);
-    };
+    const mark = () => document.querySelector(`[${MARK}]`);
+    const first = mark();
+    if (!first) return;
+    const end = start(first.getAttribute(MARK) ?? "");
     const observer = new MutationObserver(() => {
-      if (!waiting()) stop();
+      if (!mark()) stop();
     });
+    const stop = () => {
+      observer.disconnect();
+      end();
+    };
     observer.observe(document.body, { childList: true, subtree: true });
     return stop;
   }, []);
 
   return (
-    <div className="ff-header__loading" role="status">
+    <div className="ff-loading" role="status">
       {shown ? (
-        <>
-          <span className="screen-reader-text">Loading…</span>
+        <div className="ff-loading__bubble">
+          <p className="ff-owload__label">{shown}</p>
           <LoadingBar />
-        </>
+        </div>
       ) : null}
     </div>
   );

@@ -27,7 +27,7 @@ export function DashboardLoading() {
   return (
     <div role="status" aria-label="Loading page content">
       <span className="screen-reader-text">Loading page content…</span>
-      <PageLoading />
+      <PageLoading label="Loading the page…" />
       <div className="ff-bubble-grid ff-bubble-grid--single" aria-hidden="true">
         <TournamentTilesSkeleton />
       </div>

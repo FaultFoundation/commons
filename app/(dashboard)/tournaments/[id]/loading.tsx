@@ -7,7 +7,7 @@ import { PageLoading } from "@/components/PageLoading";
 export default function Loading() {
   return (
     <div className="ff-bubble-grid ff-bubble-grid--single" aria-busy="true" aria-label="Loading tournament">
-      <PageLoading />
+      <PageLoading label="Loading the tournament…" />
       <div className="ff-skel ff-skel-hero" />
       <div className="ff-skel-bubble">
         <div className="ff-skel ff-skel-line ff-skel-line--head" />

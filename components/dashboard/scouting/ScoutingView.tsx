@@ -644,7 +644,7 @@ function ScoutHeader({
             title="Refresh"
             aria-label="Refresh scouting data"
           >
-            {refreshing ? <PageLoading /> : null}
+            {refreshing ? <PageLoading label="Updating scouting data…" /> : null}
             <svg
               className={refreshing ? "ff-spin" : undefined}
               viewBox="0 0 16 16"

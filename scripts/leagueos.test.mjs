@@ -217,7 +217,7 @@ test('LeagueOS overview keeps stage positions out of the overall podium',()=>{
  assert.doesNotMatch(html,/aria-label="Top finishers"/);
  // The refresh indicator appears only once the script runs, so the HTML a
  // search engine indexes (the page is public) never says it is loading.
- assert.doesNotMatch(html,/Updating…|Loading…/);
+ assert.doesNotMatch(html,/(?:Updating|Loading|Checking)[^<"]*…/);
 });
 test('the after-paint refresh mounts for every visitor unless the scraper just read the tournament',()=>{
  const modulePath=resolve(root,'components/dashboard/tournaments/ExternalTournamentView.tsx');

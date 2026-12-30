@@ -1,5 +1,4 @@
 import { HeaderNav } from "./MainNav";
-import { HeaderLoadingBar } from "./PageLoading";
 
 /** Sticky site header: skip link, logo + wordmark left, nav right. */
 export function SiteHeader() {
@@ -24,7 +23,6 @@ export function SiteHeader() {
         </a>
         <HeaderNav />
       </div>
-      <HeaderLoadingBar />
     </header>
   );
 }

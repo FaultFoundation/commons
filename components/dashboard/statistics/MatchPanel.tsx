@@ -151,7 +151,7 @@ export function MatchPanel({ chrome }: { chrome?: PanelChrome } = {}) {
         span: "full",
         actions: (
           <span className="ff-pd-toolbar">
-            {refreshing ? <PageLoading /> : null}
+            {refreshing ? <PageLoading label="Updating your matches…" /> : null}
             <button
               type="button"
               className="ff-icon-btn"

@@ -14,7 +14,7 @@ import { isHeadFirstClient } from "@/lib/crawlers";
 // completes the write via waitUntil regardless, but wait long enough here that
 // the first open usually SEES the result and re-renders (a reload always shows it
 // either way). Still bounded — the page is already painted; this is a background
-// top-up behind the loading bar under the header, never a blocking load.
+// top-up behind the loading bubble under the header, never a blocking load.
 const REFRESH_TIMEOUT_MS = 12000;
 
 export type RefreshOutcome = { refreshed: boolean; skipped?: string };

@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 
 import { SignInLink } from "@/components/auth/SignInLink";
 import { SignOutButton } from "@/components/auth/SignOutButton";
+import { LoadingBubble } from "@/components/PageLoading";
 import { DashboardNav } from "@/components/dashboard/DashboardNav";
 import { DashboardRail } from "@/components/dashboard/DashboardRail";
 import { DashboardFrame } from "@/components/dashboard/DashboardFrame";
@@ -142,7 +143,10 @@ export async function DashboardShell({
             {userId ? <SignOutButton /> : <SignInLink />}
           </div>
         </DashboardRail>
-        <div className="ff-dash__content">{children}</div>
+        <div className="ff-dash__content">
+          <LoadingBubble />
+          {children}
+        </div>
       </DashboardFrame>
     </main>
   );

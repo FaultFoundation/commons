@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 // The site's one loading bar. None of the requests behind it report real
 // progress, so the fill eases toward 92% and the parent unmounts it when the
 // answer lands. Statistics shows it inside its loading card; everything else
-// shows it under the site header (components/PageLoading.tsx).
+// shows it in the bubble under the site header (components/PageLoading.tsx).
 export function LoadingBar() {
   const [pct, setPct] = useState(6);
 

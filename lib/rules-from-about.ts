@@ -3430,9 +3430,10 @@ function filled(rows: readonly AboutRulesRow[], section: AboutRuleSection): Abou
       }
       if (list.length > own.length - 1) return { ...section, text: [own[0], ...list].join("\n") };
     }
-    if (!SAYS_RULES.test(plainWords(section.heading))) continue;
+    if (!SAYS_RULES.test(plainWords(section.heading)) && !/ルール|\b(?:lag|connection|connectivity|conduct|eligibility|dq policy|settings)\b/.test(plainWords(section.heading))) continue;
     const from = source.findIndex((line) => key(line) === key(section.heading));
-    if (from < 0) continue;
+    // A box titled "Connection" starts at its first line.
+    if (from < 0 && (!widget.title || key(widget.title) !== key(section.heading) || SAYS_RULES.test(plainWords(section.heading)))) continue;
     let last = from;
     let all = true;
     for (const line of own) {
@@ -3441,8 +3442,8 @@ function filled(rows: readonly AboutRulesRow[], section: AboutRuleSection): Abou
       last = at;
     }
     if (!all) continue;
-    const level = levelOf(source[from]);
-    if (source.slice(from + 1, last + 1).some((line) => level < 7 && levelOf(line) <= level && !own.some((one) => key(one) === key(line)))) continue;
+    const level = from < 0 ? 0 : levelOf(source[from]);
+    if (source.slice(from + 1, last + 1).some((line) => level < 7 && levelOf(line) <= level && !own.some((one) => key(one) === key(line)) && !/\bmin(?:ut\p{L}*|s)?\b/u.test(plainWords(line)) && (offTopicPart(line) || topicOf(line, "") === "other"))) continue;
     // A line drawn under the first words, with the rules after it.
     if (own.length <= 2 && !section.pictures.length) {
       const next = source.findIndex((line, index) => index > last && line.trim() !== "");

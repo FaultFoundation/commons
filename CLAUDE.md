@@ -110,8 +110,8 @@ line's, an address under a "Ruleset:" line, a picture by its caption, its
 box title or a lone row title, and what it must leave: forms, waivers,
 sign-ups, chat and video sites, "format" links, hidden HTML comments,
 uncaptioned pictures, and every rule written out as text), `rules-from-about` (the reader of typed rules: a titled
-box without its prizes and schedule, a rules title over something else, stage
-lists, other languages, a FACEIT description), `markdown` (the Markdown renderer on the shapes stored
+box copied whole, which sections count as titled, a rules title over something
+else, stage lists, other languages, a FACEIT description), `markdown` (the Markdown renderer on the shapes stored
 rules text has: a list under the line that introduces it, lists nested by
 tabs and spaces, tables with a heading row or a heading column, a table
 pasted as HTML, stars that are not italics, a 76 KB rulebook's render
@@ -1871,31 +1871,32 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   - **Rules typed out as text on the page** ([lib/rules-from-about.ts](lib/rules-from-about.ts),
     pure and import-free; since 2026-12-30), under the organizer's own
     headings in the same `page` bubble ("Rules" when it is the only set,
-    else "Rules on the Tournament Page"). A first reader trusted the heading
-    alone and showed something that was not rules on about 9 pages in 100:
-    a passage had no end, so it ran on into prizes and schedules. This one
-    needs **two facts to agree**: a title (or a rulebook's own numbering)
-    that says rules, AND text holding what only rules hold (formats, stocks,
-    bans, disqualification). A titled box is split into its parts and the
-    parts about something else are left out. Untitled lines are taken only on
-    that evidence.
-    A last look then drops what is clearly not rules: invitations, closing
-    lines, a schedule under a rules title. On a page with rules for two
-    games, each heading starts with its game.
-    **It has not met the bar and is not to be released as it is.** Measured
-    2026-12-30 on 300 start.gg pages with typed rules shown, all from
-    organizers it had never seen, read by hand and again by a second reader:
-    10 wrong where 8 are allowed (16 on the strictest reading; 8 are the
-    reader's own mistakes, 2 are lines inside the organizer's own rules).
-    **Wrong includes more than "not rules"**: rules that run on into prizes,
-    promo or a schedule, and a cut that misleads, such as counterpicks
-    without the starters above them. An earlier count of none wrong read it
-    too narrowly. On FACEIT only 23 of 208 descriptions showed anything,
-    which is too few to prove 95%, and about 10 with real rules were missed.
-    **The bar for changing it** (owner: "We really shouldn't be pushing
-    anything that isn't near 100%"): a new sample from unseen organizers,
-    at least 95% right at 95% confidence (0 wrong in 59, 1 in 93, 8 in 300),
-    and no rule for a single organizer.
+    else "Rules on the Tournament Page"). **Only a section the organizer
+    titled as rules is shown** (`titled`: the box, row, heading or label
+    says rules in its own words), and it is **copied whole**, so prizes, fees
+    or times inside it show too (owner: "I'd copy it as a whole").
+    **Not shown yet: rules with no title, and sections titled "Format",
+    "Stages" and the like.** The reader finds them, and `pageRules` leaves
+    out everything without `titled`. About 5 in 100 of them are wrong: half a
+    sentence, a list without its start, talk beside a rule. Counts by hand,
+    each round on start.gg pages whose text was unlike any used before:
+
+    | Version | Pages | Showed rules | Wrong |
+    | --- | --- | --- | --- |
+    | 62 | 616 | 273 | 9 |
+    | 63 | 400 | 172 | 9 |
+    | 64 | 526 | 213 | 7 |
+    | 66 | 500 | 223 | 7 |
+    | 67 | 559 | 236 | about 10 |
+    | 69 | 550 | 228 | 9 |
+    | 70 | 475 | 224 | 7 |
+
+    Each round's mistakes were fixed and the next round had new ones, so more
+    patterns alone have not brought it down. **The bar for showing more**
+    (owner: "We really shouldn't be pushing anything that isn't near 100%"):
+    a new sample of unseen pages at least 95% right at 95% confidence (0
+    wrong in 59, 1 in 93, 8 in 300), and nothing built for one organizer.
+    On FACEIT too few descriptions hold rules to prove a rate.
     A passage the platform's rules field already holds is not shown twice.
     Pictures inside a passage follow the caption rule above: one uncaptioned
     picture under a "Ruleset" title in the test pages was an event banner.

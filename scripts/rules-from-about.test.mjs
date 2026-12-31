@@ -368,3 +368,25 @@ test("one clear rule on a page with no other is found", () => {
 test("the day's plan is not one clear rule", () => {
   assert.equal(read(md("* 18h: Fim da Ladder, realiza-se um último set Bo5 entre o 1º e 2º lugar para determinar o vencedor.")).length, 0);
 });
+
+test("only a section the organizer titled as rules is marked for the site", () => {
+  const marks = (...widgets) => [...read(...widgets)].map((section) => section.titled);
+  assert.deepEqual(marks(md("- 3 stocks, 7 minutes\n- Best of 3 until top 8", "Venue & Tournament Rules")), [true]);
+  assert.deepEqual(marks(md("Welcome!\n\n## Ruleset\n- 3 stocks, 7 minutes\n- Best of 3 until top 8")), [true]);
+  assert.deepEqual(marks(md("- 3 stocks, 7 minutes\n- Best of 3 until top 8", "大会ルール")), [true]);
+  assert.deepEqual(marks(md("Welcome to our weekly!\n\n**Top 8 Is B05**\n\nSee you there!")), [false]);
+  assert.deepEqual(marks(md("- Best of 3 until top 8\n- Double elimination, top 8 best of 5", "Format")), [false]);
+});
+
+test("a titled section keeps its schedule and its age limit", () => {
+  const rules = "13:00: Player meeting\n16:00: Brackets start\n\nMatches will be bo3 in pools then bo5 in top 8.\nAs this event is hosted at a bar it will be 18+\nRefunds will be unavailable after Sunday.";
+  const sections = read(md(rules, "Schedule and Rules"));
+  assert.equal(all(sections), rules);
+  assert.equal(sections[0].titled, true);
+});
+
+test("pictures given by reference keep their address", () => {
+  const text = all(read(md("- ![Battlefield][Battle] Battlefield\n- Final Destination\n- Smashville\n\n[Battle]: https://example.com/b.png", "Stagelist rules")));
+  assert.match(text, /\(https:\/\/example\.com\/b\.png\)/);
+  assert.doesNotMatch(text, /\[Battle\]:/);
+});

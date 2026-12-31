@@ -1659,6 +1659,8 @@ const INLINE_PICTURE = /\[?!\[[^\]]*\]\([^)]*\)(?:\]\([^)]*\))?|<img\b[^>]*>/gi;
  * one `page` section, each under its own heading; links come back apart, for
  * cards.
  *
+ * - Typed rules are shown only from a section the organizer titled as rules,
+ *   and that section is copied whole.
  * - Typed rules the platform's rules fields already hold are left out.
  * - A picture is shown only when its own caption names rules, whatever
  *   heading it sits under.
@@ -1682,6 +1684,8 @@ export function pageRules(
   const parts: RulePart[] = [];
   const partOf = new Map<string, RulePart>();
   for (const passage of rulesFromAbout(layout, description).sections) {
+    // Only what the organizer titled as rules (lib/rules-from-about.ts).
+    if (!passage.titled) continue;
     // Pictures inside the passage follow the same rule as the rest: only a
     // captioned one is shown, under the passage and once.
     const text = passage.text.replace(INLINE_PICTURE, "").replace(NESTED_HEADING_MARKS, "$1").replace(/\n{3,}/g, "\n\n").trim();

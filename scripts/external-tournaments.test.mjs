@@ -866,10 +866,11 @@ test("a new tournament's rules links and pictures show on its first read, follow
     detail = await f.readExternalTournament("startgg:9:g1");
     eq(plain(detail.aboutLayout), [{ title: "Welcome", titleFrom: "box", columns: [[{ type: "md", content: "Come play every Friday.", title: "Welcome" }, { type: "img", url: "https://images.start.gg/images/s.png", caption: null, link: null, title: "Ruleset" }]] }]);
     eq(detail.rules.map((section) => section.parts.map((part) => part.heading)), [["Ruleset"]]);
-    // FACEIT: its description is read, and it is never "asked".
-    sqlite.prepare("UPDATE ext_tournaments SET details_json = ?, description = ? WHERE id = 'faceit:f'").run(JSON.stringify({ id: "f" }), "**Format**\n\n* Single Elimination\n\n[Rulebook](https://docs.google.com/document/d/1fff/edit)");
+    // FACEIT: its description is read, only what is titled as rules, and it
+    // is never "asked".
+    sqlite.prepare("UPDATE ext_tournaments SET details_json = ?, description = ? WHERE id = 'faceit:f'").run(JSON.stringify({ id: "f" }), "**Format**\n\n* 32 teams\n\n**Rules**\n\n* Single Elimination, best of 3\n* Late teams are disqualified\n\n[Rulebook](https://docs.google.com/document/d/1fff/edit)");
     detail = await f.readExternalTournament("faceit:f");
-    eq([detail.rules.map((section) => section.text), detail.ruleLinks.map((link) => link.label), detail.rulesAsked], [["Format\n\n* Single Elimination"], ["Rulebook"], false]);
+    eq([detail.rules.map((section) => section.text), detail.ruleLinks.map((link) => link.label), detail.rulesAsked], [["Rules\n\n* Single Elimination, best of 3\n* Late teams are disqualified"], ["Rulebook"], false]);
   } finally {
     sqlite.close();
   }

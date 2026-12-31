@@ -8,23 +8,20 @@
 // headings. Both texts are already stored (`about_layout`, `description`),
 // so this reads them when the page is drawn: no request, no database change.
 //
-// THE BAR (owner, 2026-12-27): what the Rules tab shows must be rules, as
-// near to always as plain matching gets. So nothing here guesses:
-//   - a passage counts only under a heading, or in a titled box, whose own
-//     words name rules, the format, the stage or map list, or conduct;
-//   - a link counts only when its own text or its line names rules, or it is
-//     a document inside such a passage, and never when it names a waiver, a
-//     form, a map, a schedule or a sign-up;
-//   - a picture counts only inside such a box or straight under such a
-//     heading.
-// Two facts have to agree before a passage is shown: a title (or a rulebook's
-// own numbering) says it is rules, and the text itself holds what only rules
-// hold (formats, stocks, bans, disqualification). Parts of a titled box that
-// are about something else (prizes, schedule, venue, sign-up) are left out.
-// Lines with no title are taken only when they carry that evidence by
-// themselves. Pictures are returned too, but lib/external-tournaments.ts
-// shows only the ones lib/rules-links.ts vouches for by their caption: an
-// uncaptioned picture under "Ruleset" can be a banner.
+// WHAT THE SITE SHOWS (owner, 2026-12-30): only sections marked `titled`,
+// where the organizer's own box, row, heading or label says rules. Such a
+// section is copied whole, so prizes, fees or times written inside it are
+// shown too. `pageRules` (lib/external-tournaments.ts) leaves the rest out.
+//
+// The rest is still returned, for whoever takes it further: passages under
+// other titles ("Format", "Stages") and lines with no title at all, taken
+// only when the text itself holds what only rules hold (formats, stocks,
+// bans, disqualification). About 5 in 100 of those are wrong, mostly half a
+// sentence or list, so they are not shown. See CLAUDE.md for the counts.
+//
+// Pictures are returned too, but the site shows only the ones
+// lib/rules-links.ts vouches for by their caption: an uncaptioned picture
+// under "Ruleset" can be a banner.
 //
 // Pure and import-free (like lib/outbound-links.ts): the page, the scraper's
 // tests and scripts/rules-from-about.test.mjs all run it. The caller checks
@@ -55,6 +52,8 @@ export type AboutRuleSection = {
   strict?: boolean;
   /** Found by what the lines say, with no title over them. */
   loose?: boolean;
+  /** The organizer titled it as rules; only these are shown on the site. */
+  titled?: boolean;
 };
 
 export type AboutRuleLink = {
@@ -271,9 +270,19 @@ const POINTER_ONLY = /^(?:please )?(?:read|see|check|view|refer to|find)\b[^.]{0
 // Lines and headings
 // ---------------------------------------------------------------------------
 
+/** The same lines are looked at many times over in one reading. */
+const plainSeen = new Map<string, string>();
 /** A line's words with the markup taken off: tags, emphasis marks, link
     targets, pictographs. Lower case, for matching. */
 export function plainWords(value: string): string {
+  const known = plainSeen.get(value);
+  if (known !== undefined) return known;
+  if (plainSeen.size > 4000) plainSeen.clear();
+  const words = wordsOf(value);
+  plainSeen.set(value, words);
+  return words;
+}
+function wordsOf(value: string): string {
   return value
     .replace(/<[^>]*>/g, " ")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, " $1 ")
@@ -2290,7 +2299,15 @@ function edged(lines: readonly string[]): string[] {
   return out.filter((line) => plainWords(line)).length === 1 && out.some((line) => THESE.test(plainWords(sentencesOf(line)[0] ?? ""))) ? [] : out;
 }
 
-const key = (value: string) => plainWords(value).replace(/[\s:：・\-–—.()（）]+/g, "");
+const keySeen = new Map<string, string>();
+const key = (value: string): string => {
+  const known = keySeen.get(value);
+  if (known !== undefined) return known;
+  if (keySeen.size > 4000) keySeen.clear();
+  const made = plainWords(value).replace(/[\s:：・\-–—.()（）]+/g, "");
+  keySeen.set(value, made);
+  return made;
+};
 
 const STAGE_NAMES = /northern caves?|lylat(?: cruise)?|battlefield|final destination|smashville|town (?:and|&|y) city|pok[eé]mon stadium|kalos|hollow bastion|yoshi'?s story|dream ?land|fountain of dreams|\bps2\b|小戦場|戦場|終点|村と街|村街|すま村|ホロウ?バス(?:ティオン)?|ポケ(?:モン)?スタ(?:ジアム)?/g;
 function namesStages(words: string): number {
@@ -3487,6 +3504,18 @@ function listed(rows: readonly AboutRulesRow[], section: AboutRuleSection): Abou
       }
       if (LIST_ITEM.test(source[index])) for (const next of [index - 1, index + 1]) if (source[next] && LIST_ITEM.test(source[next]) && (twins(source[index], source[next]) || /^\W*rule ?set (?:de|of|from|do|du) [\p{L}\d ]{2,30}\W*$/u.test(plainWords(source[next])))) shown.add(next);
     }
+    // "Best of 3 until Top 8" under "SSBU Singles" and another under "Items Bracket".
+    const item = (index: number) => LIST_ITEM.test(source[index] ?? "");
+    const headOf = (index: number) => { let up = index; while (up >= 0 && item(up)) up -= 1; return up; };
+    if ([...shown].every(item)) {
+      const said = new Set([...shown].map((index) => key(source[index])));
+      const under = source.map((line, index) => index).filter((index) => item(index) && said.has(key(source[index])));
+      const heads = new Set(under.map(headOf));
+      if (heads.size >= 2 && [...heads].every((head) => head >= 0 && plainWords(source[head]).length <= 40 && !/[.!?]\W*$/.test(source[head]) && !setsMatch(source[head]))) {
+        lines = [...new Set([...under, ...heads])].sort((a, b) => a - b).map((index) => source[index]);
+        continue;
+      }
+    }
     const only = [...shown];
     if (only.length === 1 && lines.filter((line) => plainWords(line)).length === 1 && LIST_ITEM.test(source[only[0]]) && plainWords(source[only[0]].replace(/\([^)]*\)/g, " ")).trim().split(/\s+/).length <= 3 && !/\d|[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(source[only[0]])) {
       const names: string[] = [];
@@ -3501,6 +3530,8 @@ function listed(rows: readonly AboutRulesRow[], section: AboutRuleSection): Abou
 const GOES_BACK = /^\W*(?:(?:the|le|el|il|der|o) (?:winner|loser|gagnant|perdant|ganador|perdedor|vincitore|perdente|gewinner|verlierer|vencedor)|das bedeutet|(?:that|this|which) means|cela (?:signifie|veut dire)|es(?:o|to) significa|then|puis|ensuite|luego|despu[eé]s|dann|danach|poi|depois)\b/;
 /** "Here are the requirements to enter:" */
 const LEADS_LIST = /\b(?:requirements?|criteria|conditions?|requisitos|condiciones|crit[eè]res|voraussetzungen|requisiti)\b/;
+/** "Voici les persos autorisés, les autres sont bannis" */
+const NAMES_FOLLOW = whole("(?:voici|here are|these are|estos son|das sind|ecco|the following|les suivants|los siguientes).{0,60}(?:autoris[eé]s?|allowed|legal|banned|bann?is|permitid[oa]s|bane?ad[oa]s|prohibid[oa]s|erlaubt|verboten|vietat[ie])");
 const headingLevel = (line: string) => /^\s{0,3}(#{1,6})\s*\S/.exec(line)?.[1].length ?? 7;
 /** Nothing is shown half: a paragraph keeps the sentences between the ones that
     are shown, a line that announces a list has the list, a heading has what
@@ -3524,6 +3555,15 @@ function completed(rows: readonly AboutRulesRow[], section: AboutRuleSection): A
           const pieces = sentencesOf(source[start]);
           const mine = pieces.map((piece) => key(piece).length > 1 && key(line).includes(key(piece)));
           const first = mine.indexOf(true);
+          const others = first > 0 && /^\W*(?:all|any|every) (?:the )?others?\b|^\W*(?:tous|toutes) les autres\b|^\W*(?:todos|todas) (?:los|las) dem[aá]s\b|^\W*alle anderen\b/.test(plainWords(pieces[first]));
+          const names = first >= 0 && mine.lastIndexOf(true) + 1 < pieces.length && /\b(?:play\w*|us(?:e|ing)|gespielt|spielen|jou\w+|jug\w+)\b.{0,30}\brule ?-?set\b/.test(plainWords(pieces[mine.lastIndexOf(true) + 1]));
+          if (others || names) {
+            const to = mine.lastIndexOf(true) + (names ? 2 : 1);
+            const lead = others && /[?？:：]\W*$/.test(source[start - 1] ?? "") ? sentencesOf(source[start - 1]).at(-1) ?? "" : "";
+            out.push([lead, ...pieces.slice(others ? 0 : first, to)].filter(Boolean).join(" ").replace(/\s+/g, " ").trim());
+            touched = true;
+            continue;
+          }
           if (first > 0 && GOES_BACK.test(plainWords(pieces[first])) && !offTopicPart(pieces[first - 1]) && (vouched(pieces[first - 1]) || /\bstages?\b/.test(plainWords(pieces[first - 1])))) {
             out.push(pieces.slice(first - 1, mine.lastIndexOf(true) + 1).join(" ").replace(/\s+/g, " ").trim());
             touched = true;
@@ -3548,18 +3588,127 @@ function completed(rows: readonly AboutRulesRow[], section: AboutRuleSection): A
           }
         }
       }
+      if (section.heading === "Rules" && /\b(?:the|these|this) (?:above|aforementioned) (?:criteria|requirements|conditions|rules)\b|\b(?:criteria|requirements|conditions) (?:above|listed above)\b/.test(plainWords(line))) {
+        const form = (one: string) => /^\s*(#{1,6}\s*)?(?:[-•●*]|\d+[.)])?/.exec(one)?.[0].replace(/\s|\d/g, "") ?? "";
+        const above: string[] = [];
+        for (let up = from - 1; up >= 0 && form(source[up]) !== "" && form(source[up]) === form(line) && !has(source[up]); up -= 1) above.unshift(source[up]);
+        if (above.length && above.length <= 12) { out.push(...above); touched = true; }
+      }
       out.push(line);
-      if (section.heading === "Rules" && !LIST_ITEM.test(line) && LEADS_LIST.test(plainWords(sentencesOf(line)[0] ?? "")) && source[from + 1] && LIST_ITEM.test(source[from + 1]) && !has(source[from + 1])) {
+      if (section.heading === "Rules" && !LIST_ITEM.test(line) && (LEADS_LIST.test(plainWords(sentencesOf(line)[0] ?? "")) || NAMES_FOLLOW.test(plainWords(line))) && source[from + 1] && LIST_ITEM.test(source[from + 1]) && !has(source[from + 1])) {
         const list: string[] = [];
         for (const other of source.slice(from + 1)) { if (!LIST_ITEM.test(other)) break; list.push(other); }
-        if (list.length >= 2 && list.length <= 15 && !list.some(has)) { out.push(...list); touched = true; }
+        if (list.length >= 2 && list.length <= (NAMES_FOLLOW.test(plainWords(line)) ? 90 : 15) && !list.some(has)) { out.push(...list); touched = true; }
       }
     }
     if (touched) lines = out;
+    // An answer has its question, and a question its answer.
+    const asks = (line: string | undefined) => /^\W*q\s?[:.]\s*\S/.test(plainWords(line ?? ""));
+    const answers = (line: string | undefined) => /^\W*a\s?[:.]\s*\S/.test(plainWords(line ?? ""));
+    if (lines.some((line) => asks(line) || answers(line)) && lines.every((line) => !plainWords(line) || at(line) >= 0)) {
+      const taken = new Set(lines.filter((line) => plainWords(line)).map(at));
+      for (const index of [...taken]) {
+        if (answers(source[index]) && asks(source[index - 1])) taken.add(index - 1);
+        if (asks(source[index]) && answers(source[index + 1])) taken.add(index + 1);
+      }
+      lines = [...taken].sort((a, b) => a - b).map((index) => source[index]);
+    }
     const title = widget.title;
     if (section.heading === "Rules" && title && key(title) !== key(section.heading) && lines.some((line) => at(line) >= 0) && !has(title) && plainWords(title).length <= 80 && /\b(?:no se permite|prohibid[oa]s?|not allowed|(?:is|are) banned|interdit[es]*|verboten|no est[aá]n? permitid[oa]s?)\b/.test(plainWords(title))) lines = [title, ...lines];
   }
   return { ...section, text: lines.join("\n") };
+}
+/** "![Battlefield][Battle]" with "[Battle]: https://..." at the foot of the page. */
+function withReferences(content: string): string {
+  const urls = new Map([...content.matchAll(/^[ \t]{0,3}\[([^\]\n]+)\]:[ \t]*<?(https?:\/\/[^\s>]+)>?.*$/gm)].map((one) => [one[1].toLowerCase(), one[2]] as const));
+  if (!urls.size) return content;
+  return content
+    .replace(/^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*<?https?:\/\/.*$/gm, "")
+    .replace(/(!?\[([^\]\n]*)\])\[([^\]\n]*)\]/g, (all, words: string, label: string, name: string) => (urls.has((name || label).toLowerCase()) ? `${words}(${urls.get((name || label).toLowerCase())})` : all));
+}
+/** A section the organizer titled as rules is copied as it stands: all of a box
+    with that title, all of a heading as far as its last rule. */
+function copied(rows: readonly AboutRulesRow[], section: AboutRuleSection): AboutRuleSection {
+  const listing = /\b(?:banned|legal|allowed|available|permitted|prohibited|permitid[oa]s|prohibid[oa]s|autoris[eé]e?s|interdits|erlaubte?|verbotene?)\b/.test(plainWords(section.heading));
+  if (!(SAYS_RULES.test(plainWords(section.heading)) || listing) || POINTER_TITLE.test(plainWords(section.heading))) return section;
+  const own = section.text.split("\n").map(key).filter((line) => line.length > 1);
+  if (!own.length) return section;
+  for (const row of rows) for (const widget of row.columns.flat()) {
+    if (widget.type !== "md") continue;
+    const content = clean(widget.content);
+    const { lines, blocks } = blocksOf(content);
+    const keys = lines.map(key);
+    if (own.filter((line) => keys.includes(line)).length * 10 < own.length * 7) continue;
+    if (widget.title && key(widget.title) === key(section.heading)) return { ...section, text: content.trim() };
+    const first = blocks.findIndex((block) => block.at !== null && key(block.title as string) === key(section.heading));
+    if (first < 0 || listing) continue;
+    const head = blocks[first];
+    const from = head.at as number;
+    // Under a mere "Rules:" the last rule is where it ends.
+    if (head.level === 8) continue;
+    let end = blocks.findIndex((block, at) => at > first && !block.over.includes(first));
+    if (end < 0) end = blocks.length;
+    let last = -1;
+    for (const block of blocks.slice(first, end)) for (const paragraph of block.paragraphs) if (paragraph.some((index) => own.includes(keys[index]))) last = head.level <= 6 ? Math.max(...block.paragraphs.flat()) : Math.max(...paragraph);
+    if (last < 0 || own.some((line) => { const at = keys.findIndex((other, index) => index > from && (other === line || (line.length >= 12 && other.includes(line)))); return at < 0 || at > last; })) continue;
+    return { ...section, text: lines.slice(from + 1, last + 1).join("\n").trim() };
+  }
+  return section;
+}
+/** The word for rules in a title, also as part of a longer one ("Huisregels", "大会ルール"). */
+const TITLED_RULES = /rules?\b|rule ?-?sets?|r[eè]gle(?!r)|r[eè]glement|regla|regel|regol[ae]|regras|regul(?:amin|amento)|\bnorm(?:as?|ativa)\b|\bnormes\b|ルール|规则|規則|правил|sä[äa]nnöt|\bregler\b|κανον/iu;
+/** Whether the organizer titled this passage as rules themselves: it stands in a
+    box, or under a heading or a label, whose own words say rules. */
+function underRulesTitle(rows: readonly AboutRulesRow[], section: AboutRuleSection): boolean {
+  const says = (title: string) => TITLED_RULES.test(plainWords(title).replace(/\bregular\w*/g, " ")) && !POINTER_TITLE.test(plainWords(title)) && !/[?？]\W*$/.test(plainWords(title));
+  if (!says(section.heading)) return false;
+  // "Melee: Rules" is the game and the title.
+  const names = [key(section.heading), key(section.heading.replace(/^[^:：]{2,40}[:：]\s*/, ""))].filter((name) => name.length > 1);
+  const own = section.text.split("\n").map(key).filter((line) => line.length > 1);
+  if (!own.length) return false;
+  const inside = (keys: readonly string[]) => own.filter((line) => keys.some((other) => other === line || (line.length >= 6 && other.includes(line)))).length * 10 >= own.length * 9;
+  for (const row of rows) {
+    const boxes = row.columns.flat().flatMap((widget) => (widget.type === "md" ? [{ title: widget.title, lines: clean(widget.content).split("\n") }] : []));
+    const titled = (title: string | null | undefined) => !!title && says(title) && names.includes(key(title));
+    if (titled(row.title) && inside(boxes.flatMap((box) => box.lines.map(key)))) return true;
+    for (const box of boxes) {
+      const keys = box.lines.map(key);
+      if (!inside(keys)) continue;
+      if (titled(box.title)) return true;
+      for (let at = 0; at < keys.length; at += 1) {
+        const name = names.find((one) => keys[at] === one || (keys[at].startsWith(one) && /^\W*[^:：]{2,60}[:：]/.test(plainWords(box.lines[at])) && key(plainWords(box.lines[at]).split(/[:：]/)[0]) === one));
+        if (!name || !says(keys[at] === name ? box.lines[at] : box.lines[at].split(/[:：]/)[0])) continue;
+        // The passage starts right under its title, or on the same line.
+        const next = keys.map((line, index) => ({ line, index })).filter(({ line, index }) => index > at && line.length > 1).slice(0, 3);
+        const starts = (line: string) => line === own[0] || (own[0].length >= 6 && line.includes(own[0]));
+        if ((next.some(({ line }) => starts(line)) || (keys[at] !== name && starts(keys[at]))) && inside(keys.slice(at))) return true;
+      }
+    }
+  }
+  return false;
+}
+/** What was copied whole is not shown a second time in parts. */
+function oneCopy(sections: readonly AboutRuleSection[]): AboutRuleSection[] {
+  const keys = sections.map((section) => section.text.split("\n").map(key).filter((line) => line.length > 1));
+  return sections.filter((section, at) => section.pictures.length > 0 || !keys[at].length || !sections.some((other, index) => index !== at && SAYS_RULES.test(plainWords(other.heading)) && keys[index].length > keys[at].length && keys[index].includes(key(section.heading)) && keys[at].every((line) => keys[index].includes(line))));
+}
+/** Who has how many points: "- Kaz - 175", five or more in a row. */
+function withoutPoints(section: AboutRuleSection): AboutRuleSection {
+  const lines = section.text.split("\n");
+  const score = (line: string) => /^\s*(?:[-•*]|\d+[.)])\s*[^\d\s:][^:]{0,30}?\s*[-–—]\s*\d+(?:\s*(?:pts?|points?))?\s*$/i.test(line);
+  const drop = new Set<number>();
+  for (let at = 0; at < lines.length; at += 1) {
+    let end = at;
+    while (end < lines.length && score(lines[end])) end += 1;
+    if (end - at >= 5) {
+      for (let index = at; index < end; index += 1) drop.add(index);
+      let up = at - 1;
+      while (up >= 0 && !plainWords(lines[up])) up -= 1;
+      if (up >= 0 && /^\W*(?:points?|standings?|rankings?|leaderboard|puntos|clasificaci[oó]n|classement|rangliste)\W*$/.test(plainWords(lines[up]))) drop.add(up);
+    }
+    at = Math.max(at, end - 1);
+  }
+  return drop.size ? { ...section, text: lines.filter((_, at) => !drop.has(at)).join("\n").trim() } : section;
 }
 /** Sentences that can only be a rule, wherever they stand. Read when nothing
     else on the page was. */
@@ -3678,7 +3827,7 @@ function tightened(section: AboutRuleSection): AboutRuleSection {
 
 export function rulesFromAbout(given: readonly AboutRulesRow[] | null | undefined, text?: string | null): AboutRules {
   const description = text ? unquoted(text) : text;
-  const layout = given?.map((row) => ({ ...row, columns: row.columns.map((column) => column.map((widget) => (widget.type === "md" && widget.content ? { ...widget, content: unquoted(widget.content) } : widget))) }));
+  const layout = given?.map((row) => ({ ...row, columns: row.columns.map((column) => column.map((widget) => (widget.type === "md" && widget.content ? { ...widget, content: withReferences(unquoted(widget.content)).replace(/([^\s>])[ \t]*(?=(?:<(?:div|center)[^>\n]*>[ \t]*)*<h[1-3]\b[^>\n]*>)/gi, "$1\n\n") } : widget))) }));
   const rows: AboutRulesRow[] =
     layout && layout.length ? [...layout] : description && description.trim() ? [{ title: null, columns: [[{ type: "md", content: description }]] }] : [];
   const found = findRules(layout, description);
@@ -3725,6 +3874,8 @@ export function rulesFromAbout(given: readonly AboutRulesRow[] | null | undefine
   const contacts = (section: AboutRuleSection) => !section.pictures.length && /\b(?:whatsapp|telegram)\b/i.test(section.text) && ruleEvidence(section.text) === 0 && playEvidence(section.text) === 0;
   const shown = sections.filter((section) => !misplaced(section) && !helper(section) && !contacts(section) && !STANDINGS.test(section.text) && !way(section) && !stub(section) && !idle(section) && !moved(section) && !prizesOnly(section) && !linkOnly(section) && !titleOnly(section));
   // The same list given twice, for two events, is one list.
+  // "What do you get if you win?" is no title for a rule.
+  for (const section of shown) if (section.heading === "Rules" && !section.pictures.length) section.text = section.text.replace(/^\s*#{1,6}\s*what (?:do|can|will) (?:you|i|we) (?:get|win)\b[^\n]*\n+/i, "");
   const once = shown.filter((section, at) => !shown.slice(Math.max(0, at - 1), at).some((other) => other.heading === section.heading && other.text === section.text && other.pictures.length === section.pictures.length && section.pictures.length === 0));
   // The day's plan, an hour to each line, whatever it is called.
   const plan = (section: AboutRuleSection) => {
@@ -3747,5 +3898,20 @@ export function rulesFromAbout(given: readonly AboutRulesRow[] | null | undefine
     return !plainWords(cut.text) && /:\s*\S/.test(section.heading) && saysOne(section.heading) ? { ...section, heading: section.heading.split(":")[0].trim(), text: section.heading.slice(section.heading.indexOf(":") + 1).trim() } : cut;
   }).map((section) => (section.heading === "Rules" && !titled && !section.pictures.length ? listed(rows, section) : section)).map((section) => completed(rows, section)).filter((section) => section.pictures.length > 0 || plainWords(section.text) !== "").map((section) => filled(rows, section)).map((section) => ({ ...section, text: section.text.replace(/\n\s*(?:#+\s*)?\W{0,3}(?:where|when|who|location|venue|prizing|prizes|credits|schedule|contact|streams?)\W{0,4}\s*$/i, "") })).filter((section) => (section.pictures.length > 0 || plainWords(section.text) !== "") && !lone(section));
   const lists = prohibitedLists(rows, kept);
-  return { sections: kept.length + lists.length || sections.some(linkOnly) ? [...kept, ...lists] : certain(rows).map((section) => completed(rows, section)), links: found.links };
+  // "Using the GOML 2022 Ruleset" over a word of thanks.
+  const named = kept.map((section) => (!section.pictures.length && /^\W*(?:we (?:are|will be) )?using\b.{0,40}\brule ?-?set\W*$/.test(plainWords(section.heading)) && !/https?:/.test(section.text) && ruleEvidence(section.text) + playEvidence(section.text) === 0 ? { ...section, heading: "Rules", text: section.heading } : section));
+  const above = (section: AboutRuleSection): AboutRuleSection => {
+    if (section.pictures.length || !/(?<!\p{L})(?:ci-dessus|above|oben|m[aá]s arriba|qui sopra)(?!\p{L})/u.test(plainWords(section.text)) || !/\b(?:stages?|terrains?|escenarios|ruleset|image|picture|imagen|bild)\b/.test(plainWords(section.text))) return section;
+    const own = section.text.split("\n").map(key).filter((line) => line.length > 1);
+    for (const row of rows) for (const column of row.columns) for (let at = 1; at < column.length; at += 1) {
+      const [before, widget] = [column[at - 1], column[at]];
+      if (widget.type !== "md" || before.type !== "img") continue;
+      const content = key(clean(widget.content));
+      if (own.length && own.every((line) => content.includes(line)) && !kept.some((other) => other.pictures.some((picture) => picture.url === before.url))) return { ...section, pictures: [{ url: before.url, caption: before.caption ?? null, link: before.link ?? null }] };
+    }
+    return section;
+  };
+  const whole = oneCopy(named.map((section) => above(copied(rows, section))).map((section) => (SAYS_RULES.test(plainWords(section.heading)) ? section : withoutPoints(section))));
+  const all = kept.length + lists.length || sections.some(linkOnly) ? [...whole, ...lists] : certain(rows).map((section) => completed(rows, section));
+  return { sections: all.map((section) => ({ ...section, titled: underRulesTitle(rows, section) })), links: found.links };
 }

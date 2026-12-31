@@ -4884,7 +4884,7 @@ span.ff-pager__btn {
   font-size: var(--ff-dash-text-sm);
 }
 .ff-rulelink__where {
-  color: var(--ff-text-dim);
+  color: var(--ff-accent);
   font-size: var(--ff-dash-text-xs);
   white-space: nowrap;
   overflow: hidden;

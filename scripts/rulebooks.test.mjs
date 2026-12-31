@@ -150,7 +150,7 @@ test("a link straight to a picture shows the picture", async () => {
   assert.equal(read.files.length, 1);
 });
 
-test("a page's pictures are copied; one that cannot be, or is no picture, keeps its address", async () => {
+test("a page's pictures are copied; one its site will not give, or that is no picture, is left out", async () => {
   const asked = [];
   const answers = {
     "https://example.org/rules": () => new Response(sitePage(`<h1>Rules</h1><p>${LONG}</p><img src="/a.png"><p>${LONG}</p><img src="/gone.png"><img src="/page.png"><img src="/away.png"><img src="http://127.0.0.1/x.png">`), { headers: { "content-type": "text/html" } }),
@@ -163,7 +163,7 @@ test("a page's pictures are copied; one that cannot be, or is no picture, keeps 
   const read = await readRulebook("file:https://example.org/rules");
   assert.equal(read.files.length, 1);
   assert.equal(read.text.match(/\/api\/avatars\/rules\//g).length, 1);
-  for (const name of ["gone", "page", "away"]) assert.match(read.text, new RegExp(`https://example\\.org/${name}\\.png`));
+  assert.doesNotMatch(read.text, /example\.org/);
   assert.ok(asked.every((url) => url.startsWith("https://example.org/")), "never a private address");
   // The same page again is the same, without copying anything twice.
   asked.length = 0;
@@ -441,7 +441,46 @@ test("a Google Doc shared by a Drive link is read as a Doc", async () => {
   const read = await readRulebook(`drive:${id}`);
   assert.equal(read.status, "text");
   assert.match(read.text, /Be on time/);
-  assert.equal(asked.length, 2);
+  // The file, the document, and its web page for the pictures markdown lacks.
+  assert.equal(asked.length, 3);
+});
+
+test("a Google Doc's pictures its markdown lacks are put in after the same words; drawings over the page are not", () => {
+  const { googleMarkdown, withMissingPictures } = load("@/lib/rulebooks/google-markdown");
+  const data = (n) => `data:image/png;base64,${Buffer.concat([PNG, Buffer.from([n])]).toString("base64")}`;
+  const img = (n) => `<img src="${data(n)}" style="width: 300.00px; height: 200.00px">`;
+  const made = googleMarkdown(`# Rules\n\nOpen the custom game settings first.\n\n![][image1]\n\nThen pick the tournament stage list.\n\nPlay the match.\n\n[image1]: <${data(1)}>`);
+  const page = `<h1>Rules</h1><p>Open the custom game settings first.</p><p>${img(1)}</p><p>Then pick the tournament stage list.</p><p>${img(2)}</p><p><img src="https://docs.google.com/drawings/d/x/image"></p><p>Play the match.</p>`;
+  const text = withMissingPictures(made.text, made.pictures, page);
+  assert.equal(made.pictures.count, 2);
+  assert.match(text, /stage list\.\n\n\ufdd0[^\n]*\ufdd0\n\nPlay the match/);
+  // The same words twice do not say where a picture stands.
+  const twice = googleMarkdown("Pick the tournament stage list.\n\nPick the tournament stage list.");
+  assert.equal(withMissingPictures(twice.text, twice.pictures, `<p>Pick the tournament stage list.</p>${img(3)}<p>Pick the tournament stage list.</p>`), twice.text);
+});
+
+test("a page's adverts, logos, buttons and icons are no rules pictures; its screenshots and game titles are", () => {
+  const { webPage } = load("@/lib/rulebooks/web-page");
+  const pictures = (html) => { const page = webPage(sitePage(`<h1>Rules</h1><p>${LONG}</p>${html}<p>${LONG}</p>`), "https://example.org/rules"); return page.pictures.written(page.text).match(/!\[[^\]]*\]\([^)]*\)/g) ?? []; };
+  for (const html of [
+    '<a href="https://shop.example/"><img src="/x.png"></a>', '<img src="/team-logo.png">', '<img src="/images/partners/x.png">',
+    '<img class="author-avatar" src="/x.png">', '<img src="/arrow.png" width="24">', '<img src="/loading.gif">', '<img src="/v1/fill/w_160,blur_2/x.jpg">',
+  ]) eq(pictures(html), []);
+  for (const html of [
+    '<img src="/settings.png">', '<a href="/big/settings.png"><img src="/settings.png"></a>', '<a href="https://example.org/files/7/"><img src="/files/7/"></a>', '<img src="/rules-banner.png">',
+  ]) assert.equal(pictures(html).length, 1, html);
+  assert.equal(pictures(["a", "b", "c", "d", "e"].map((name) => `<img class="game" src="/${name}.png">`).join("") + '<img class="game" src="/kof-logo.png">').length, 6);
+});
+
+test("a small icon is dropped once its size is known", async () => {
+  const png = (width, height) => { const file = Buffer.alloc(64); file.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); file.writeUInt32BE(width, 16); file.writeUInt32BE(height, 20); return file; };
+  const answers = {
+    "https://example.org/rules": () => new Response(sitePage(`<h1>Rules</h1><p>${LONG}</p><img src="/a.png"><p>${LONG}</p><img src="/b.png">`), { headers: { "content-type": "text/html" } }),
+    "https://example.org/a.png": () => new Response(png(600, 400)),
+    "https://example.org/b.png": () => new Response(png(600, 12)),
+  };
+  const { readRulebook } = loader({}, { fetch: async (url) => answers[url]() })("@/lib/rulebooks/read");
+  assert.equal((await readRulebook("file:https://example.org/rules")).files.length, 1);
 });
 
 test("a PDF title over a table stays a title, a wrapped line stays with its row, and narrow spaces are kept", () => {

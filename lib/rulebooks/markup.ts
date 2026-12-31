@@ -76,8 +76,14 @@ export function* elements(source: string, name: string): Generator<[attrs: strin
   }
 }
 
+/** One pattern for each name asked for; the names are the reader's own. */
+const patterns = new Map<string, RegExp>();
+
 export function attribute(attrs: string, name: string): string | null {
-  const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(attrs);
+  if (!attrs) return null;
+  let pattern = patterns.get(name);
+  if (!pattern) patterns.set(name, (pattern = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i")));
+  const match = pattern.exec(attrs);
   return match ? decode(match[1] ?? match[2] ?? match[3] ?? "") : null;
 }
 
@@ -100,5 +106,7 @@ export function decode(text: string): string {
       const point = /^x/i.test(code!) ? parseInt(code!.slice(1), 16) : parseInt(code!, 10);
       return point >= 9 && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff) ? String.fromCodePoint(point) : "";
     })
-    .replace(/\u00a0/g, " ");
+    .replace(/\u00a0/g, " ")
+    // What marks a picture while a document is read (pictures.ts) is ours alone.
+    .replace(/[\ufdd0-\ufdef]/g, "");
 }

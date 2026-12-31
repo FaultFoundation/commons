@@ -442,6 +442,9 @@ function write(part: Node, base: string): Written {
   let item: string | null = null;
   let cell: string[] | null = null;
   const pictures = new Pictures();
+  // Counted once, and only for a page that has a logo.
+  let kinds: Map<string, number> | null = null;
+  const series = (kind: string) => (kinds ??= kindsOfPictures(part)).get(kind) ?? 0;
 
   const flush = () => {
     const line = runsToMarkdown(runs, heading > 0)
@@ -488,7 +491,7 @@ function write(part: Node, base: string): Written {
         const alt = attribute(attrs, "alt")?.trim() ?? "";
         // An emoji drawn as a picture is the emoji.
         if (alt && alt.length <= 8 && /^\p{Extended_Pictographic}/u.test(alt)) runs.push({ ...style, text: alt });
-        else runs.push({ text: pictures.at(sourceOf(node, attrs), base, alt, widthOf(attribute(attrs, "width"), attribute(attrs, "style"))) });
+        else if (!isFurniture(attrs, alt, style.href ?? null, series)) runs.push({ text: pictures.at(sourceOf(node, attrs), base, alt, widthOf(attribute(attrs, "width"), attribute(attrs, "style"))) });
         continue;
       }
       if (name === "hr") {
@@ -609,6 +612,50 @@ function write(part: Node, base: string): Written {
   return { text: tidy(out.join("\n")), pictures };
 }
 
+const LOGO = /\b(?:logos?|logotipo)\b/iu;
+const FURNITURE = /\b(?:sponsors?|partners?|patrocinador(?:es)?|adverts?|advertisement|banner|avatars?|author|gravatar|icons?|favicon|spacer|loader|loading|smil(?:ey|ies?)|emoji|buttons?|badges?|background|placeholder)\b/iu;
+/** Short words that the random letters of a file's name hold too. */
+const IN_CLASS = /\b(?:ads?|btn|bg|header|footer)\b/iu;
+
+/** Pictures that belong to the site and not to the rules, by what the page
+    calls them or how small it draws them, and those that are a button: a link
+    to anything but a larger copy of a picture (an advert, a menu, another
+    article). A logo among many pictures of its kind (`series`) stays: it is
+    one of the games the page goes through. */
+function isFurniture(attrs: string, alt: string, href: string | null, series: (kind: string) => number): boolean {
+  const spread = (text: string) => text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[^\p{L}]+/gu, " ");
+  const path = (attribute(attrs, "src") ?? "").split(/[?#]/)[0].replace(/^\w*:?\/\/[^/]*/, "");
+  const file = path.split("/").pop() ?? "";
+  if (IS_RULES.test(`${spread(alt)} ${spread(file)}`)) return false;
+  const css = `${attribute(attrs, "class") ?? ""} ${attribute(attrs, "id") ?? ""}`;
+  const width = widthOf(attribute(attrs, "width"), attribute(attrs, "style"));
+  if (width !== null && width < 50) return true;
+  // "blur_2": the first, unreadable copy a page shows while it loads.
+  if (/\/(?:avatars?|sponsors?|partners?|patrocinadores)\/|\bblur_\d/i.test(path)) return true;
+  const names = spread(`${alt} ${css} ${file}`);
+  if (FURNITURE.test(names) || IN_CLASS.test(spread(css))) return true;
+  if (LOGO.test(names) && series(kindOf(attrs)) < 5) return true;
+  // A small copy that opens the same address in full.
+  if (href && path.length > 1 && href.split(/[?#]/)[0].endsWith(path)) return false;
+  return href !== null && /^https?:/i.test(href) && !/\.(?:png|jpe?g|gif|webp|avif)(?:[?#].*)?$/i.test(href);
+}
+
+/** What a page calls pictures of one kind: their classes, without numbers. */
+const kindOf = (attrs: string) => (attribute(attrs, "class") ?? "").replace(/\d+/g, "");
+
+/** How many pictures of each kind there are, those named as logos not counted. */
+function kindsOfPictures(part: Node): Map<string, number> {
+  const kinds = new Map<string, number>();
+  for (const stack = [part]; stack.length; ) {
+    for (const kid of stack.pop()!.kids) {
+      if (typeof kid === "string") continue;
+      if (kid.name === "img" && kindOf(kid.attrs) && !LOGO.test((attribute(kid.attrs, "src") ?? "").replace(/[^a-z]+/gi, " "))) kinds.set(kindOf(kid.attrs), (kinds.get(kindOf(kid.attrs)) ?? 0) + 1);
+      stack.push(kid);
+    }
+  }
+  return kinds;
+}
+
 /** Where a picture is. Many pages name it elsewhere until it is scrolled to,
     with a blank one in its place. */
 function sourceOf(parent: Node, attrs: string): string | null {
@@ -631,10 +678,12 @@ function sourceOf(parent: Node, attrs: string): string | null {
 function withoutMore(text: string, address: string): string {
   const host = new URL(address).host;
   // The same line again and again is a moving banner.
-  const blocks = text.split("\n\n").filter((block, i, all) => !/\p{L}{4}/u.test(block) || !((block === all[i - 1] && block === all[i - 2]) || (block === all[i - 1] && block === all[i + 1])));
+  // An advert's label says nothing, wherever it stands.
+  const blocks = text.split("\n\n").filter((block) => !/^\W*(?:advertisement|reklama|anuncio|publicidad|publicidade|publicité|werbung|anzeige|pubblicità|advertentie|annonse?|реклама)\W*$/iu.test(block)).filter((block, i, all) => !/\p{L}{4}/u.test(block) || !((block === all[i - 1] && block === all[i - 2]) || (block === all[i - 1] && block === all[i + 1])));
   const owners = (whole: string | undefined, block = withoutPictures(whole ?? "").trim()) => block !== "" && block.length < 400 && block.split("\n")[0].length < 200 && /^\W*(?:©|\(c\)|copyright\b|all rights reserved(?! (?:by|to) the)|all material copyright|sponsored(?: message)?\W*$|advertisement\W*$)/i.test(block.split("\n")[0]);
   while (owners(blocks[0])) blocks.shift();
-  while (owners(blocks[blocks.length - 1])) blocks.pop();
+  // "-->" at the end is what a broken page left of a hidden note.
+  while (owners(blocks[blocks.length - 1]) || /^\S{0,12}--&gt;$/.test(blocks[blocks.length - 1]?.trim() ?? "")) blocks.pop();
   let end = blocks.length;
   let links = 0;
   while (end > 0) {
@@ -721,7 +770,7 @@ function outOfOrder(text: string): boolean {
 /** The same heading over many parts beside each other ("PS5", "PS5", "PC",
     "PS5"), with no picture over them to tell them apart: nothing would say
     which game each part's rules are for. */
-function untold(text: string): boolean {
+export function untold(text: string): boolean {
   const over: string[] = [];
   const seen = new Map<string, number>();
   let above: string | null = null;

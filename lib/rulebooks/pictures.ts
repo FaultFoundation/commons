@@ -5,13 +5,16 @@
 // (lib/avatars.ts serves them), so the same picture is kept once and its
 // address never changes what it shows. A Google Doc's and a Word file's have
 // no address of their own. A web page's do, but about one in ten will not
-// load on another site, and Google's stop working within hours. One that
-// cannot be copied loads from where the organizer put it, as the About
+// load on another site, and Google's stop working within hours. One its site
+// will not give, and one that turns out to be an icon, is left out. One past
+// the limits below loads from where the organizer put it, as the About
 // section's do.
 //
 // While a document is being read a picture is one mark in its text, so
 // nothing that counts, escapes or trims words has to know about pictures. The
 // marks become markdown at the very end.
+
+import { tidy } from "@/lib/rulebooks/runs";
 
 /** Characters Unicode sets aside as never being text: no document has them. */
 const EDGE = "\ufdd0";
@@ -29,9 +32,9 @@ const FULL_WIDTH = 640;
 
 export type PictureFile = { key: string; type: string; bytes: Uint8Array<ArrayBuffer> };
 
-type Picture = { alt: string; width: number | null; address: string | null; bytes: Uint8Array<ArrayBuffer> | null };
+type Picture = { alt: string; width: number | null; address: string | null; bytes: Uint8Array<ArrayBuffer> | null; gone?: boolean };
 
-/** The kind of picture the bytes themselves say they are. Only these four are
+/** The kind of picture the bytes themselves say they are. Only these are
     ever kept: they are served from our own address, and a drawing file (SVG)
     or a page dressed as a picture could run script there. */
 export function pictureType(bytes: Uint8Array): string | null {
@@ -40,8 +43,37 @@ export function pictureType(bytes: Uint8Array): string | null {
   if (starts(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
   if (starts(0, 0x47, 0x49, 0x46, 0x38)) return "image/gif";
   if (starts(0, 0x52, 0x49, 0x46, 0x46) && starts(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
+  if (starts(4, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69)) return "image/avif";
   return null;
 }
+
+/** A picture's own width and height, from its first bytes. */
+function sizeOf(bytes: Uint8Array): [number, number] | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const type = pictureType(bytes);
+  if (bytes.length < 30) return null;
+  if (type === "image/png") return [view.getUint32(16), view.getUint32(20)];
+  if (type === "image/gif") return [view.getUint16(6, true), view.getUint16(8, true)];
+  if (type === "image/webp") {
+    const kind = String.fromCharCode(...bytes.subarray(12, 16));
+    if (kind === "VP8 ") return [view.getUint16(26, true) & 0x3fff, view.getUint16(28, true) & 0x3fff];
+    if (kind === "VP8L") return [(view.getUint32(21, true) & 0x3fff) + 1, ((view.getUint32(21, true) >> 14) & 0x3fff) + 1];
+    return [(view.getUint32(24, true) & 0xffffff) + 1, (view.getUint32(26, true) >>> 8) + 1];
+  }
+  if (type === "image/jpeg") {
+    for (let at = 2; at + 9 < bytes.length; ) {
+      if (bytes[at] !== 0xff) return null;
+      const mark = bytes[at + 1];
+      if (mark === 0xff) at += 1;
+      else if (mark >= 0xc0 && mark <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mark)) return [view.getUint16(at + 7), view.getUint16(at + 5)];
+      else at += 2 + view.getUint16(at + 2);
+    }
+  }
+  return null;
+}
+
+/** Too small to show a rule: a button, a flag, a dot that holds a gap open. */
+const isIcon = (width: number, height: number) => Math.min(width, height) < 50 || Math.max(width, height) <= 120;
 
 export class Pictures {
   private readonly all: Picture[] = [];
@@ -102,19 +134,28 @@ export class Pictures {
     return this.write(text, (picture) => picture.address);
   }
 
-  /** Copies the pictures the text still has from the web. `read` answers with
-      a picture's bytes, or null; one it cannot give keeps its address. */
-  async copy(text: string, read: (address: string, most: number) => Promise<Uint8Array<ArrayBuffer> | null>): Promise<void> {
+  /** Copies the pictures the text still has from the web, and answers with the
+      text without those that are none. `read` gives a picture's bytes, null
+      when its site does not, or "later" when it is too large or slow. */
+  async copy(text: string, read: (address: string, most: number) => Promise<Uint8Array<ArrayBuffer> | "later" | null>): Promise<string> {
     const wanted = this.all.filter((picture, i) => picture.address && text.includes(this.markOf(i))).slice(0, MAX_COPIES);
     const next = async (): Promise<void> => {
       for (let picture = wanted.shift(); picture; picture = wanted.shift()) {
         const bytes = await read(picture.address!, MAX_PICTURE).catch(() => null);
-        if (!bytes || !pictureType(bytes) || this.size + bytes.length > MAX_ALL) continue;
+        if (bytes === "later") continue;
+        const size = bytes && sizeOf(bytes);
+        if (!bytes || !pictureType(bytes) || (size && isIcon(...size))) {
+          picture.gone = true;
+          continue;
+        }
+        if (this.size + bytes.length > MAX_ALL) continue;
         this.size += bytes.length;
         picture.bytes = bytes;
       }
     };
     await Promise.all(Array.from({ length: AT_ONCE }, next));
+    const left = text.replace(MARK, (mark) => (this.all.some((picture, i) => picture.gone && this.markOf(i) === mark) ? "" : mark));
+    return left === text ? text : tidy(left.replace(/^#{1,6} *$/gm, ""));
   }
 
   /** The text with its pictures in, and the files to keep for it. */
@@ -164,6 +205,6 @@ export function fromBase64(text: string): Uint8Array<ArrayBuffer> | null {
 
 /** How wide an element is drawn, from its own `width` or styling. */
 export function widthOf(width: string | null, style: string | null): number | null {
-  const n = Number(/(?:^|;)\s*width\s*:\s*([\d.]+)px/i.exec(style ?? "")?.[1] ?? /^\s*(\d+)(?:px)?\s*$/.exec(width ?? "")?.[1] ?? NaN);
+  const n = Number(/(?:^|;)\s*(?:--)?width\s*:\s*([\d.]+)px/i.exec(style ?? "")?.[1] ?? /^\s*(\d+)(?:px)?\s*$/.exec(width ?? "")?.[1] ?? NaN);
   return Number.isFinite(n) && n > 0 ? n : null;
 }

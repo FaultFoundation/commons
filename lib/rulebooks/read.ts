@@ -1,12 +1,12 @@
 import { outboundHost, outboundLink } from "@/lib/outbound-links";
 import { rulebookAddress, type RulebookKind } from "@/lib/rulebooks/address";
 import { directFetch } from "@/lib/rulebooks/direct";
-import { googleMarkdown } from "@/lib/rulebooks/google-markdown";
+import { googleMarkdown, withMissingPictures } from "@/lib/rulebooks/google-markdown";
 import { pdfText } from "@/lib/rulebooks/pdf";
 import { publishedDoc } from "@/lib/rulebooks/published-doc";
 import { Pictures, type PictureFile } from "@/lib/rulebooks/pictures";
 import { tidy } from "@/lib/rulebooks/runs";
-import { webPage } from "@/lib/rulebooks/web-page";
+import { untold, webPage } from "@/lib/rulebooks/web-page";
 import { wordFile } from "@/lib/rulebooks/word";
 
 // Asks for one linked document and turns it into markdown.
@@ -24,6 +24,9 @@ export const READER_VERSION = 3;
 const TIMEOUT_MS = 12_000;
 /** For all of a document's pictures together, after its text. */
 const PICTURES_MS = 10_000;
+/** How long Google may take over a document's web page: only the pictures its
+    markdown lacks come from there. */
+const PAGE_MS = 8_000;
 const MAX_BYTES = 10 * 1024 * 1024;
 /** A Google Doc with its pictures written out in letters. Largest seen: 7.9 MB. */
 const MAX_DOC = 16 * 1024 * 1024;
@@ -72,7 +75,7 @@ async function open(id: string, etag: string | null, signal: AbortSignal): Promi
   if (!start) throw new ReadFailure("not_document");
   let { kind, fetchUrl } = start as { kind: RulebookKind; fetchUrl: string };
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    if (!outboundHost(fetchUrl) || !outboundLink(fetchUrl)) throw new ReadFailure("not_document");
+    if (!outboundHost(fetchUrl) || !outboundLink(fetchUrl) || INSIDE.test(new URL(fetchUrl).hostname)) throw new ReadFailure("not_document");
     const headers = {
       "User-Agent": "Mozilla/5.0 (compatible; RulesReader/1.0)",
       Accept: faceit ? "application/json" : "*/*",
@@ -100,18 +103,26 @@ async function open(id: string, etag: string | null, signal: AbortSignal): Promi
   throw new ReadFailure("unreachable");
 }
 
+/** Names that only mean something inside a network. */
+const INSIDE = /(?:^|\.)(?:internal|intranet|local|localhost|localdomain|lan|home|corp|arpa|(?:nip|sslip|xip)\.io)\.?$/i;
+
 /** A picture's bytes, by the same rules for where a read may go. */
-async function pictureAt(address: string, most: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | null> {
+async function pictureAt(address: string, most: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | "later" | null> {
   let url = address;
   for (let hop = 0; hop <= 3; hop += 1) {
-    if (!outboundHost(url) || !outboundLink(url)) return null;
+    if (!outboundHost(url) || !outboundLink(url) || INSIDE.test(new URL(url).hostname)) return null;
     const headers = { "User-Agent": "Mozilla/5.0 (compatible; RulesReader/1.0)", Accept: "image/png,image/jpeg,image/webp,image/gif" };
-    let response = await fetch(url, { redirect: "manual", signal, headers });
+    let response: Response;
+    try {
+      response = await fetch(url, { redirect: "manual", signal, headers });
+    } catch {
+      return signal.aborted ? "later" : null;
+    }
     if (response.status === 525 && url.startsWith("https:")) {
       await response.body?.cancel();
       response = await directFetch(url, headers, signal);
     }
-    if (response.ok) return bytesOf(response, most);
+    if (response.ok) return bytesOf(response, most).catch(() => "later" as const);
     await response.body?.cancel();
     const location = response.status > 300 && response.status < 400 && response.headers.get("location");
     if (!location) return null;
@@ -260,7 +271,14 @@ export async function readRulebook(
     } else if (head.startsWith("PK\u0003\u0004")) {
       made = await wordFile(bytes);
     } else if (kind === "gdoc" && !/^\s*<(?:!doctype|html)/i.test(head)) {
-      made = googleMarkdown(new TextDecoder().decode(bytes));
+      made = googleMarkdown(new TextDecoder().decode(bytes).replace(/[\ufdd0-\ufdef]/g, ""));
+      try {
+        const page = await fetch(url.replace("format=md", "format=html"), { signal: AbortSignal.any([signal, AbortSignal.timeout(PAGE_MS)]) });
+        if (page.ok) made.text = withMissingPictures(made.text, made.pictures, new TextDecoder().decode(await bytesOf(page, MAX_DOC, true)));
+        else await page.body?.cancel();
+      } catch {
+        // The text and the pictures it came with, then.
+      }
     } else if (kind === "gpub") {
       const page = publishedDoc(new TextDecoder().decode(bytes));
       title = page.title;
@@ -285,7 +303,11 @@ export async function readRulebook(
     if (made.text.length > MAX_TEXT || made.text.split("\n").some((line) => line.length > MAX_LINE)) throw new ReadFailure("too_large");
     if (isDisguised(made.text)) throw new ReadFailure("disguised");
     const pictureSignal = AbortSignal.timeout(PICTURES_MS);
-    await made.pictures.copy(made.text, (address, most) => pictureAt(address, most, pictureSignal));
+    const before = made.text;
+    made.text = await made.pictures.copy(before, (address, most) => pictureAt(address, most, pictureSignal));
+    // A picture that told two parts apart turned out to be none.
+    if (made.text !== before && untold(made.text)) throw new ReadFailure("not_document");
+    if (!/[\p{L}\ufdd0]/u.test(made.text)) throw new ReadFailure("no_text");
     const { text, files } = await made.pictures.kept(made.text);
     return { status: "text", title, text, files, pictures: made.pictures.count, fingerprint, etag: response.headers.get("etag") };
   } catch (error) {

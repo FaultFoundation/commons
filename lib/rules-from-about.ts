@@ -3407,21 +3407,22 @@ function withBefore(rows: readonly AboutRulesRow[], section: AboutRuleSection): 
   }
   return section;
 }
-/** "Prohibited items for this event", with its list. */
-function withList(rows: readonly AboutRulesRow[], section: AboutRuleSection): AboutRuleSection {
-  const lines = section.text.split("\n");
-  const last = lines.filter((line) => plainWords(line)).pop();
-  if (section.heading !== "Rules" || !last || !/^\W*(?:prohibited|forbidden|banned|objetos prohibidos|objets interdits)\b/.test(plainWords(last)) || plainWords(last).length > 60) return section;
+/** "Prohibited items for this event" with its list, where nothing shows it. */
+const PROHIBITED = /^\W*(?:(?:prohibited|forbidden|banned) (?:items|objects)|(?:objetos|art[ií]culos) prohibidos|objets interdits)\b.{0,30}$/;
+function prohibitedLists(rows: readonly AboutRulesRow[], sections: readonly AboutRuleSection[]): AboutRuleSection[] {
+  const out: AboutRuleSection[] = [];
   for (const widget of rows.flatMap((row) => row.columns.flat())) {
     if (widget.type !== "md") continue;
     const source = clean(widget.content).split("\n");
-    const at = source.findIndex((line) => line.trim() === last.trim());
-    if (at < 0) continue;
-    const list: string[] = [];
-    for (const line of source.slice(at + 1)) { if (!line.trim()) continue; if (!LIST_ITEM.test(line)) break; list.push(line); }
-    if (list.length) return { ...section, text: [...lines, ...list].join("\n") };
+    source.forEach((line, at) => {
+      if (!PROHIBITED.test(plainWords(line)) || LIST_ITEM.test(line)) return;
+      const list: string[] = [];
+      for (const item of source.slice(at + 1)) { if (!item.trim()) continue; if (!LIST_ITEM.test(item)) break; list.push(item); }
+      if (list.length < 2 || [...sections, ...out].some((section) => section.text.includes(list[0].trim()))) return;
+      out.push({ kind: "rules", heading: headingLabel(line), text: list.join("\n"), pictures: [] } as AboutRuleSection);
+    });
   }
-  return section;
+  return out;
 }
 
 export function rulesFromAbout(given: readonly AboutRulesRow[] | null | undefined, text?: string | null): AboutRules {
@@ -3430,7 +3431,7 @@ export function rulesFromAbout(given: readonly AboutRulesRow[] | null | undefine
   const rows: AboutRulesRow[] =
     layout && layout.length ? [...layout] : description && description.trim() ? [{ title: null, columns: [[{ type: "md", content: description }]] }] : [];
   const found = findRules(layout, description);
-  const sections = rebuild(rows, [...found.sections, ...ledLists(rows, found.sections)]).map((section) => withList(rows, withBefore(rows, settled(rows, withStagePicture(rows, section))))).map((section) => ({
+  const sections = rebuild(rows, [...found.sections, ...ledLists(rows, found.sections)]).map((section) => withBefore(rows, settled(rows, withStagePicture(rows, section)))).map((section) => ({
     ...section,
     // Bold that closes here and opened in a sentence that was left out.
     text: section.text.split("\n").filter((line, at, all) => !/^\s*[-•*]\s*$/.test(line) || (/\S/.test(all[at - 1] ?? "") && !/^\s*[-•*]/.test(all[at - 1]) && !/\S/.test(all[at + 1] ?? ""))).map((line) => line.replace(/^([^*_]*[^*_\s])[*_]{1,3}\s*$/, "$1")).join("\n"),
@@ -3481,5 +3482,6 @@ export function rulesFromAbout(given: readonly AboutRulesRow[] | null | undefine
     return lines.length === 1 && !loneRule(lines[0]);
   };
   const last = once.length || sections.some(linkOnly) ? once : inPassing(rows).map((section) => withBefore(rows, section)).filter((section) => !idle(section));
-  return { sections: last.filter((section) => !plan(section) && !lone(section)), links: found.links };
+  const kept = last.filter((section) => !plan(section) && !lone(section));
+  return { sections: [...kept, ...prohibitedLists(rows, kept)], links: found.links };
 }

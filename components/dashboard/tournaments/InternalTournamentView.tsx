@@ -1,4 +1,5 @@
 import { TwoRows } from "@/components/TwoRows";
+import { DefaultArt } from "@/components/brand/DefaultArt";
 import { SignInLink } from "@/components/auth/SignInLink";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { Bubble } from "@/components/dashboard/bubbles/Bubble";
@@ -218,6 +219,7 @@ export async function InternalTournamentView({
             : undefined
         }
       >
+        {tournament.bannerUrl ? null : <DefaultArt id={tournament.id} />}
         <div className="ff-thero__head">
           <span
             className={`ff-thero__status${isGoStage(stage) ? " ff-thero__status--live" : stage === "cancelled" ? " ff-thero__status--cancelled" : ""}`}

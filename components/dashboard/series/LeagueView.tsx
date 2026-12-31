@@ -75,6 +75,7 @@ export function LeagueView({
   statusLabel,
   statusLive,
   bannerUrl,
+  lookId,
   stats,
   platform,
   description,
@@ -95,6 +96,8 @@ export function LeagueView({
   statusLabel: string;
   statusLive: boolean;
   bannerUrl: string | null;
+  /** The league's id, which picks its default art. */
+  lookId: string;
   /** The league's facts, shown in the right-hand Details panel: the same
       panel a tournament page has (DetailsPanel). */
   stats: LeagueStat[];
@@ -145,6 +148,7 @@ export function LeagueView({
           <div className="ff-thero__banner">
             <TournamentBannerImage
               url={bannerUrl}
+              lookId={lookId}
               className="ff-thero__banner-img"
               eager
             />

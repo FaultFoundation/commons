@@ -2173,8 +2173,8 @@ stat is just how many tournaments state one.
     link.
   - **Built to the approved "Organizer page" drawing** (owner, 2026-12-22:
     "make it largely 1:1"). The header is one bubble: a banner (the
-    organizer's own, else the default wave art, `OrganizerDefaultBanner`,
-    which is the default for organizers and nothing else), the logo
+    organizer's own, else the default art, see "Default banner art" in the
+    dashboard guide), the logo
     overlapping the banner's lower left edge (the initials default when none
     is stored), the name with the organizer's description under it as a
     tagline, and on the right the share button and the organizer's own

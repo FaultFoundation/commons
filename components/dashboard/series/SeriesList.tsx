@@ -31,14 +31,6 @@ import { leagueosGroup } from "@/lib/leagueos-groups";
 /** How many game marks to show in a card's corner before collapsing to "+N". */
 const MAX_GAME_MARKS = 3;
 
-/** A stable gradient per series, seeded off its id — the fallback ground behind
-    the banner when no member tournament has real artwork. */
-function swatch(id: string): string {
-  let h = 0;
-  for (let i = 0; i < id.length; i += 1) h = (h * 31 + id.charCodeAt(i)) % 360;
-  return `linear-gradient(135deg, hsl(${h} 55% 42%), hsl(${(h + 40) % 360} 60% 30%))`;
-}
-
 function dateRange(events: TournamentListEntry[]): string | null {
   const starts = events
     .map((t) => t.startsAt)
@@ -420,8 +412,8 @@ function SeriesCard({ group: g }: { group: SeriesGroup }) {
   const hasMarks = g.sources.length > 0 && shownGames.length > 0;
   return (
     <Link className="ff-tcard ff-scard" href={profilePath(g.id)} prefetch={false}>
-      <div className="ff-tcard__banner" style={{ background: swatch(g.id) }}>
-        <BannerImage url={g.banner} />
+      <div className="ff-tcard__banner">
+        <BannerImage url={g.banner} lookId={g.id} />
         <span
           className={`ff-scard__kind${g.kind === "Series" ? "" : ` ff-scard__kind--${g.kind.toLowerCase()}`}`}
         >

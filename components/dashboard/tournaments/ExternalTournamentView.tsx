@@ -859,7 +859,7 @@ export function ExternalTournamentView({
   const header = (
     <section className="ff-thero">
       <div className="ff-thero__banner">
-        <TournamentBannerImage url={tournament.bannerUrl} className="ff-thero__banner-img" eager />
+        <TournamentBannerImage url={tournament.bannerUrl} lookId={tournament.id} className="ff-thero__banner-img" eager />
         <div className="ff-thero__head">
           {/* Tablet and desktop: the organizer on the banner art, beside the
               status tag and the title. The row stretches it, so it runs from

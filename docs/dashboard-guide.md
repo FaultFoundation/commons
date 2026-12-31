@@ -1814,6 +1814,23 @@ Use `RulesFold` (`components/dashboard/tournaments/RulesFold.tsx`) for
 another long text on a page that has other things on it; do not cut the
 text or put it behind a popup.
 
+#### Default banner art
+
+A tournament, league or organizer with no banner of its own shows
+`DefaultArt` (`components/brand/DefaultArt.tsx`): one flat shape on a flat
+ground, in one of the patterns and colors listed in `lib/default-art.ts`.
+**Those two lists are the only place to change a look.**
+
+- **The look comes from the id alone** (`defaultLook`), so it never changes
+  between visits, the server and the browser agree, and nothing is stored. A
+  tile and the page it opens must pass the same id: a tournament's id, a
+  league's profile id (a league tile passes `league.id`, not its lead
+  tournament's), and `organizer:<number>` for a numbered organizer.
+- **Every color is as bright as the blue** (owner, 2026-12-30), so white
+  text and the status tags read the same on all of them. A new color has to
+  match; `scripts/default-art.test.mjs` checks it.
+- A banner picture that fails to load falls back to the same art.
+
 #### Organizer pages
 
 An organizer's page is `/tournaments/discovery/organization:<source>:<account page>/`
@@ -1822,7 +1839,7 @@ panel no longer repeats the organizer: the bubble is the one place a page
 says who runs it). One page per organizer account on a platform, keyed on the
 account and never the name. It follows the approved
 "Organizer page" drawing: one header bubble with a banner (the organizer's
-own, else the default wave art), the logo overlapping the banner's lower left
+own, else the default art below), the logo overlapping the banner's lower left
 edge (the initials default when none is stored), the name, the organizer's
 description as a tagline of at most two rows ("Read more" opens a long one in
 place), and the share button with the organizer's own social icons, the last

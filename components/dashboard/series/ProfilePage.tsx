@@ -213,6 +213,7 @@ export async function ProfilePage({
         name={profile.name}
         logoUrl={account?.logoUrl ?? null}
         bannerUrl={account?.bannerUrl ?? null}
+        lookId={organizer ? `organizer:${organizer.number}` : profile.id}
         platform={
           accountUrl && sources.length === 1
             ? { label: SOURCE_LABELS[sources[0]] ?? sources[0], url: accountUrl }
@@ -343,6 +344,7 @@ export async function ProfilePage({
       // The league's own art where its record has some; else the newest
       // tournament's banner, as the Series tab's card shows it.
       bannerUrl={record?.bannerUrl ?? tournaments.find((t) => t.bannerUrl)?.bannerUrl ?? null}
+      lookId={profile.id}
       stats={stats}
       platform={
         record?.url && sources.length === 1

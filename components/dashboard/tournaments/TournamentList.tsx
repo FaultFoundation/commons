@@ -1135,7 +1135,7 @@ function FeaturedHero({ tournament: t }: { tournament: TournamentListEntry }) {
   return (
     <TournamentLink tournament={t} className="ff-tcard ff-tcard--hero">
       <div className="ff-tcard__banner">
-        <BannerImage url={t.bannerUrl} eager />
+        <BannerImage url={t.bannerUrl} lookId={t.league?.id ?? t.id} eager />
         <BannerChrome t={t} />
       </div>
       <div className="ff-tcard__body">
@@ -1161,7 +1161,7 @@ function TournamentCard({
   return (
     <TournamentLink tournament={t} className="ff-tcard">
       <div className="ff-tcard__banner">
-        <BannerImage url={t.bannerUrl} />
+        <BannerImage url={t.bannerUrl} lookId={t.league?.id ?? t.id} />
         <BannerChrome t={t} />
       </div>
       <div className="ff-tcard__body">

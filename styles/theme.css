@@ -4460,6 +4460,14 @@ span.ff-pager__btn {
   height: 100%;
   object-fit: cover;
 }
+/* The default art (components/brand/DefaultArt), under everything a banner
+   carries: a tile, a tournament or league header, an organizer's header. */
+.ff-default-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
 .ff-tcard__source {
   display: inline-flex;
   align-items: center;
@@ -4655,7 +4663,7 @@ span.ff-pager__btn {
 
 /* ===========================================================================
    Tournament hero — the big top card on /tournaments/<id>/. A banner image (or
-   the branded gradient) with the name over it, then a description and a tight
+   the default art) with the name over it, then a description and a tight
    stat row, replacing the old stack of full-width label/value rows.
    =========================================================================== */
 

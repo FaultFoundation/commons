@@ -8,6 +8,7 @@ import { Bubble } from "@/components/dashboard/bubbles/Bubble";
 import { Markdown } from "@/components/dashboard/tournaments/Markdown";
 import { Count } from "@/components/dashboard/tournaments/DiscoveryFilters";
 import { ShareBar } from "@/components/dashboard/tournaments/ShareBar";
+import { TournamentBannerImage } from "@/components/dashboard/tournaments/TournamentBannerImage";
 import { OrganizerRefresh } from "@/components/dashboard/series/OrganizerRefresh";
 import {
   TournamentList,
@@ -23,21 +24,6 @@ import type { TournamentLayout } from "@/lib/tournaments-shared";
 const TAGLINE_FOLD = 140;
 
 /**
- * The default organizer banner: the two-wave art from the approved organizer
- * page drawing (owner, 2026-12-22: "add this background default banner as a
- * new default, for org use"). Used wherever an organizer has no banner of its
- * own stored. Inline SVG, so it costs no request and scales to any width.
- */
-export function OrganizerDefaultBanner() {
-  return (
-    <svg className="ff-orghero__art" viewBox="0 0 900 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-      <path d="M0 105c120-40 210 25 340-5s200-70 330-35 150 45 230 20v65H0z" fill="#0074a6" />
-      <path d="M0 128c140-30 240 18 380-6s220-46 340-20 130 26 180 12v36H0z" fill="#003f7d" />
-    </svg>
-  );
-}
-
-/**
  * An organizer's page: one page per organizer ACCOUNT on a platform (owner,
  * 2026-12-22), built to the approved "Organizer page" drawing.
  *
@@ -47,8 +33,8 @@ export function OrganizerDefaultBanner() {
  *   and on FACEIT is two pages until matching accounts across platforms is
  *   approved.
  * - **The header** is one bubble: a banner (the organizer's own, else the
- *   default wave art), the logo overlapping the banner's lower left edge
- *   (the platform's upload, else the name's initials on the brand yellow),
+ *   default art, lib/default-art.ts), the logo overlapping the banner's
+ *   lower left edge (the platform's upload, else the name's initials on the brand yellow),
  *   the name with the organizer's own description under it as a tagline, and
  *   on the right the share button and the organizer's own social icons. The
  *   last icon is the account's page on its platform: the way out to the
@@ -83,6 +69,7 @@ export function OrganizerView({
   name,
   logoUrl,
   bannerUrl,
+  lookId,
   platform,
   description,
   links,
@@ -99,6 +86,8 @@ export function OrganizerView({
   /** The platform's upload on the account's profile, or null. */
   logoUrl: string | null;
   bannerUrl: string | null;
+  /** What picks its default art: the organizer's number, else its id. */
+  lookId: string;
   /** The account's own page on its platform, already through `outboundLink`. */
   platform: { label: string; url: string } | null;
   description: string | null;
@@ -135,12 +124,7 @@ export function OrganizerView({
       <div className="ff-tview ff-organizer">
         <section className="ff-orghero">
           <div className="ff-orghero__banner">
-            {bannerUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img className="ff-orghero__art" src={bannerUrl} alt="" />
-            ) : (
-              <OrganizerDefaultBanner />
-            )}
+            <TournamentBannerImage url={bannerUrl} lookId={lookId} className="ff-orghero__art" eager />
           </div>
           <div className="ff-orghero__row">
             {logoUrl ? (

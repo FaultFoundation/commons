@@ -390,3 +390,9 @@ test("pictures given by reference keep their address", () => {
   assert.match(text, /\(https:\/\/example\.com\/b\.png\)/);
   assert.doesNotMatch(text, /\[Battle\]:/);
 });
+
+test("the stage list under a titled section is marked with it, a price list is not", () => {
+  const marks = (...widgets) => [...read(...widgets)].map((section) => [section.heading, section.titled]);
+  assert.deepEqual(marks(md("Welcome!\n\n**Ruleset**\n- 3 stocks, 7 minutes\n- Items off\n\n**Counterpicks**\n- Final Destination\n- Kalos Pokemon League\n- Town and City")), [["Ruleset", true], ["Counterpicks", true]]);
+  assert.deepEqual(marks(md("**Smash Realm Ruleset**\n\n## Venue Fee - $7\n## Division II - $3 (Current AND former PR players are BANNED)")).filter(([, titled]) => titled), []);
+});

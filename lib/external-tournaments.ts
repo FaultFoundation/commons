@@ -1660,7 +1660,7 @@ const INLINE_PICTURE = /\[?!\[[^\]]*\]\([^)]*\)(?:\]\([^)]*\))?|<img\b[^>]*>/gi;
  * cards.
  *
  * - Typed rules are shown only from a section the organizer titled as rules,
- *   and that section is copied whole.
+ *   and that section is copied whole, with what follows it in the same box.
  * - Typed rules the platform's rules fields already hold are left out.
  * - A picture is shown only when its own caption names rules, whatever
  *   heading it sits under.

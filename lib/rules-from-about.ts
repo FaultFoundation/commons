@@ -3657,15 +3657,19 @@ function copied(rows: readonly AboutRulesRow[], section: AboutRuleSection): Abou
 }
 /** The word for rules in a title, also as part of a longer one ("Huisregels", "大会ルール"). */
 const TITLED_RULES = /rules?\b|rule ?-?sets?|r[eè]gle(?!r)|r[eè]glement|regla|regel|regol[ae]|regras|regul(?:amin|amento)|\bnorm(?:as?|ativa)\b|\bnormes\b|ルール|规则|規則|правил|sä[äa]nnöt|\bregler\b|κανον/iu;
+/** A Japanese sentence that mentions rules is not a title. */
+const A_SENTENCE = /(?:[にはをがで]|ください|下さい|です|ます)[。！!]?\s*$/u;
 /** Whether the organizer titled this passage as rules themselves: it stands in a
     box, or under a heading or a label, whose own words say rules. */
 function underRulesTitle(rows: readonly AboutRulesRow[], section: AboutRuleSection): boolean {
-  const says = (title: string) => TITLED_RULES.test(plainWords(title).replace(/\bregular\w*/g, " ")) && !POINTER_TITLE.test(plainWords(title)) && !/[?？]\W*$/.test(plainWords(title));
+  const says = (title: string) => TITLED_RULES.test(plainWords(title).replace(/\bregular\w*/g, " ")) && !POINTER_TITLE.test(plainWords(title)) && !/[?？]\W*$/.test(plainWords(title)) && !A_SENTENCE.test(plainWords(title));
   if (!says(section.heading)) return false;
   // "Melee: Rules" is the game and the title.
   const names = [key(section.heading), key(section.heading.replace(/^[^:：]{2,40}[:：]\s*/, ""))].filter((name) => name.length > 1);
   const own = section.text.split("\n").map(key).filter((line) => line.length > 1);
   if (!own.length) return false;
+  // A "ruleset" that is only a price list.
+  if (section.text.split("\n").filter((line) => key(line).length > 1).every((line) => /[$€£¥]\s?\d|\d\s?[$€£¥]/.test(line))) return false;
   const inside = (keys: readonly string[]) => own.filter((line) => keys.some((other) => other === line || (line.length >= 6 && other.includes(line)))).length * 10 >= own.length * 9;
   for (const row of rows) {
     const boxes = row.columns.flat().flatMap((widget) => (widget.type === "md" ? [{ title: widget.title, lines: clean(widget.content).split("\n") }] : []));
@@ -3678,6 +3682,8 @@ function underRulesTitle(rows: readonly AboutRulesRow[], section: AboutRuleSecti
       for (let at = 0; at < keys.length; at += 1) {
         const name = names.find((one) => keys[at] === one || (keys[at].startsWith(one) && /^\W*[^:：]{2,60}[:：]/.test(plainWords(box.lines[at])) && key(plainWords(box.lines[at]).split(/[:：]/)[0]) === one));
         if (!name || !says(keys[at] === name ? box.lines[at] : box.lines[at].split(/[:：]/)[0])) continue;
+        // A link to the ruleset on top of a box about something else ("FAQ").
+        if (box.title && !says(box.title) && /^\W*(?:<[^>]*>\W*)*\[[^\]]+\]\([^)]*\)\W*$/.test(box.lines[at])) continue;
         // The passage starts right under its title, or on the same line.
         const next = keys.map((line, index) => ({ line, index })).filter(({ line, index }) => index > at && line.length > 1).slice(0, 3);
         const starts = (line: string) => line === own[0] || (own[0].length >= 6 && line.includes(own[0]));
@@ -3686,6 +3692,32 @@ function underRulesTitle(rows: readonly AboutRulesRow[], section: AboutRuleSecti
     }
   }
   return false;
+}
+/** Marks the sections the organizer titled as rules, and the ones right below
+    such a section in the same box: the stage list under the settings is part of
+    the same rules, and the settings alone would mislead. */
+function withTitled(rows: readonly AboutRulesRow[], sections: readonly AboutRuleSection[]): AboutRuleSection[] {
+  // A line shown inside one section is not shown again as its own.
+  const texts = sections.map((section) => key(section.text));
+  const single = sections.filter((section, index) => !texts.some((text, other) => other !== index && texts[index].length > 22 && text.length > texts[index].length && text.includes(texts[index])));
+  const marked = single.map((section) => ({ ...section, titled: underRulesTitle(rows, section) }));
+  if (!marked.some((section) => section.titled) || marked.every((section) => section.titled)) return marked;
+  const boxes = rows.flatMap((row) => row.columns.flat()).flatMap((widget) => (widget.type === "md" ? [clean(widget.content).split("\n").map(key)] : []));
+  const place = (section: AboutRuleSection): { box: number; from: number; to: number } | null => {
+    const own = section.text.split("\n").map(key).filter((line) => line.length > 1);
+    if (!own.length) return null;
+    for (const [box, keys] of boxes.entries()) {
+      const from = keys.findIndex((line, index) => line.includes(own[0]) && own.slice(1).every((other) => keys.some((held, at) => at >= index && held.includes(other))));
+      if (from >= 0) return { box, from, to: Math.max(from, ...own.map((line) => keys.findIndex((held, at) => at >= from && held.includes(line)))) };
+    }
+    return null;
+  };
+  const places = marked.map(place);
+  return marked.map((section, index) => {
+    const at = places[index];
+    if (section.titled || !at) return section;
+    return { ...section, titled: marked.some((other, one) => other.titled && places[one]?.box === at.box && places[one].from <= at.from) };
+  });
 }
 /** What was copied whole is not shown a second time in parts. */
 function oneCopy(sections: readonly AboutRuleSection[]): AboutRuleSection[] {
@@ -3913,5 +3945,5 @@ export function rulesFromAbout(given: readonly AboutRulesRow[] | null | undefine
   };
   const whole = oneCopy(named.map((section) => above(copied(rows, section))).map((section) => (SAYS_RULES.test(plainWords(section.heading)) ? section : withoutPoints(section))));
   const all = kept.length + lists.length || sections.some(linkOnly) ? [...whole, ...lists] : certain(rows).map((section) => completed(rows, section));
-  return { sections: all.map((section) => ({ ...section, titled: underRulesTitle(rows, section) })), links: found.links };
+  return { sections: withTitled(rows, all), links: found.links };
 }

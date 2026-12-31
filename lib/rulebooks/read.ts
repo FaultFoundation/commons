@@ -184,11 +184,13 @@ async function fingerprintOf(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
 
 /** A web page's bytes as text, in the character set it says it is in. */
 function decodePage(bytes: Uint8Array, type: string, head: string): string {
-  const named = /charset\s*=\s*["']?([\w-]+)/i.exec(type)?.[1] ?? /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(head)?.[1] ?? "utf-8";
+  const named = /charset\s*=\s*["']?([\w-]+)/i.exec(type)?.[1] ?? /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(head)?.[1];
   try {
+    // Old pages that name none are read as a browser reads them.
+    if (!named) return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     return new TextDecoder(named).decode(bytes);
   } catch {
-    return new TextDecoder().decode(bytes);
+    return new TextDecoder(named ? "utf-8" : "windows-1252").decode(bytes);
   }
 }
 
@@ -257,7 +259,7 @@ export async function readRulebook(
     let fingerprint = await fingerprintOf(bytes);
     if (fingerprint === current.fingerprint) return { status: "same" };
 
-    const head = new TextDecoder("latin1").decode(bytes.subarray(0, 1024));
+    const head = new TextDecoder("latin1").decode(bytes.subarray(0, 8192));
     let title = fileName(response);
     let made: { text: string; pictures: Pictures } | null = null;
     const alone = new Pictures();

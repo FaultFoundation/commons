@@ -531,6 +531,18 @@ test("cells behind a stray tag, a picture in a box of its own and other document
   assert.equal(over("height:100%"), 0);
 });
 
+test("rules named in more languages, old text encodings, and what stands between two rules sections", async () => {
+  const { webPage } = load("@/lib/rulebooks/web-page");
+  for (const name of ["Natjecateljski pravilnik", "Laws of Carrom", "Propozice", "Sääntökirja", "Yönetmelik", "Szabályok"]) assert.ok(webPage(sitePage(`<h1>${name}</h1><p>${LONG}</p>`, "Club"), "https://example.org/p"), name);
+  const page = (more) => webPage(sitePage(`<h1>Our cup</h1><p>Welcome.</p><h2>Match format</h2><p>${PROSE}</p><h2>Teams</h2><p>Eight teams.</p>${more}<h2>Game rules</h2><p>${LONG}</p><h2>Hotel</h2><p>Nearby.</p>`, "Cup"), "https://example.org/cup").text;
+  assert.match(page(""), /Eight teams/);
+  assert.doesNotMatch(page(""), /Welcome|Hotel/);
+  assert.doesNotMatch(page(`<h2>News</h2><p>${"We had a lovely day out by the sea. ".repeat(60)}</p>`), /Eight teams|lovely/);
+  const old = Buffer.from(sitePage(`<h1>Rules</h1><p>${LONG}</p><p>Spillet g\u00e6lder i 8 kast.</p>`), "latin1");
+  const { readRulebook } = loader({}, { fetch: async () => new Response(old, { headers: { "content-type": "text/html" } }) })("@/lib/rulebooks/read");
+  assert.match((await readRulebook("file:https://example.org/rules")).text, /g\u00e6lder/);
+});
+
 test("a small icon is dropped once its size is known", async () => {
   const png = (width, height) => { const file = Buffer.alloc(64); file.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); file.writeUInt32BE(width, 16); file.writeUInt32BE(height, 20); return file; };
   const answers = {

@@ -97,6 +97,9 @@ const NAMED: Record<string, string> = {
   lsquo: "‘", rsquo: "’", sbquo: "‚", ldquo: "“", rdquo: "”", bdquo: "„", lsaquo: "‹", rsaquo: "›", trade: "™", OElig: "Œ", oelig: "œ",
   Scaron: "Š", scaron: "š", rarr: "→", larr: "←", uarr: "↑", darr: "↓", harr: "↔", ge: "≥", le: "≤", ne: "≠", minus: "−", euro: "€",
   ensp: " ", emsp: " ", thinsp: " ", zwnj: "", zwj: "\u200d", check: "✓", star: "☆", starf: "★", infin: "∞",
+  radic: "√", asymp: "≈", equiv: "≡", sum: "∑", prime: "′", Prime: "″", frasl: "⁄", permil: "‰", sdot: "⋅", rArr: "⇒", lArr: "⇐", hArr: "⇔",
+  pi: "π", Pi: "Π", alpha: "α", beta: "β", gamma: "γ", delta: "δ", Delta: "Δ", mu: "μ", sigma: "σ", Sigma: "Σ", omega: "ω", Omega: "Ω",
+  spades: "♠", clubs: "♣", hearts: "♥", diams: "♦", dagger: "†", Dagger: "‡", loz: "◊", nbhy: "-", hyphen: "-", lpar: "(", rpar: ")", comma: ",", period: ".", colon: ":",
 };
 
 export function decode(text: string): string {

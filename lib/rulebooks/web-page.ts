@@ -645,7 +645,7 @@ function write(part: Node, base: string): Written {
 }
 
 const LOGO = /\b(?:logos?|logotipo)\b/iu;
-const FURNITURE = /\b(?:sponsors?|partners?|patrocinador(?:es)?|adverts?|advertisement|banner|avatars?|author|gravatar|icons?|favicon|spacer|loader|loading|smil(?:ey|ies?)|emoji|buttons?|badges?|background|backdrop|fallback|placeholder|arrows?|\w*(?:left|right) ?corner|pdf|administrador|administrator|creative commons|powere?d[ -]?by)\b/iu;
+const FURNITURE = /\b(?:sponsors?|partners?|patrocinador(?:es)?|adverts?|advertisement|banner|avatars?|author|gravatar|ico(?:ns?)?|favicon|spacer|loader|loading|smil(?:ey|ies?)|emoji|buttons?|badges?|background|backdrop|fallback|placeholder|arrows?|\w*(?:left|right) ?corner|pdf|administrador|administrator|creative commons|powere?d[ -]?by)\b/iu;
 /** Short words that the random letters of a file's name hold too. */
 const IN_CLASS = /\b(?:ads?|btn|bg|header|footer)\b/iu;
 
@@ -720,7 +720,7 @@ function withoutMore(text: string, address: string): string {
   const host = new URL(address).host;
   // The same line again and again is a moving banner.
   // An advert's label says nothing, wherever it stands.
-  const blocks = text.split("\n\n").filter((block) => !/^\W*(?:advertisement|reklama|anuncio|publicidad|publicidade|publicité|werbung|anzeige|pubblicità|advertentie|annonse?|реклама)\W*$/iu.test(block)).filter((block, i, all) => !/\p{L}{4}/u.test(block) || !((block === all[i - 1] && block === all[i - 2]) || (block === all[i - 1] && block === all[i + 1])));
+  const blocks = text.split("\n\n").filter((block, i, all) => !/^#{0,6} ?\W*(?:return|back) to (?:the )?top\W*$/i.test(block.replace(/\]\([^)]*\)/g, "]")) && !(/^#{1,6} /.test(block) && /^#{1,6} /.test(all[i + 1] ?? "") && block.replace(/^#+/, "") === all[i + 1].replace(/^#+/, ""))).filter((block) => !/^\W*(?:advertisement|reklama|anuncio|publicidad|publicidade|publicité|werbung|anzeige|pubblicità|advertentie|annonse?|реклама)\W*$/iu.test(block)).filter((block, i, all) => !/\p{L}{4}/u.test(block) || !((block === all[i - 1] && block === all[i - 2]) || (block === all[i - 1] && block === all[i + 1])));
   const owners = (whole: string | undefined, block = withoutPictures(whole ?? "").trim()) => block !== "" && block.length < 400 && block.split("\n")[0].length < 200 && /^\W*(?:©|\(c\)|copyright\b|all rights reserved(?! (?:by|to) the)|all material copyright|sponsored(?: message)?\W*$|advertisement\W*$)/i.test(block.split("\n")[0]);
   while (owners(blocks[0])) blocks.shift();
   // "-->" at the end is what a broken page left of a hidden note.
@@ -839,11 +839,11 @@ export function untold(text: string): boolean {
 }
 
 /** The narrower words, for a list of links: "Terms" names a footer too. */
-const IS_RULES = /\brule|ruleset|rulebook|r[eè]gle|reglas|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regler\b|regels[æe]t|regelverk|pravidla|правила|ルール|规则|規則|규정|규칙/iu;
+const IS_RULES = /\brule|ruleset|pravilnik|правилник|szab[áa]ly|s[äa][äa]nn[öo]|s[äa][äa]nt[öo]|reegli|peraturan|luật thi đ[ấậ]u|y[öo]netmeli|rulebook|r[eè]gle|reglas|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regler\b|regels[æe]t|regelverk|pravidla|правила|ルール|规则|規則|규정|규칙/iu;
 
 /** Words that name rules, in the languages organizers' pages are written in. */
 const NAMES_RULES =
-  /\brule(?:s|set|sets|book|books)?\b|ruleset|rulebook|code[\s_-]*of[\s_-]*conduct|\bconduct\b|polic(?:y|ies)|regulations?\b|terms|guidelines|diretrizes|directrices|richtlinien|linee guida|lignes directrices|wytyczne|handbook|by-?laws|settings|r[eè]glement|r[eè]gles|reglas|\bnormas\b|normativa|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regulamento|regler\b|reglerne|regels[æe]t|regelverk|regelbok|regels\b|s[äa]{1,2}nn[öo]t|zasady|pravidla|pravil[ao]|правила|регламент|regulament|kurallar|noteikumi|szab[áa]lyzat|taisykl[ėe]s|reeglid|κανον|κανόν|ルール|規約|規則|规则|規則|규정|규칙/iu;
+  /\brule(?:s|set|sets|book|books)?\b|ruleset|laws of|propozic|propozíci|pravilnik|правилник|положення|умови турніру|y[öo]netmeli|luật thi đ[ấậ]u|điều lệ|peraturan|tata tertib|szab[áa]ly|versenykiír|s[äa][äa]nn[öo]|s[äa][äa]nt[öo]|juhend|reegli|reglament|경기 ?방법|참가 ?요강|대회 ?요강|競技会規定|要項|rulebook|code[\s_-]*of[\s_-]*conduct|\bconduct\b|polic(?:y|ies)|regulations?\b|terms|guidelines|diretrizes|directrices|richtlinien|linee guida|lignes directrices|wytyczne|handbook|by-?laws|settings|r[eè]glement|r[eè]gles|reglas|\bnormas\b|normativa|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regulamento|regler\b|reglerne|regels[æe]t|regelverk|regelbok|regels\b|s[äa]{1,2}nn[öo]t|zasady|pravidla|pravil[ao]|правила|регламент|regulament|kurallar|noteikumi|szab[áa]lyzat|taisykl[ėe]s|reeglid|κανον|κανόν|ルール|規約|規則|规则|規則|규정|규칙/iu;
 
 /** A page needs this much text in lines long enough to say something: a tool
     for picking stages is only names and buttons. */
@@ -865,7 +865,7 @@ function pathOf(page: string, address: string): string {
 /** What rules are about, and the words they are written with ("must", "may
     not", an age, a count of rounds), in the languages of the pages. */
 const RULES_TOPIC = new RegExp(
-  "conduct|eligib|penalt|format\\b|formát|disqualif|disqualifi|not allowed|prohibit|forbidden|best of \\d|double[ -]elimination|\\b[23]/[35]\\b|consent|minimum of|mínimo de|minimum age|mindestalter|verboten|erlaubt|interdit|prohibid|proibid|vietat|zakáz|zakaz|zabronion|tillåt|tillad|tillatt|verplicht|запрещ|должн|обязан|禁止|" +
+  "conduct|eligib|penalt|format\\b|formát|disqualif|disqualifi|not allowed|prohibit|forbidden|best of \\d|double[ -]elimination|\\b[23]/[35]\\b|consent|minimum of|mínimo de|minimum age|mindestalter|verboten|erlaubt|interdit|prohibid|proibid|vietat|zakáz|zakaz|zabronion|tillåt|tillad|tillatt|verplicht|запрещ|должн|обязан|禁止|실격|금지|해야|출전할 수|" +
     "(?<![\\p{L}])(?:banned|must|may not|cannot|can't|shall|müssen|muss|dürfen|darf|doit|doivent|debe|deben|deberán?|deve|devem|deverão|devono|musí|musz[ąa]|musi|skal|ska|måste|må|moet|moeten|mag|täytyy|pitää|köteles|trebuie|mora|moraju)(?![\\p{L}])|" +
     "\\b\\d{1,3} ?(?:rounds?|seconds?|minutes?|runden|sekunden|minuten|rounds?|minutos|segundos|minut|minuter|years? old|or older|and older|jahren?|ans\\b|años|anos\\b|år\\b|let\\b|lat\\b)|\\b1[0-9]\\+",
   "iu",
@@ -875,27 +875,34 @@ const NUMBERED = /^#{1,6} \W*\d{1,2}(?:[.):]|\s*[-\u2013])/;
 
 /** Headings of a part of the rules that do not say "rules". */
 const PART_OF_RULES =
-  /regulations?\b|\bformat\b|\bsettings\b|eligib|requirements|\bconditions\b|penalt|conduct|disqualif|ban ?list|stage ?list|formato|formát|bedingungen|teilnahmevoraussetzung|conditions|sanctions|requisitos|sanciones|penalizaciones|レギュレーション|参加条件|参加資格|競技形式|競技方法|大会概要|注意事項|禁止|罰則|ペナルティ|大会形式|試合形式|参赛资格|注意事项|참가 ?자격|유의 ?사항/iu;
+  /regulations?\b|\bformat\b|\bsettings\b|eligib|requirements|\bconditions\b|penalt|conduct|disqualif|ban ?list|stage ?list|formato|formát|bedingungen|teilnahmevoraussetzung|conditions|sanctions|requisitos|sanciones|penalizaciones|レギュレーション|参加条件|参加資格|競技形式|競技方法|大会概要|注意事項|禁止|罰則|ペナルティ|大会形式|試合形式|参赛资格|注意事项|참가 ?자격|유의 ?사항|경기 ?방법|참가 ?신청|소청|競技会規定/iu;
 
 /** Only the parts under a heading that names rules, each to the next heading
     of its own level. Nothing when what is left out has rules in it too: half
     a rulebook reads as the whole of it. */
 function rulesParts(text: string): string {
-  const out: string[] = [];
+  const blocks = text.split("\n\n");
+  const kept = new Set<number>();
   let level = 0;
   // They count only on a page that has a part named for rules.
   const rules = (text.match(/^#{1,6} .*$/gm) ?? []).some((name) => IS_RULES.test(name));
-  for (const block of text.split("\n\n")) {
+  for (const [i, block] of blocks.entries()) {
     const heading = /^(#{1,6}) (.*)$/.exec(block);
     if (heading && (!level || heading[1].length <= level)) {
       level = IS_RULES.test(heading[2]) || (rules && PART_OF_RULES.test(heading[2])) ? heading[1].length : 0;
       if (NUMBERED.test(block)) return "";
     }
-    if (level) out.push(block);
+    if (level) kept.add(i);
     else if (RULES_TOPIC.test(block) || (heading && NAMES_RULES.test(heading[2]))) return "";
   }
-  return out.join("\n\n");
+  const parts = blocks.filter((_, i) => kept.has(i)).join("\n\n");
+  // Mostly rules: what stands between them (the teams, how to appeal) is about
+  // the same tournament, and may hold a rule under any name.
+  return parts.length >= text.length * MOSTLY ? blocks.slice(Math.min(...kept), Math.max(...kept) + 1).join("\n\n") : parts;
 }
+
+/** With this share of a page under rules headings, nothing between them goes. */
+const MOSTLY = 0.35;
 
 export function webPage(page: string, address: string): { text: string; pictures: Pictures; title: string | null } | null {
   const title = decode(/<title[^>]*>([^<]*)<\/title>/i.exec(page)?.[1] ?? "").replace(/\s+/g, " ").trim() || null;

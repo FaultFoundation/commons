@@ -236,3 +236,22 @@ test("the hours of the day are not rules", () => {
 test("a rule about countries that are only in a picture is left out", () => {
   assert.equal(read(md("ONLY THE RESIDENTS OF THESE COUNTRIES CAN PARTICIPATE")).length, 0);
 });
+
+test("the word for rules is known in the languages seen less often", () => {
+  const ka = read(md("მატჩები გაისტრიმება არხზე\nწესები:\n\nყველა მატჩი გაიმართება B.O 3 ფორმატში\nდაგვიანება ჩაითვლება ავტომატურ წაგებად"));
+  assert.equal(ka.length, 1);
+  assert.match(ka[0].text, /დაგვიანება/);
+});
+
+test("a rules title with only a note that the rules moved is left out", () => {
+  assert.equal(read(md("# Rules\n* **Rules Have Been Moved To Individual Sections**")).length, 0);
+});
+
+test("an event said to have no rules is not a rule", () => {
+  assert.equal(read(md("The ULTIMATE CHAOS bracket. A side event where there is no rules and everything is legal.")).length, 0);
+});
+
+test("a rules title in the middle of plain text heads the settings under it", () => {
+  const text = all(read(md("Preise Turnier 1\n1.\n2.\nRegeln\nStart 13 uhr\n1 Vs. 1\nDouble elimination\nBest of 3\nZeit 7 Minuten\n3 Stocks\nStages\nBrücke von Eldin\nBoxring\nTurnier 2\n1Vs1\nBest of 3\nZeit 8min\n3 Stocks")));
+  assert.match(text, /Double elimination[\s\S]*Boxring/);
+});

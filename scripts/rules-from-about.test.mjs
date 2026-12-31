@@ -282,3 +282,22 @@ test("what is prohibited is shown with its list", () => {
   assert.match(text, /Weapons[\s\S]*Outside food/);
   assert.doesNotMatch(text, /refunds/i);
 });
+
+test("talk before the first rule and after the last one is cut when no title vouches for it", () => {
+  const text = all(read(md("A last minute series created after I broke my monitor. I guess my monitor should have weaved.\nLAN ONLY\nIf you lag you will be asked to send a picture of your Lan adapter\nIf you enter knowing you do not have lan you will no longer be able to join future events.")));
+  assert.match(text, /^LAN ONLY/);
+  assert.doesNotMatch(text, /monitor/);
+});
+
+test("a format ends before the talk about the organizer", () => {
+  const text = all(read(md("Format:\n- Single Elimination\n- bo3 Matches\n- bo5 Grand Final\nAcme Education includes turnkey esports coaching and education services geared to middle and high school students. Acme sought to provide a robust esports program. The focus would not simply be students having fun while playing video games together, rather an educational experience for all of them.")));
+  assert.match(text, /bo5 Grand Final$/);
+});
+
+test("a list that is announced and never comes is left out", () => {
+  assert.equal(read(md("Following players **are not allowed** to participate:")).length, 0);
+});
+
+test("what the venue sells is not a rule", () => {
+  assert.equal(read(md("Venue sells food, drinks, and alcohol (Must be 21+ and have ID).")).length, 0);
+});

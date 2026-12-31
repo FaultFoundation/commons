@@ -339,3 +339,18 @@ test("a format does not end on the title of the next part", () => {
   assert.doesNotMatch(text, /Where/);
   assert.match(text, /No Wobbling/);
 });
+
+test("a line that announces requirements has its list", () => {
+  const text = all(read(md("Here are the requirements to enter, if you do not fulfil the criteria **you will be removed from the bracket**\n\n* You are a player from the EU\n* You have a **LAN cable** and a solid connection\n* You must join the Discord\n\nAll the sets until top 5 will be **Best of 3**.")));
+  assert.match(text, /player from the EU[\s\S]*LAN cable[\s\S]*Best of 3/);
+});
+
+test("the winner's choice keeps the sentence before it", () => {
+  const text = all(rulesFromAbout([...page(md("## Le choix des gentlemen stages se fait après le premier pierre-feuille-ciseaux. Le gagnant choisit un stage à rajouter à la liste, puis le perdant fait de même. Les stages sélectionnés restent les mêmes pour la durée du BO.")), { title: "Règlement", titleFrom: "box", columns: [[]] }], null).sections);
+  assert.match(text, /gentlemen stages[\s\S]*gagnant choisit/);
+});
+
+test("talk under a format is not shown as the format", () => {
+  const text = all(read(md("Formato: Singles - Doble eliminación\n\nYa seas un competidor buscando dejar tu huella o un fanático listo para vibrar con cada stock, este torneo será una experiencia inolvidable. ¡Demuestra tu habilidad, representa tu ciudad y conviértete en leyenda!")));
+  assert.doesNotMatch(text, /inolvidable/);
+});

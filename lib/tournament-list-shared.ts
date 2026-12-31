@@ -13,6 +13,7 @@
 // (lib/tournament-list-client.ts).
 
 import type { TournamentListEntry } from "@/components/dashboard/tournaments/TournamentList";
+import { firstBanner } from "@/lib/banner-art";
 import {
   EMPTY_FILTERS,
   asDiscoveryFilters,
@@ -477,7 +478,7 @@ export function collapseLeagues(
     tiles.set(id, {
       ...lead,
       name,
-      bannerUrl: lead.bannerUrl ?? members.find((t) => t.bannerUrl)?.bannerUrl ?? null,
+      bannerUrl: firstBanner([lead, ...members]),
       entrantCount: 0,
       league: {
         id,

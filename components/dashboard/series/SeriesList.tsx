@@ -6,6 +6,7 @@ import { useCallback, useMemo, useState } from "react";
 import { GameLogo } from "@/components/brand/GameLogo";
 import { CardRow } from "@/components/dashboard/series/CardRow";
 import { SourceLogo, sourceKey, type TournamentSource } from "@/components/brand/SourceLogo";
+import { firstBanner } from "@/lib/banner-art";
 import { TournamentBannerImage as BannerImage } from "@/components/dashboard/tournaments/TournamentBannerImage";
 import {
   DiscoveryFilters,
@@ -225,7 +226,7 @@ export function SeriesList({
           isLeague,
           kind: isLeague ? ("League" as const) : ("Series" as const),
           range: dateRange(g.events),
-          banner: g.events.find((t) => t.bannerUrl)?.bannerUrl ?? null,
+          banner: firstBanner(g.events),
           sources: seriesSources(g.events),
           games: seriesGames(g.events),
         };
@@ -323,7 +324,7 @@ export function SeriesList({
           kind: "Circuit" as const,
           leagues: new Set(g.events.map((t) => t.discovery?.seriesId).filter(Boolean)).size,
           range: dateRange(g.events),
-          banner: g.events.find((t) => t.bannerUrl)?.bannerUrl ?? null,
+          banner: firstBanner(g.events),
           sources: seriesSources(g.events),
           games: seriesGames(g.events),
         }];

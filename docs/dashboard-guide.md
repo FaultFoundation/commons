@@ -1829,6 +1829,15 @@ ground, in one of the patterns and colors listed in `lib/default-art.ts`.
 - **Every color is as bright as the blue** (owner, 2026-12-30), so white
   text and the status tags read the same on all of them. A new color has to
   match; `scripts/default-art.test.mjs` checks it.
+- **A logo or an organizer's picture never stands in for a banner** (owner,
+  2026-12-31). `lib/banner-art.ts` decides, and `TournamentBannerImage` applies
+  it everywhere: FACEIT addresses say what the picture is, and a square
+  picture from start.gg or FACEIT is a logo (every real banner sampled was
+  wider or a poster). start.gg addresses say nothing, so that check needs the
+  picture loaded, and a slow connection can show the logo for a moment.
+  LeagueOS league art and our own uploads are always kept, and an organizer's
+  page keeps the organizer's own banner (`ownBanner`). Stored data is
+  unchanged.
 - A banner picture that fails to load falls back to the same art, except on a
   Commons-run tournament's page, where the banner is a CSS background and
   falls back to the brand gradient.

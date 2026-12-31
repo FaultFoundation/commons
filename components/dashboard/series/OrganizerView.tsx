@@ -124,7 +124,7 @@ export function OrganizerView({
       <div className="ff-tview ff-organizer">
         <section className="ff-orghero">
           <div className="ff-orghero__banner">
-            <TournamentBannerImage url={bannerUrl} lookId={lookId} className="ff-orghero__art" eager />
+            <TournamentBannerImage url={bannerUrl} lookId={lookId} className="ff-orghero__art" eager ownBanner />
           </div>
           <div className="ff-orghero__row">
             {logoUrl ? (

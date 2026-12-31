@@ -9,6 +9,7 @@ import {
   SOURCE_LABELS,
   formatDateRange,
 } from "@/components/dashboard/tournaments/tournament-view-shared";
+import { firstBanner } from "@/lib/banner-art";
 import { profilePath } from "@/lib/discovery-shared";
 import { getLeagueMoney, getLeagueRecord, getOrganizerRecord } from "@/lib/league";
 import { organizerUsersPath } from "@/lib/discovery-shared";
@@ -343,7 +344,7 @@ export async function ProfilePage({
       statusLive={lifecycle.statusLive}
       // The league's own art where its record has some; else the newest
       // tournament's banner, as the Series tab's card shows it.
-      bannerUrl={record?.bannerUrl ?? tournaments.find((t) => t.bannerUrl)?.bannerUrl ?? null}
+      bannerUrl={record?.bannerUrl ?? firstBanner(tournaments)}
       lookId={profile.id}
       stats={stats}
       platform={

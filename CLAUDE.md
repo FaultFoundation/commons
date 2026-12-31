@@ -2009,8 +2009,9 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     (`rules/<hash>`, served by `/api/avatars/`), because a Google Doc's and a
     Word file's have no address, Google's web addresses stop working within
     hours, and about one web picture in ten will not load on another site.
-    Only PNG, JPEG, GIF, WebP and AVIF by their first bytes, never SVG. One its
-    site will not give is left out; one past the size limits loads from its own
+    Only PNG, JPEG, GIF, WebP and AVIF by their first bytes, never SVG. One that is
+    not there is left out, one whose site fails is asked for again on the next
+    visit; one past the size limits loads from its own
     address through `outboundImage`. **Pictures of the site and not of the
     rules are left out** (`isFurniture`, web-page.ts): adverts, buttons,
     avatars, backdrops, icons by their real size unless they are named or stand

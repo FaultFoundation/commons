@@ -73,7 +73,7 @@ export function publishedDoc(page: string): { text: string; pictures: Pictures; 
         continue;
       }
       if (name === "br") runs.push({ text: "\n" });
-      else if (name === "img") runs.push({ text: pictures.at(attribute(event.attrs, "src"), "https://docs.google.com/", attribute(event.attrs, "alt") ?? "", widthOf(null, attribute(event.attrs, "style"))) });
+      else if (name === "img") runs.push({ text: pictures.at(attribute(event.attrs, "src"), "https://docs.google.com/", attribute(event.attrs, "alt") ?? "", widthOf(null, attribute(event.attrs, "style")), true) });
       else if (name === "hr") {
         flush();
         out.push("", "---", "");

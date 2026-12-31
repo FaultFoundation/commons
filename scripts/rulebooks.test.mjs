@@ -30,7 +30,7 @@ function loader(mocks = {}, globals = {}) {
     runInNewContext(
       code,
       {
-        exports, require: load, Date, URL, URLSearchParams, Request, Response, Headers, AbortSignal, TextDecoder, TextEncoder, Uint8Array, ArrayBuffer, DataView,
+        exports, require: load, Date, URL, URLSearchParams, Request, Response, Headers, AbortController, AbortSignal, TextDecoder, TextEncoder, Uint8Array, ArrayBuffer, DataView,
         Blob, DecompressionStream, ReadableStream, crypto, atob, setTimeout, clearTimeout, Error, console: { ...console, error() {} }, ...globals,
       },
       { filename: path },
@@ -155,7 +155,7 @@ test("a page's pictures are copied; one its site will not give, or that is no pi
   const answers = {
     "https://example.org/rules": () => new Response(sitePage(`<h1>Rules</h1><p>${LONG}</p><img src="/a.png"><p>${LONG}</p><img src="/gone.png"><img src="/page.png"><img src="/away.png"><img src="http://127.0.0.1/x.png">`), { headers: { "content-type": "text/html" } }),
     "https://example.org/a.png": () => new Response(PNG),
-    "https://example.org/gone.png": () => new Response("", { status: 403 }),
+    "https://example.org/gone.png": () => new Response("", { status: 404 }),
     "https://example.org/page.png": () => new Response("<svg onload=alert(1)>", { headers: { "content-type": "image/png" } }),
     "https://example.org/away.png": () => new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest" } }),
   };
@@ -477,6 +477,24 @@ test("a page's adverts, logos, buttons and icons are no rules pictures; its scre
     '<img src="/game_banner.jpg">', '<img alt="Rainmaker" width="33" src="/RM.avif">', '<table><tr><td><img width="40" src="/pits.gif"></td><td>Start from the pit lane.</td></tr></table>',
   ]) assert.equal(pictures(html).length, 1, html);
   assert.equal(pictures(["a", "b", "c", "d", "e"].map((name) => `<img class="game" src="/${name}.png">`).join("") + '<img class="game" src="/kof-logo.png">').length, 6);
+  assert.equal(pictures('<img alt="Tekken 8 Logo" src="/t8.webp"><h3>Tekken 8</h3><p>Best of three.</p>').length, 1);
+});
+
+test("a picture its site fails to give is asked for again on the next visit; one that is not there is not", async () => {
+  const png = Buffer.alloc(64); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); png.writeUInt32BE(600, 16); png.writeUInt32BE(400, 20);
+  let answer = () => new Response("", { status: 503 });
+  const page = () => new Response(sitePage(`<h1>Rules</h1><p>${LONG}</p><img src="/a.png"><p>${LONG}</p>`), { headers: { "content-type": "text/html" } });
+  const { readRulebook } = loader({}, { fetch: async (url) => (url.endsWith(".png") ? answer() : page()) })("@/lib/rulebooks/read");
+  const id = "file:https://example.org/rules";
+  const first = await readRulebook(id);
+  assert.equal(first.files.length, 0);
+  answer = () => new Response(png);
+  const second = await readRulebook(id, { fingerprint: first.fingerprint, etag: first.etag });
+  assert.equal(second.files.length, 1);
+  assert.equal((await readRulebook(id, { fingerprint: second.fingerprint, etag: second.etag })).status, "same");
+  answer = () => new Response("", { status: 404 });
+  const gone = await readRulebook(id);
+  assert.equal((await readRulebook(id, { fingerprint: gone.fingerprint, etag: gone.etag })).status, "same");
 });
 
 test("a small icon is dropped once its size is known", async () => {

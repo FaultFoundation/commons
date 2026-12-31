@@ -445,6 +445,14 @@ function write(part: Node, base: string): Written {
   // Counted once, and only for a page that has a logo.
   let kinds: Map<string, number> | null = null;
   const series = (kind: string) => (kinds ??= kindsOfPictures(part)).get(kind) ?? 0;
+  // "Street Fighter 6 Logo" over the part headed "Street Fighter 6".
+  let headed: Set<string> | null = null;
+  const heads = (alt: string) => {
+    const name = LOGO.test(alt) ? plain(alt.replace(LOGO, "")) : "";
+    if (name.length < 3) return false;
+    headed ??= new Set(find(part, (inner) => /^h[2-6]$/.test(inner.name)).map((inner) => plain(textOf(inner))));
+    return headed.has(name);
+  };
 
   const flush = () => {
     const line = runsToMarkdown(runs, heading > 0)
@@ -501,7 +509,7 @@ function write(part: Node, base: string): Written {
         if (alt && alt.length <= 8 && /^\p{Extended_Pictographic}/u.test(alt)) runs.push({ ...style, text: alt });
         else if (!backdrop) {
           const small = !style.href && (/\p{L}{3}/u.test(alt) || cell !== null || (/^(?:p|li|dd|dt)$/.test(node.name) && node.words > 0));
-          if (!isFurniture(attrs, alt, style.href ?? null, series, small))
+          if ((!style.href && heads(alt)) || !isFurniture(attrs, alt, style.href ?? null, series, small))
             runs.push({ text: pictures.at(sourceOf(node, attrs), base, alt, widthOf(attribute(attrs, "width"), attribute(attrs, "style")), small) });
         }
         continue;
@@ -625,7 +633,7 @@ function write(part: Node, base: string): Written {
 }
 
 const LOGO = /\b(?:logos?|logotipo)\b/iu;
-const FURNITURE = /\b(?:sponsors?|partners?|patrocinador(?:es)?|adverts?|advertisement|banner|avatars?|author|gravatar|icons?|favicon|spacer|loader|loading|smil(?:ey|ies?)|emoji|buttons?|badges?|background|backdrop|fallback|placeholder|arrows?|creative commons|powere?d[ -]?by)\b/iu;
+const FURNITURE = /\b(?:sponsors?|partners?|patrocinador(?:es)?|adverts?|advertisement|banner|avatars?|author|gravatar|icons?|favicon|spacer|loader|loading|smil(?:ey|ies?)|emoji|buttons?|badges?|background|backdrop|fallback|placeholder|arrows?|\w*(?:left|right) ?corner|pdf|administrador|administrator|creative commons|powere?d[ -]?by)\b/iu;
 /** Short words that the random letters of a file's name hold too. */
 const IN_CLASS = /\b(?:ads?|btn|bg|header|footer)\b/iu;
 

@@ -24,6 +24,7 @@ export const READER_VERSION = 3;
 const TIMEOUT_MS = 12_000;
 /** For all of a document's pictures together, after its text. */
 const PICTURES_MS = 10_000;
+const ANSWER_MS = 5_000;
 /** How long Google may take over a document's web page: only the pictures its
     markdown lacks come from there. */
 const PAGE_MS = 14_000;
@@ -108,16 +109,19 @@ async function open(id: string, etag: string | null, signal: AbortSignal): Promi
 const INSIDE = /(?:^|\.)(?:internal|intranet|local|localhost|localdomain|lan|home|corp|arpa|(?:nip|sslip|xip)\.io)\.?$/i;
 
 /** A picture's bytes, by the same rules for where a read may go. */
-async function pictureAt(address: string, most: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | "later" | null> {
+async function pictureAt(address: string, most: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | "later" | "failed" | null> {
   let url = address;
   for (let hop = 0; hop <= 3; hop += 1) {
     if (!outboundHost(url) || !outboundLink(url) || INSIDE.test(new URL(url).hostname)) return null;
     const headers = { "User-Agent": "Mozilla/5.0 (compatible; RulesReader/1.0)", Accept: "image/png,image/jpeg,image/webp,image/gif,*/*;q=0.1" };
     let response: Response;
     try {
-      response = await fetch(url, { redirect: "manual", signal, headers });
+      // Only the wait for an answer is held to ANSWER_MS, not the picture itself.
+      const answer = new AbortController();
+      const wait = setTimeout(() => answer.abort(), ANSWER_MS);
+      response = await fetch(url, { redirect: "manual", signal: AbortSignal.any([signal, answer.signal]), headers }).finally(() => clearTimeout(wait));
     } catch {
-      return signal.aborted ? "later" : null;
+      return signal.aborted ? "later" : "failed";
     }
     if (response.status === 525 && url.startsWith("https:")) {
       await response.body?.cancel();
@@ -126,7 +130,8 @@ async function pictureAt(address: string, most: number, signal: AbortSignal): Pr
     if (response.ok) return bytesOf(response, most).catch(() => "later" as const);
     await response.body?.cancel();
     const location = response.status > 300 && response.status < 400 && response.headers.get("location");
-    if (!location) return null;
+    // Not there, or not this time.
+    if (!location) return response.status === 404 || response.status === 410 ? null : "failed";
     url = new URL(location, url).href;
   }
   return null;
@@ -312,6 +317,7 @@ export async function readRulebook(
     const pictureSignal = AbortSignal.timeout(PICTURES_MS);
     const before = made.text;
     made.text = await made.pictures.copy(before, (address, most) => pictureAt(address, most, pictureSignal));
+    if (made.pictures.failed) partial = true;
     // A picture that told two parts apart turned out to be none.
     if (made.text !== before && untold(made.text)) throw new ReadFailure("not_document");
     if (!/[\p{L}\ufdd0]/u.test(made.text)) throw new ReadFailure("no_text");

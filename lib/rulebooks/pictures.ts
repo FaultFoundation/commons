@@ -78,6 +78,8 @@ const isIcon = (width: number, height: number) => Math.min(width, height) < 50 |
 export class Pictures {
   private readonly all: Picture[] = [];
   private size = 0;
+  /** Whether a picture is missing that another try may bring. */
+  failed = false;
 
   get count(): number {
     return this.all.length;
@@ -88,6 +90,9 @@ export class Pictures {
       `small` that it says something at any size (a flag beside its meaning). */
   at(address: string | null | undefined, base: string, alt = "", width: number | null = null, small = false): string {
     if (!address?.trim()) return "";
+    // Written out in the page itself.
+    const written = /^data:image\/[\w.+-]{1,20};base64,/.exec(address);
+    if (written) return this.all.length < MAX_PICTURES ? this.inside(fromBase64(address.slice(written[0].length)), alt, width) : "";
     try {
       const url = new URL(address.trim(), base);
       if (url.protocol !== "https:" && url.protocol !== "http:") return "";
@@ -147,13 +152,19 @@ export class Pictures {
 
   /** Copies the pictures the text still has from the web, and answers with the
       text without those that are none. `read` gives a picture's bytes, null
-      when its site does not, or "later" when it is too large or slow. */
-  async copy(text: string, read: (address: string, most: number) => Promise<Uint8Array<ArrayBuffer> | "later" | null>): Promise<string> {
+      when it is not there, "later" when it is too large or slow, or "failed"
+      when its site did not answer this time. */
+  async copy(text: string, read: (address: string, most: number) => Promise<Uint8Array<ArrayBuffer> | "later" | "failed" | null>): Promise<string> {
     const wanted = this.all.filter((picture, i) => picture.address && text.includes(this.markOf(i))).slice(0, MAX_COPIES);
     const next = async (): Promise<void> => {
       for (let picture = wanted.shift(); picture; picture = wanted.shift()) {
-        const bytes = await read(picture.address!, MAX_PICTURE).catch(() => null);
+        const bytes = await read(picture.address!, MAX_PICTURE).catch(() => "failed" as const);
         if (bytes === "later") continue;
+        if (bytes === "failed") {
+          this.failed = true;
+          picture.gone = true;
+          continue;
+        }
         const size = bytes && sizeOf(bytes);
         if (!bytes || !pictureType(bytes) || (size && (picture.small ? Math.min(...size) < 12 : isIcon(...size)))) {
           picture.named = bytes !== null && !size;
@@ -168,7 +179,16 @@ export class Pictures {
     await Promise.all(Array.from({ length: AT_ONCE }, next));
     // In place of a small one of a kind not kept here stands what it is called.
     const gone = new Map(this.all.flatMap((picture, i) => (picture.gone ? [[this.markOf(i), picture.named && picture.small && /\p{L}{3}/u.test(picture.alt) && picture.alt.length <= 40 && !/\.\w{3,4}$/.test(picture.alt) ? ` ${picture.alt.replace(/[[\]()|\\*_`<>\s]+/g, " ").trim()} ` : ""] as const] : [])));
-    const left = text.replace(MARK, (mark) => gone.get(mark) ?? mark);
+    const words = (part: string) => ` ${part.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+    let titles: string[] | null = null;
+    const left = text.replace(MARK, (mark, _digits, at: number) => {
+      const name = gone.get(mark) ?? mark;
+      if (!name || name === mark) return name;
+      // Not where the line says it already, nor one that repeats a heading.
+      const line = text.slice(text.lastIndexOf("\n", at) + 1, (text.indexOf("\n", at) + 1 || text.length + 1) - 1);
+      titles ??= (text.match(/^#{1,6} .+$/gm) ?? []).map(words).filter((title) => title.length > 6);
+      return words(line).includes(words(name)) || titles.some((title) => words(name).includes(title)) ? "" : name;
+    });
     return left === text ? text : tidy(left.replace(/^#{1,6} *$/gm, ""));
   }
 

@@ -6,7 +6,7 @@ import { useZoomPanPinch, type ReactZoomPanPinchRef } from "react-zoom-pan-pinch
 export type View = { scale: number; x: number; y: number };
 export type PanZoomControls = { zoomIn(): void; zoomOut(): void; fit(): void };
 
-const MAX_SCALE = 2;
+const MAX_SCALE = 32;
 /** Shares of the current size: per pixel of wheel, and per button or key. */
 const WHEEL_STEP = 0.002;
 const BUTTON_STEP = 0.3;
@@ -33,9 +33,11 @@ export default function PanZoomEngine({
     initialScale: from.scale,
     initialPositionX: from.x,
     initialPositionY: from.y,
-    minScale: Math.min(fitScale, from.scale),
+    minScale: Math.min(0.01, fitScale, from.scale),
     maxScale: MAX_SCALE,
-    centerZoomedOut: true,
+    limitToBounds: false,
+    disablePadding: true,
+    centerZoomedOut: false,
     keyboard: { disabled: false, panStep: 80, zoomStep: from.scale * BUTTON_STEP },
     doubleClick: { step: 0.5 },
     // The library adds the same amount per step at any size, which from a
@@ -46,8 +48,8 @@ export default function PanZoomEngine({
       ref.instance.setup.wheel.step = state.scale * WHEEL_STEP;
       ref.instance.setup.keyboard.zoomStep = state.scale * BUTTON_STEP;
     },
-    // A flick at full strength crossed the whole bracket.
-    velocityAnimation: { sensitivityTouch: 0.4, sensitivityMouse: 0.4 },
+    // With no pan bounds, momentum can fling the entire graph off screen.
+    velocityAnimation: { disabled: true },
     onInit: (ref: ReactZoomPanPinchRef) => {
       onReady({
         zoomIn: () => void ref.zoomIn(ref.instance.state.scale * BUTTON_STEP),
@@ -76,7 +78,7 @@ export default function PanZoomEngine({
   useEffect(() => {
     instance.current.update({
       ...instance.current.props,
-      minScale: Math.min(fitScale, from.scale),
+      minScale: Math.min(0.01, fitScale, from.scale),
     });
   }, [instance, fitScale, from.scale]);
 

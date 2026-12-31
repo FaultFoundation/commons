@@ -1970,8 +1970,7 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     page is drawn again only when the saved text is now different.
   - **One row per document** (`linked_rulebooks`, website-sql), read at most
     once in 30 seconds however many visitors or tournaments ask (a lease in
-    the row). **A failed read keeps the last good text** and the tab says when
-    it last matched. A document never read stays the link it was.
+    the row). **A failed read keeps the last good text.** A document never read stays the link it was.
   - **Which documents** is one pure function, `ruleDocuments`
     (lib/rulebooks/tournament-rules.ts), used by the page and by the route, so
     the route can only read what a stored tournament names. The request never
@@ -1991,8 +1990,8 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     **When unsure it gives nothing and the link stays**: the page must be
     named for rules, else only its parts headed as rules are taken, and only
     if nothing left out looks like rules (half a rulebook reads as the whole
-    of it); there must be real sentences; and a page whose parts are told
-    apart only by pictures stays a link, as does a "rules" address that
+    of it); there must be real sentences; and a page whose parts nothing tells
+    apart stays a link, as does a "rules" address that
     opens a page with nothing a rule would say. A page's
     saved copy is compared by its text, since its bytes differ every visit.
   - **Some sites answer our domain's `fetch` with 525** (github.com,
@@ -2004,8 +2003,20 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   - **No handling for one organizer or site** (owner, 2026-12-30). A rule here is about
     a kind of file. Raise `READER_VERSION` (read.ts) when a reader's output
     changes, or saved copies keep the old text until their file changes.
-  - Not carried over: pictures (the tab says so), and multi-level numbers
-    ("1.1", "a.") in Google Docs, which come as nested 1, 2, 3.
+  - **Pictures stand where they stood** (owner, 2026-12-30: "I want to show
+    the photos on our site too"; [pictures.ts](lib/rulebooks/pictures.ts)).
+    Their bytes are kept in the `AVATARS` bucket under their own hash
+    (`rules/<hash>`, served by `/api/avatars/`), because a Google Doc's and a
+    Word file's have no address, Google's web addresses stop working within
+    hours, and about one web picture in ten will not load on another site.
+    Only PNG, JPEG, GIF and WebP by their first bytes, never SVG. One that
+    cannot be copied loads from its own address through `outboundImage`.
+    While a page is read a picture is one mark in the text, so the trimming
+    rules see words only. A link straight to a picture shows the picture.
+    A PDF's pictures are not read.
+  - No notes above the text, and every link on the tab is the brand yellow
+    (owner, 2026-12-30).
+  - Multi-level numbers ("1.1", "a.") in Google Docs come as nested 1, 2, 3.
 - **The Rules tab on a FACEIT tournament says "Check on FACEIT"** only while
   its rules document has not been read. The keyed API has no rules text
   (`/rules/{rules_id}` is 404; checked 2026-12-25).

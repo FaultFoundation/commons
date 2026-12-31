@@ -2,6 +2,7 @@ import { inArray, sql } from "drizzle-orm";
 
 import { linkedRulebooks } from "@/db/schema";
 import { getDb } from "@/lib/db";
+import { putRulePicture } from "@/lib/avatars";
 import { readRulebook } from "@/lib/rulebooks/read";
 
 // The saved copies of linked rules documents (website-sql `linked_rulebooks`),
@@ -72,13 +73,13 @@ export async function savedRulebooks(ids: readonly string[]): Promise<Map<string
 }
 
 /** One short text for what a page shows of these documents: it changes when a
-    document's text does, or when a document stops or starts being readable. */
+    document's text does. */
 export function rulebooksVersion(ids: readonly string[], saved: ReadonlyMap<string, SavedRulebook>): string {
   return [...ids]
     .sort()
     .map((id) => {
       const row = saved.get(id);
-      return row?.text ? `${row.changedAt ?? 0}${row.failing ? "!" : ""}` : "-";
+      return row?.text ? String(row.changedAt ?? 0) : "-";
     })
     .join(".");
 }
@@ -140,6 +141,8 @@ async function checkOne(row: { id: string; body: string | null; fingerprint: str
             ...(read.text === row.body ? {} : { changedAt: at }),
           };
   try {
+    // The pictures first: a saved text never names one that is not there.
+    if (read.status === "text") for (const file of read.files) await putRulePicture(file);
     await getDb()
       .update(linkedRulebooks)
       .set({ ...found, checkedAt: at, leaseUntil: null })

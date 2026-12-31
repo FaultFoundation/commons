@@ -1,4 +1,5 @@
 import { attribute, decode, readMarkup } from "@/lib/rulebooks/markup";
+import { hasPicture, joined, lastPicture, Pictures, unjoined, widthOf, withoutPictures } from "@/lib/rulebooks/pictures";
 import { runsToMarkdown, tableToMarkdown, tidy, type Run } from "@/lib/rulebooks/runs";
 
 // The rules on an ordinary web page. A page is mostly not rules: menus,
@@ -332,7 +333,7 @@ function clear(node: Node, page: number, core: Node, inside = false, within = no
     if (!within && (kid.accounts ?? 0) >= 3 && own(kid) < page / 10 && !RULES_TOPIC.test(startOf(kid, 2000))) return false;
     if (name === "form" && kid.words < page / 3) return false;
     // Every message a sign-in can end with, kept in the page unseen.
-    if (kid.notices! >= 3 && own(kid) < page / 2 && kid !== core && (startOf(kid, 3000).match(/\b(?:sign(?:ed)?|log(?:ged)?)[ -]?in\b|\baccounts?\b/gi)?.length ?? 0) >= 4) return false;
+    if (kid.notices! >= 3 && own(kid) < page / 2 && kid !== core && /\b(?:password|username|facebook|google)\b/i.test(startOf(kid, 3000)) && (startOf(kid, 3000).match(/\b(?:sign(?:ed)?|log(?:ged)?)[ -]?in\b|\baccounts?\b/gi)?.length ?? 0) >= 4) return false;
     const names = `${attribute(attrs, "class") ?? ""} ${attribute(attrs, "id") ?? ""}`;
     const speaks = within && own(kid) * 2 > kid.words;
     if (kid.words < page / 3 && (FURNITURE_NAME.test(names) || (MAYBE_NAME.test(names) && !speaks) || (NOTE_NAME.test(names) && !speaks && !(state.after && own(kid) >= 60 && own(kid) * 2 > kid.words)))) return false;
@@ -426,7 +427,7 @@ const MAX_LISTS = 8;
 /** Written text stops here; a page this long is a trick, not rules. */
 const MAX_WRITTEN = 1_500_000;
 
-type Written = { text: string; pictures: number };
+type Written = { text: string; pictures: Pictures };
 
 function write(part: Node, base: string): Written {
   const out: string[] = [];
@@ -440,7 +441,7 @@ function write(part: Node, base: string): Written {
   /** The mark of the item being written, then spaces of its width. */
   let item: string | null = null;
   let cell: string[] | null = null;
-  let pictures = 0;
+  const pictures = new Pictures();
 
   const flush = () => {
     const line = runsToMarkdown(runs, heading > 0)
@@ -487,7 +488,7 @@ function write(part: Node, base: string): Written {
         const alt = attribute(attrs, "alt")?.trim() ?? "";
         // An emoji drawn as a picture is the emoji.
         if (alt && alt.length <= 8 && /^\p{Extended_Pictographic}/u.test(alt)) runs.push({ ...style, text: alt });
-        else pictures += 1;
+        else runs.push({ text: pictures.at(sourceOf(node, attrs), base, alt, widthOf(attribute(attrs, "width"), attribute(attrs, "style"))) });
         continue;
       }
       if (name === "hr") {
@@ -608,6 +609,22 @@ function write(part: Node, base: string): Written {
   return { text: tidy(out.join("\n")), pictures };
 }
 
+/** Where a picture is. Many pages name it elsewhere until it is scrolled to,
+    with a blank one in its place. */
+function sourceOf(parent: Node, attrs: string): string | null {
+  if ([attribute(attrs, "width"), attribute(attrs, "height")].some((side) => /^[0-3](?:px)?$/.test(side ?? ""))) return null;
+  const first = (set: string | null | undefined) => set?.trim().split(/\s+/)[0] ?? null;
+  const other = parent.name === "picture" ? parent.kids.find((kid): kid is Node => typeof kid !== "string" && kid.name === "source") : undefined;
+  return (
+    [
+      ...["data-src", "data-lazy-src", "data-original"].map((name) => attribute(attrs, name)),
+      attribute(attrs, "src"),
+      ...["data-srcset", "data-lazy-srcset", "srcset"].map((name) => first(attribute(attrs, name))),
+      first(other && (attribute(other.attrs, "srcset") ?? attribute(other.attrs, "data-srcset"))),
+    ].find((address) => address && !/^(?:data|blob|about):/i.test(address.trim())) ?? null
+  );
+}
+
 /** The text without a "more from us" end (two or more lines in a row that are
     each only a link to the same site, and the headings over them), and without
     the owner's line some pages carry at the top or the bottom. */
@@ -615,33 +632,42 @@ function withoutMore(text: string, address: string): string {
   const host = new URL(address).host;
   // The same line again and again is a moving banner.
   const blocks = text.split("\n\n").filter((block, i, all) => !/\p{L}{4}/u.test(block) || !((block === all[i - 1] && block === all[i - 2]) || (block === all[i - 1] && block === all[i + 1])));
-  const owners = (block: string | undefined) => block !== undefined && block.length < 400 && block.split("\n")[0].length < 200 && /^\W*(?:©|\(c\)|copyright\b|all rights reserved(?! (?:by|to) the)|all material copyright|sponsored(?: message)?\W*$|advertisement\W*$)/i.test(block.split("\n")[0]);
+  const owners = (whole: string | undefined, block = withoutPictures(whole ?? "").trim()) => block !== "" && block.length < 400 && block.split("\n")[0].length < 200 && /^\W*(?:©|\(c\)|copyright\b|all rights reserved(?! (?:by|to) the)|all material copyright|sponsored(?: message)?\W*$|advertisement\W*$)/i.test(block.split("\n")[0]);
   while (owners(blocks[0])) blocks.shift();
   while (owners(blocks[blocks.length - 1])) blocks.pop();
   let end = blocks.length;
   let links = 0;
   while (end > 0) {
-    const block = blocks[end - 1].trim();
+    const block = withoutPictures(blocks[end - 1]).trim();
     const inside = [...block.matchAll(/\[(?:[^\]\\]|\\.)*\]\((https?:\/\/[^\s)]+)\)/g)];
     // Nothing but links to the site's own pages, and it is no list.
     const menu = inside.length > 0 && !/^(?:[-+] |\d)/.test(block) && inside.every((link) => new URL(link[1]).host === host) && !weight(inside.reduce((rest, link) => rest.replace(link[0], ""), block));
     if (menu) links += inside.length;
-    else if (!(links && /^#{1,6} [^\n]*$/.test(blocks[end - 1].trim()))) break;
+    else if (!(links && /^#{1,6} [^\n]*$/.test(block))) break;
     end -= 1;
   }
   // A list of the rules of each game is no menu, unless it is the site's
   // other articles, each with its "read more".
-  if (links >= 2 && (blocks.slice(end).some((block) => READ_MORE.test(block)) || !blocks.slice(end).some((block) => IS_RULES.test(block)))) blocks.length = end;
+  if (links >= 2 && ((blocks.slice(end).some((block) => READ_MORE.test(block)) && blocks.slice(end).some((block) => /^#{1,6} \**\[/.test(block) && !IS_RULES.test(block))) || !blocks.slice(end).some((block) => IS_RULES.test(block)))) blocks.length = end;
   postEnd(blocks);
   // A heading with nothing left under it says something is missing.
-  while (blocks.length > 1 && /^#{1,6} [^\n]*$/.test(blocks[blocks.length - 1].trim())) blocks.pop();
+  // One over nothing but the logos of sponsors goes with them.
+  const bare = (block: string) => /^#{1,6} [^\n]*$/.test(block) && (!hasPicture(block) || /sponsor|partner|partenaire|patrocin/i.test(block));
+  while (blocks.length > 1 && bare(blocks[blocks.length - 1].trim())) blocks.pop();
+  // Titles over pictures with bare titles between them are tiles (events,
+  // products), not parts of the rules; one over deeper ones is their part.
+  const level = (block: string) => /^(#{1,6}) [^\n]*$/.exec(withoutPictures(block).trim())?.[1].length ?? 0;
+  let tiles = blocks.length;
+  while (tiles > 1 && level(blocks[tiles - 1])) tiles -= 1;
+  const empty = blocks.slice(tiles).filter((block, i, all) => !hasPicture(block) && !(all[i + 1] && level(all[i + 1]) > level(block)));
+  if (empty.length >= 2) blocks.length = tiles;
   return blocks.join("\n\n");
 }
 
 const READ_MORE = /^\**\[(?:read (?:more|article|on)|continue reading|weiterlesen|mehr lesen|lire la suite|leer más|seguir leyendo|leia mais|leggi tutto|czytaj (?:więcej|dalej)|lees meer|læs mere|les mer|läs mer|читать далее)\W*\]\(/iu;
 /** A page's way to sign in or to answer a post. */
 const SIGN_IN = /^\**\[(?:[^\]\\]|\\.)*\]\(https?:\/\/[^\s)]*\/(?:login|log-in|signin|sign-in|posting|reply)\b[^\s)]*\)\**$/i;
-const MORE = /^\W*(?:similar topics|related (?:posts|articles)|you (?:may|might) also like|sujets similaires|articles similaires|temas similares|entradas relacionadas|artículos relacionados|ähnliche (?:themen|beiträge)|verwandte beiträge|tópicos semelhantes|posts relacionados|argomenti simili|articoli correlati|podobne tematy|powiązane|похожие темы|(?:our |nuestros |nossos |unsere |nos |i nostri )?(?:partners|partner|sponsors|sponsoren|patrocinadores|partenaires))[\s*:]*$/iu;
+const MORE = /^\W*(?:similar topics|related (?:posts|articles)|you (?:may|might) also like|sujets similaires|articles similaires|temas similares|entradas relacionadas|artículos relacionados|ähnliche (?:themen|beiträge)|verwandte beiträge|tópicos semelhantes|posts relacionados|argomenti simili|articoli correlati|podobne tematy|powiązane|похожие темы)[\s*:]*$/iu;
 
 /** What forums and blogs put under each post: "similar topics", more posts,
     what a visitor may do. */
@@ -649,12 +675,13 @@ function postEnd(blocks: string[]): void {
   const from = Math.max(1, Math.floor(blocks.length * 0.4));
   let at = blocks.findIndex((block, i) => i >= from && MORE.test(block.trim().split("\n")[0]));
   if (at < 1) return;
+  // Up to the next part of the page's own; a link's title is another post.
+  const next = blocks.findIndex((block, i) => i > at && (/^#{1,6} (?!\**\[)/.test(block) || (/^\*\*[^*\n]+\*\*$/.test(block.trim()) && !/:\W*$/.test(block))) && !MORE.test(block.trim()));
+  const end = next < 0 ? blocks.length : next;
   const read = (part: string[]) => part.join("\n").replace(/\]\([^)\s]*\)/g, "]");
-  const tail = read(blocks.slice(at));
-  // "Sponsors" over something a rule would say is a part of the rules.
-  if (tail.length >= read(blocks).length * 0.3 || blocks.slice(at).some((block) => NUMBERED.test(block)) || (/sponsor|partner|partenaire|patrocin/i.test(blocks[at].split("\n")[0]) && RULES_TOPIC.test(tail.replace(/\[(?:[^\]\\]|\\.)*\]/g, "")))) return;
-  while (at > 1 && SIGN_IN.test(blocks[at - 1].trim())) at -= 1;
-  blocks.length = at;
+  if (read(blocks.slice(at, end)).length >= read(blocks).length * 0.3 || blocks.slice(at, end).some((block) => NUMBERED.test(block))) return;
+  while (at > 1 && SIGN_IN.test(withoutPictures(blocks[at - 1]).trim())) at -= 1;
+  blocks.splice(at, end - at);
 }
 
 /** Without the links that stand above the title the rules are under: news,
@@ -672,9 +699,11 @@ function fromTitle(text: string, title: string): string {
     const rest = weight(block.replace(/\[(?:[^\]\\]|\\.)*\]\([^)]*\)/g, ""));
     return /\]\(/.test(block) && !IS_RULES.test(block) && rest * 5 < weight(block.replace(/\]\([^)]*\)/g, ""));
   };
-  const kept = blocks.slice(0, at).filter((block) => !links(block));
-  // A label or a site's news heading left with nothing under it.
-  if (kept.length < at && kept.every((block) => weight(block) < 12 && !/\d/.test(block))) kept.length = 0;
+  // One link by itself may be what the rules ask ("Discord is required").
+  const above = blocks.slice(0, at);
+  if (above.filter(links).reduce((sum, block) => sum + (block.match(/\]\(/g)?.length ?? 0), 0) < 3) return text;
+  // A short label goes with the list right under it.
+  const kept = above.filter((block, i) => !links(block) && !(above[i + 1] !== undefined && links(above[i + 1]) && weight(block) < 12 && !/\d/.test(block)));
   return [...kept, ...blocks.slice(at)].join("\n\n");
 }
 
@@ -685,19 +714,27 @@ function outOfOrder(text: string): boolean {
   const blocks = text.split("\n\n");
   const level = (block: string | undefined) => /^(#{1,6}) /.exec(block ?? "")?.[1].length ?? 0;
   const headings = blocks.filter((block) => level(block)).length;
-  const bare = blocks.filter((block, i) => level(block) && level(blocks[i + 1]) && level(blocks[i + 1]) <= level(block)).length;
+  const bare = blocks.filter((block, i) => level(block) && !hasPicture(block) && level(blocks[i + 1]) && level(blocks[i + 1]) <= level(block)).length;
   return bare >= 8 && bare * 3 >= headings;
 }
 
 /** The same heading over many parts beside each other ("PS5", "PS5", "PC",
-    "PS5"): what tells those parts apart is a picture, which is not copied, so
-    nothing would say which game each part's rules are for. */
+    "PS5"), with no picture over them to tell them apart: nothing would say
+    which game each part's rules are for. */
 function untold(text: string): boolean {
   const over: string[] = [];
   const seen = new Map<string, number>();
-  for (const [, marks, name] of text.matchAll(/^(#{1,6}) (.*)$/gm)) {
+  let above: string | null = null;
+  for (const line of text.split("\n")) {
+    const heading = /^(#{1,6}) (.*)$/.exec(line);
+    if (!heading) {
+      above = lastPicture(line) ?? above;
+      continue;
+    }
+    const [, marks, name] = heading;
     over.length = Math.min(over.length, marks.length - 1);
-    const key = `${over.join("\n")}\n\n${name}`;
+    const key = `${over.join("\n")}\n\n${name}\n${above ?? ""}`;
+    above = null;
     seen.set(key, (seen.get(key) ?? 0) + 1);
     if ((seen.get(key) ?? 0) >= 5) return true;
     over[marks.length - 1] = name.slice(0, 200);
@@ -758,7 +795,7 @@ function rulesParts(text: string): string {
   return out.join("\n\n");
 }
 
-export function webPage(page: string, address: string): { text: string; pictures: number; title: string | null } | null {
+export function webPage(page: string, address: string): { text: string; pictures: Pictures; title: string | null } | null {
   const title = decode(/<title[^>]*>([^<]*)<\/title>/i.exec(page)?.[1] ?? "").replace(/\s+/g, " ").trim() || null;
   const from = /<body\b/i.exec(page)?.index ?? 0;
   const body = parse(withoutCode(page.slice(from)));
@@ -779,14 +816,14 @@ export function webPage(page: string, address: string): { text: string; pictures
   withoutMenus(part, isMain(part) || isArticle(part));
   measure(part);
   const { text: all, pictures } = write(part, address);
-  const whole = withoutMore(all, address);
+  const whole = withoutMore(joined(all), address);
   const headings = whole.match(/^#{1,6} .*$/gm) ?? [];
   // The page itself is named for rules, or at least half its parts are. Of a
   // page about more than that (news, tickets, schedules), only the parts that
   // say they are rules are taken, and only when no others look like rules.
   const parts = headings.filter((name) => NAMES_RULES.test(name)).length;
   const named = [title ?? "", pathOf(page, address), headings[0] ?? ""].some((name) => NAMES_RULES.test(name)) || (parts > 0 && parts * 2 >= headings.length);
-  const text = named ? fromTitle(whole, title ?? "") : rulesParts(whole);
+  const text = unjoined(named ? fromTitle(whole, title ?? "") : rulesParts(whole));
   // An address that says "rules" can open the site's front page.
   if (named && ![title ?? "", ...headings].some((name) => NAMES_RULES.test(name)) && (text.match(TOPICS)?.length ?? 0) * 400 < Math.min(text.length, 4000)) return null;
   // Marks typed for another program, never drawn as headings by this page.

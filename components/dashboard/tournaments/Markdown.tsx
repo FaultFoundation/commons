@@ -192,10 +192,12 @@ function inline(text: string, inLink = false): ReactNode[] {
     } else if (m[3]) {
       // Image: ![alt](url). One hosted on a blocked site is left out whole,
       // alt text included: the alt of a lure is part of the lure.
-      const src = outboundImage(m[5]);
+      // How wide the source draws it, when that is narrower than the text.
+      const [address, width] = m[5].split("#width=");
+      const src = outboundImage(address);
       if (src) {
         out.push(
-          <img key={key++} className="ff-md__img" src={src} alt={m[4] ?? ""} loading="lazy" />,
+          <img key={key++} className="ff-md__img" src={src} alt={m[4] ?? ""} width={/^\d{1,3}$/.test(width ?? "") ? Number(width) : undefined} loading="lazy" />,
         );
       }
     } else if (m[6]) {

@@ -1,9 +1,10 @@
 import { outboundHost, outboundLink } from "@/lib/outbound-links";
 import { rulebookAddress, type RulebookKind } from "@/lib/rulebooks/address";
 import { directFetch } from "@/lib/rulebooks/direct";
-import { googleMarkdown, PICTURES_START } from "@/lib/rulebooks/google-markdown";
+import { googleMarkdown } from "@/lib/rulebooks/google-markdown";
 import { pdfText } from "@/lib/rulebooks/pdf";
 import { publishedDoc } from "@/lib/rulebooks/published-doc";
+import { Pictures, type PictureFile } from "@/lib/rulebooks/pictures";
 import { tidy } from "@/lib/rulebooks/runs";
 import { webPage } from "@/lib/rulebooks/web-page";
 import { wordFile } from "@/lib/rulebooks/word";
@@ -18,10 +19,14 @@ import { wordFile } from "@/lib/rulebooks/word";
 
 /** Raise it when the readers change what they make of the same file: every
     saved copy is then made again on its next check. */
-export const READER_VERSION = 2;
+export const READER_VERSION = 3;
 
 const TIMEOUT_MS = 12_000;
+/** For all of a document's pictures together, after its text. */
+const PICTURES_MS = 10_000;
 const MAX_BYTES = 10 * 1024 * 1024;
+/** A Google Doc with its pictures written out in letters. Largest seen: 7.9 MB. */
+const MAX_DOC = 16 * 1024 * 1024;
 /** A web page: the longest with rules seen is 0.9 MB. */
 const MAX_PAGE = 4 * 1024 * 1024;
 const MAX_REDIRECTS = 6;
@@ -34,7 +39,7 @@ const MAX_LINE = 10_000;
 /** Less text than this in a PDF is a picture of a page with a title on it. */
 const MIN_PDF_TEXT = 200;
 
-/** Why there is no text. `not_document` is a picture, or a web page whose
+/** Why there is no text. `not_document` is a film, or a web page whose
     rules cannot be told from the rest: nothing is wrong, it stays a link. */
 export type RulebookFailure =
   | "not_document"
@@ -47,7 +52,7 @@ export type RulebookFailure =
   | "disguised";
 
 export type RulebookRead =
-  | { status: "text"; title: string | null; text: string; pictures: number; fingerprint: string; etag: string | null }
+  | { status: "text"; title: string | null; text: string; pictures: number; files: PictureFile[]; fingerprint: string; etag: string | null }
   | { status: "same" }
   | { status: "failed"; reason: RulebookFailure };
 
@@ -95,6 +100,26 @@ async function open(id: string, etag: string | null, signal: AbortSignal): Promi
   throw new ReadFailure("unreachable");
 }
 
+/** A picture's bytes, by the same rules for where a read may go. */
+async function pictureAt(address: string, most: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | null> {
+  let url = address;
+  for (let hop = 0; hop <= 3; hop += 1) {
+    if (!outboundHost(url) || !outboundLink(url)) return null;
+    const headers = { "User-Agent": "Mozilla/5.0 (compatible; RulesReader/1.0)", Accept: "image/png,image/jpeg,image/webp,image/gif" };
+    let response = await fetch(url, { redirect: "manual", signal, headers });
+    if (response.status === 525 && url.startsWith("https:")) {
+      await response.body?.cancel();
+      response = await directFetch(url, headers, signal);
+    }
+    if (response.ok) return bytesOf(response, most);
+    await response.body?.cancel();
+    const location = response.status > 300 && response.status < 400 && response.headers.get("location");
+    if (!location) return null;
+    url = new URL(location, url).href;
+  }
+  return null;
+}
+
 /** The address a document id stands for (the opposite of rulebookAddress). */
 function addressOf(id: string): string {
   const [kind, key] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
@@ -105,32 +130,24 @@ function addressOf(id: string): string {
 }
 
 /** The body, up to the size limit. A Google Doc's pictures all come after its
-    text, so the read stops where they start. */
-async function bytesOf(response: Response, untilPictures: boolean): Promise<Uint8Array<ArrayBuffer>> {
-  if (Number(response.headers.get("content-length") ?? 0) > MAX_BYTES) {
+    text, so with `some` a longer one is cut there and loses only pictures. */
+async function bytesOf(response: Response, most: number, some = false): Promise<Uint8Array<ArrayBuffer>> {
+  if (Number(response.headers.get("content-length") ?? 0) > most && !some) {
     await response.body?.cancel();
     throw new ReadFailure("too_large");
   }
   const reader = response.body?.getReader();
   if (!reader) return new Uint8Array();
   const chunks: Uint8Array[] = [];
-  const decoder = new TextDecoder();
   let size = 0;
-  let tail = "";
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     chunks.push(value);
     size += value.byteLength;
-    if (untilPictures) {
-      tail = tail.slice(-40) + decoder.decode(value, { stream: true });
-      if (PICTURES_START.test(tail)) {
-        await reader.cancel();
-        break;
-      }
-    }
-    if (size > MAX_BYTES) {
+    if (size > most) {
       await reader.cancel();
+      if (some) break;
       throw new ReadFailure("too_large");
     }
   }
@@ -215,25 +232,30 @@ export async function readRulebook(
       );
     }
     const type = response.headers.get("content-type") ?? "";
-    if (/^(?:image|video|audio)\//i.test(type)) {
+    if (/^(?:video|audio)\//i.test(type)) {
       await response.body?.cancel();
       throw new ReadFailure("not_document");
     }
-    const bytes = await bytesOf(response, kind === "gdoc");
+    const bytes = await bytesOf(response, kind === "gdoc" ? MAX_DOC : MAX_BYTES, kind === "gdoc");
     let fingerprint = await fingerprintOf(bytes);
     if (fingerprint === current.fingerprint) return { status: "same" };
 
     const head = new TextDecoder("latin1").decode(bytes.subarray(0, 1024));
     let title = fileName(response);
-    let made: { text: string; pictures: number } | null = null;
-    if (kind === "faceit") {
+    let made: { text: string; pictures: Pictures } | null = null;
+    const alone = new Pictures();
+    // A link straight to a picture: the picture is the rules.
+    const only = alone.inside(bytes) || (kind === "file" && /^image\//i.test(type) ? alone.at(url, url) : "");
+    if (only) {
+      made = { text: only, pictures: alone };
+    } else if (kind === "faceit") {
       const payload = (JSON.parse(new TextDecoder().decode(bytes)) as { payload?: { body?: unknown; name?: unknown } }).payload;
       title = typeof payload?.name === "string" ? payload.name.trim() || null : null;
       made = { // No rules text there has HTML in it: a "<" is only a "<".
-        text: typeof payload?.body === "string" ? tidy(payload.body.replace(/</g, "&lt;")) : "", pictures: 0 };
+        text: typeof payload?.body === "string" ? tidy(payload.body.replace(/</g, "&lt;")) : "", pictures: alone };
     } else if (head.includes("%PDF-")) {
       const { pdfPages } = await import("@/lib/rulebooks/pdf-file");
-      made = { text: pdfText(await pdfPages(bytes)), pictures: 0 };
+      made = { text: pdfText(await pdfPages(bytes)), pictures: alone };
       if (made.text.length < MIN_PDF_TEXT) throw new ReadFailure("no_text");
     } else if (head.startsWith("PK\u0003\u0004")) {
       made = await wordFile(bytes);
@@ -254,15 +276,18 @@ export async function readRulebook(
         made = page;
         // A web page's bytes differ on every visit (a login token, a counter).
         // Its text is what is compared.
-        fingerprint = await fingerprintOf(new TextEncoder().encode(page.text));
+        fingerprint = await fingerprintOf(new TextEncoder().encode(page.pictures.written(page.text)));
         if (fingerprint === current.fingerprint) return { status: "same" };
       }
     }
     if (!made) throw new ReadFailure("not_document");
-    if (!/\p{L}/u.test(made.text)) throw new ReadFailure("no_text");
+    if (!only && !/\p{L}/u.test(made.text)) throw new ReadFailure("no_text");
     if (made.text.length > MAX_TEXT || made.text.split("\n").some((line) => line.length > MAX_LINE)) throw new ReadFailure("too_large");
     if (isDisguised(made.text)) throw new ReadFailure("disguised");
-    return { status: "text", title, ...pick(made), fingerprint, etag: response.headers.get("etag") };
+    const pictureSignal = AbortSignal.timeout(PICTURES_MS);
+    await made.pictures.copy(made.text, (address, most) => pictureAt(address, most, pictureSignal));
+    const { text, files } = await made.pictures.kept(made.text);
+    return { status: "text", title, text, files, pictures: made.pictures.count, fingerprint, etag: response.headers.get("etag") };
   } catch (error) {
     if (error instanceof ReadFailure) return { status: "failed", reason: error.reason };
     if (error instanceof Error && error.message === "too_large") return { status: "failed", reason: "too_large" };
@@ -270,5 +295,3 @@ export async function readRulebook(
     return { status: "failed", reason: "unreachable" };
   }
 }
-
-const pick = ({ text, pictures }: { text: string; pictures: number }) => ({ text, pictures });

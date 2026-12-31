@@ -4833,19 +4833,13 @@ span.ff-pager__btn {
 }
 .ff-rules__toggle:hover { text-decoration: underline; }
 .ff-rules__source {
-  color: var(--ff-text-dim);
+  color: var(--ff-accent);
   font-size: var(--ff-dash-text-xs);
   font-weight: 700;
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-.ff-rules__source:hover { color: #fff; text-decoration: underline; }
-/* Something to know about a linked document's text, above it. */
-.ff-rules__note {
-  margin: 0 0 12px;
-  color: var(--ff-text-dim);
-  font-size: var(--ff-dash-text-sm);
-}
+.ff-rules__source:hover { text-decoration: underline; }
 /* Rules pictures from the tournament's own page: each under the organizer's
    caption, at reading width (a stage list is a picture as often as it is
    text), never wider than the text column. */
@@ -4885,6 +4879,7 @@ span.ff-pager__btn {
 }
 .ff-rulelink:hover { border-color: rgba(255, 255, 255, 0.35); }
 .ff-rulelink__label {
+  color: var(--ff-accent);
   font-weight: 700;
   font-size: var(--ff-dash-text-sm);
 }

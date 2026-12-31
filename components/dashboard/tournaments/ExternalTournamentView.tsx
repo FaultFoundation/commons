@@ -1221,13 +1221,6 @@ export function ExternalTournamentView({
                 )
               ) : (
                 <RulesFold long={rulesTextIsLong(section.text)} source={section.document ? documentSource(section.document.url) : rulesSource}>
-                  {section.document?.lastMatched ? (
-                    <p className="ff-rules__note">
-                      The original could not be opened just now. This is its text from{" "}
-                      <LocalDateTime ms={section.document.lastMatched} />.
-                    </p>
-                  ) : null}
-                  {section.document?.pictures ? <p className="ff-rules__note">The original also has pictures, which are not shown here.</p> : null}
                   <Markdown source={section.text} numbered={section.document != null} />
                 </RulesFold>
               )}

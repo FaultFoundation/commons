@@ -1,4 +1,5 @@
 import { attribute, decode, elements, readMarkup } from "@/lib/rulebooks/markup";
+import { Pictures } from "@/lib/rulebooks/pictures";
 import { runsToMarkdown, tableToMarkdown, tidy, withoutPageNumbers, type Run } from "@/lib/rulebooks/runs";
 
 // A Word file (.docx): a zip of XML files, of which four matter here (the
@@ -10,10 +11,19 @@ import { runsToMarkdown, tableToMarkdown, tidy, withoutPageNumbers, type Run } f
     zip's own word. */
 const MAX_ALL = 12 * 1024 * 1024;
 
+/** Pictures past this many bytes are left out; the text is not. */
+const MAX_MEDIA = 24 * 1024 * 1024;
+
 const PARTS = ["word/document.xml", "word/styles.xml", "word/numbering.xml", "word/_rels/document.xml.rels"] as const;
 
-/** The named files of a zip, as text. Null when it is not a zip. */
-async function unzip(bytes: Uint8Array): Promise<Map<string, string> | null> {
+/** The wanted files of a zip. Null when it is not a zip. Past `most` bytes it
+    stops with an error, or, with `some`, with the files so far. */
+async function unzip(
+  bytes: Uint8Array,
+  wanted: (name: string) => boolean,
+  most: number,
+  some = false,
+): Promise<Map<string, Uint8Array<ArrayBuffer>> | null> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = -1;
   for (let i = bytes.length - 22; i >= 0 && i >= bytes.length - 65557; i -= 1) {
@@ -23,8 +33,8 @@ async function unzip(bytes: Uint8Array): Promise<Map<string, string> | null> {
     }
   }
   if (end < 0) return null;
-  const files = new Map<string, string>();
-  let left = MAX_ALL;
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  let left = most;
   let at = view.getUint32(end + 16, true);
   for (let n = view.getUint16(end + 10, true); n > 0 && at + 46 <= bytes.length; n -= 1) {
     if (view.getUint32(at, true) !== 0x02014b50) break;
@@ -34,36 +44,35 @@ async function unzip(bytes: Uint8Array): Promise<Map<string, string> | null> {
     const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength));
     const local = view.getUint32(at + 42, true);
     at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
-    if (!(PARTS as readonly string[]).includes(name) || files.has(name) || local + 30 > bytes.length) continue;
+    if (!wanted(name) || files.has(name) || local + 30 > bytes.length) continue;
     const from = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
     const packed = bytes.slice(from, from + size);
-    if (method === 0) {
-      if (packed.length > left) throw new Error("too_large");
-      left -= packed.length;
-      files.set(name, new TextDecoder().decode(packed));
-    } else if (method === 8) {
-      const file = await inflate(packed, left);
-      left -= file.size;
-      files.set(name, file.text);
+    if (method !== 0 && method !== 8) continue;
+    const file = method === 0 ? (packed.length > left ? null : packed) : await inflate(packed, left);
+    if (!file) {
+      if (some) break;
+      throw new Error("too_large");
     }
+    left -= file.length;
+    files.set(name, file);
   }
   return files;
 }
 
-async function inflate(packed: Uint8Array<ArrayBuffer>, limit: number): Promise<{ text: string; size: number }> {
+/** Null past the limit. */
+async function inflate(packed: Uint8Array<ArrayBuffer>, limit: number): Promise<Uint8Array<ArrayBuffer> | null> {
   const reader = new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
-  const decoder = new TextDecoder();
-  let text = "";
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) return { text: text + decoder.decode(), size };
+    if (done) return new Uint8Array(await new Blob(chunks).arrayBuffer());
     size += value.byteLength;
     if (size > limit) {
       await reader.cancel();
-      throw new Error("too_large");
+      return null;
     }
-    text += decoder.decode(value, { stream: true });
+    chunks.push(value as Uint8Array<ArrayBuffer>);
   }
 }
 
@@ -149,18 +158,28 @@ function written(n: number, format: string): string {
 }
 
 /** The text of a Word file as markdown, or null when it is not one. */
-export async function wordFile(bytes: Uint8Array): Promise<{ text: string; pictures: number } | null> {
-  const files = await unzip(bytes);
-  const document = files?.get("word/document.xml");
+export async function wordFile(bytes: Uint8Array): Promise<{ text: string; pictures: Pictures } | null> {
+  const files = await unzip(bytes, (name) => (PARTS as readonly string[]).includes(name), MAX_ALL);
+  const textOf = (name: string) => new TextDecoder().decode(files?.get(name) ?? new Uint8Array());
+  const document = files?.has("word/document.xml") ? textOf("word/document.xml") : null;
   if (!files || !document) return null;
-  const styles = stylesOf(files.get("word/styles.xml") ?? "");
-  const lists = numbering(files.get("word/numbering.xml") ?? "");
+  const styles = stylesOf(textOf("word/styles.xml"));
+  const lists = numbering(textOf("word/numbering.xml"));
   const links = new Map<string, string>();
-  for (const event of readMarkup(files.get("word/_rels/document.xml.rels") ?? "")) {
+  const named = new Map<string, string>();
+  for (const event of readMarkup(textOf("word/_rels/document.xml.rels"))) {
     if (event.type !== "open" || event.name !== "Relationship") continue;
     const { attrs } = event;
     const id = attribute(attrs, "Id");
-    if (id && attribute(attrs, "TargetMode") === "External") links.set(id, attribute(attrs, "Target") ?? "");
+    const target = attribute(attrs, "Target") ?? "";
+    if (id && attribute(attrs, "TargetMode") === "External") links.set(id, target);
+    else if (id && /\/image$/.test(attribute(attrs, "Type") ?? "")) named.set(id, `word/${target.replace(/^\/?word\//, "")}`);
+  }
+  const media = new Map<string, Uint8Array<ArrayBuffer>>();
+  if (named.size) {
+    const wanted = new Set(named.values());
+    const kept = await unzip(bytes, (name) => wanted.has(name), MAX_MEDIA, true);
+    for (const [id, name] of named) if (kept?.has(name)) media.set(id, kept.get(name)!);
   }
 
   const out: string[] = [];
@@ -173,7 +192,8 @@ export async function wordFile(bytes: Uint8Array): Promise<{ text: string; pictu
   let list = null as Place | null;
   let inRunProps = false;
   let inText = false;
-  let pictures = 0;
+  const pictures = new Pictures();
+  let wide: number | null = null;
   // Deleted text, field codes and the second copy of a drawing are in the
   // file and not on the page.
   let hidden: string | null = null;
@@ -237,7 +257,14 @@ export async function wordFile(bytes: Uint8Array): Promise<{ text: string; pictu
       else if (inRunProps && (name === "w:strike" || name === "w:dstrike")) style.strike = on(event.attrs);
       else if (name === "w:tab") runs.push({ text: "\t" });
       else if (name === "w:br" || name === "w:cr") runs.push({ text: "\n" });
-      else if (name === "w:drawing" || name === "w:pict") pictures += 1;
+      // A picture's size is in 9,525ths of a pixel.
+      else if (name === "wp:extent") wide = Number(attribute(event.attrs, "cx")) / 9525 || null;
+      else if (name === "a:blip" || name === "v:imagedata") {
+        const file = media.get(attribute(event.attrs, name === "a:blip" ? "r:embed" : "r:id") ?? "");
+        const mark = pictures.inside(file, "", name === "a:blip" ? wide : null);
+        if (mark) runs.push({ text: mark });
+        wide = null;
+      }
       else if (name === "w:hyperlink") href = links.get(attribute(event.attrs, "r:id") ?? "") ?? null;
       else if (name === "w:pStyle") {
         const named = styles.get(attribute(event.attrs, "w:val") ?? "");

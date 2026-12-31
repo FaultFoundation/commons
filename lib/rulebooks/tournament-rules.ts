@@ -92,7 +92,7 @@ export function withSavedRules(
     return {
       ...as,
       text,
-      document: { url: document.url, pictures: row.pictures, lastMatched: row.failing ? row.readAt : null },
+      document: { url: document.url, pictures: row.pictures },
     };
   };
   const idOf = (url: string) => rulebookAddress(url)?.id;

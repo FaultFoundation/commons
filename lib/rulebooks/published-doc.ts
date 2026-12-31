@@ -1,5 +1,6 @@
 import { straightenLists } from "@/lib/rulebooks/lists";
 import { attribute, readMarkup } from "@/lib/rulebooks/markup";
+import { Pictures, widthOf } from "@/lib/rulebooks/pictures";
 import { runsToMarkdown, tableToMarkdown, tidy, withoutPageNumbers, type Run } from "@/lib/rulebooks/runs";
 
 // A Google Doc that was "published to the web" (`/d/e/2PACX-…/pub`). Google
@@ -17,9 +18,9 @@ function realAddress(href: string | null): string | null {
   return new URLSearchParams(wrapped[1]).get("q");
 }
 
-export function publishedDoc(page: string): { text: string; pictures: number; title: string | null } {
+export function publishedDoc(page: string): { text: string; pictures: Pictures; title: string | null } {
   const from = page.indexOf('id="contents"');
-  if (from < 0) return { text: "", pictures: 0, title: null };
+  if (from < 0) return { text: "", pictures: new Pictures(), title: null };
   const title = /<title>([^<]*)<\/title>/i.exec(page)?.[1]?.trim() || null;
   const source = page.slice(page.lastIndexOf("<", from));
 
@@ -38,7 +39,7 @@ export function publishedDoc(page: string): { text: string; pictures: number; ti
   let runs: Run[] = [];
   let heading = 0;
   let item: string | null = null;
-  let pictures = 0;
+  const pictures = new Pictures();
   let skipping: string | null = null;
   let depth = 0;
 
@@ -72,7 +73,7 @@ export function publishedDoc(page: string): { text: string; pictures: number; ti
         continue;
       }
       if (name === "br") runs.push({ text: "\n" });
-      else if (name === "img") pictures += 1;
+      else if (name === "img") runs.push({ text: pictures.at(attribute(event.attrs, "src"), "https://docs.google.com/", attribute(event.attrs, "alt") ?? "", widthOf(null, attribute(event.attrs, "style"))) });
       else if (name === "hr") {
         flush();
         out.push("", "---", "");

@@ -1622,7 +1622,7 @@ export type RuleSection = {
   /** Set when `text` is a linked document's (lib/rulebooks/): where the
       document is, how many of its pictures are not here, and, only when the
       last check could not read it, when the text last matched it. */
-  document?: { url: string; pictures: number; lastMatched: number | null };
+  document?: { url: string; pictures: number };
   /** For `page`: the pictures the organizer captioned as rules on the
       tournament's own page, each under its caption. `text` is then the
       captions together (for search). */

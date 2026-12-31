@@ -35,6 +35,10 @@ export type PutResult =
 const KEY_PATTERN =
   /^(user|team|tournament)\/[A-Za-z0-9_-]{1,64}\/[a-f0-9]{16}\.webp$/;
 
+/** A picture out of a linked rules document (lib/rulebooks/pictures.ts), by
+    its own hash and belonging to nobody. */
+const RULE_PICTURE = /^rules\/[a-f0-9]{32}$/;
+
 const URL_PREFIX = "/api/avatars/";
 
 /**
@@ -100,7 +104,15 @@ export function keyFromUrl(url: string | null | undefined): string | null {
 /** Validate the key the serving route was asked for. Rejects traversal, other
     extensions, and anything that isn't shaped like something we wrote. */
 export function isValidKey(key: string): boolean {
-  return KEY_PATTERN.test(key);
+  return KEY_PATTERN.test(key) || RULE_PICTURE.test(key);
+}
+
+/** Keep one picture of a rules document. Its type was read from its bytes. */
+export async function putRulePicture(file: { key: string; type: string; bytes: Uint8Array<ArrayBuffer> }): Promise<void> {
+  if (!RULE_PICTURE.test(file.key)) throw new Error("not a rules picture");
+  await bucket().put(file.key, file.bytes, {
+    httpMetadata: { contentType: file.type, cacheControl: "public, max-age=31536000, immutable" },
+  });
 }
 
 /**

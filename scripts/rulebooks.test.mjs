@@ -31,7 +31,7 @@ function loader(mocks = {}, globals = {}) {
       code,
       {
         exports, require: load, Date, URL, URLSearchParams, Request, Response, Headers, AbortSignal, TextDecoder, TextEncoder, Uint8Array, ArrayBuffer, DataView,
-        Blob, DecompressionStream, ReadableStream, crypto, setTimeout, clearTimeout, Error, console: { ...console, error() {} }, ...globals,
+        Blob, DecompressionStream, ReadableStream, crypto, atob, setTimeout, clearTimeout, Error, console: { ...console, error() {} }, ...globals,
       },
       { filename: path },
     );
@@ -45,24 +45,25 @@ const load = loader();
 const DOC = "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd/edit?usp=sharing";
 const DOC_ID = "gdoc:1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd";
 
-test("one document has one id, whichever way it is linked, and a page or a picture has none", () => {
+test("one document has one id, whichever way it is linked", () => {
   const { rulebookAddress, faceitRulebookId } = load("@/lib/rulebooks/address");
   assert.equal(rulebookAddress(DOC).id, DOC_ID);
   assert.equal(rulebookAddress(DOC.replace("/edit?usp=sharing", "/preview#heading=h.1")).id, DOC_ID);
   assert.equal(rulebookAddress("https://example.org/rules.pdf").kind, "file");
-  assert.equal(rulebookAddress("https://example.org/stages.png"), null);
+  assert.equal(rulebookAddress("https://example.org/stages.png").kind, "file");
+  assert.equal(rulebookAddress("https://example.org/final.mp4"), null);
   assert.equal(rulebookAddress("https://docs.google.com/forms/d/e/1abc/viewform"), null);
   assert.equal(rulebookAddress("not an address"), null);
   assert.equal(faceitRulebookId("DC59B3BA-4857-42dd-8451-1a713deee999"), "faceit:dc59b3ba-4857-42dd-8451-1a713deee999");
   for (const bad of [null, "", "../x", 7]) assert.equal(faceitRulebookId(bad), null);
 });
 
-test("Google's markdown: headings, no pictures, no dead links inside the document", () => {
+test("Google's markdown: headings, a broken picture left out, no dead links inside the document", () => {
   const { googleMarkdown } = load("@/lib/rulebooks/google-markdown");
   const { text, pictures } = googleMarkdown(
     "# **Ruleset** {#ruleset}\n\n[Stages](#stages)\n\n**![][image1]**\n\nBring **a controller**.\n\n| Game | Stocks |\n| :---- | :---- |\n| Melee | 4 |\n\n[image1]: <data:image/png;base64,AAAA>",
   );
-  assert.equal(pictures, 1);
+  assert.equal(pictures.count, 0);
   assert.match(text, /^# Ruleset$/m);
   assert.match(text, /^Stages$/m);
   assert.match(text, /Bring \*\*a controller\*\*\./);
@@ -92,6 +93,89 @@ test("a published Google Doc keeps its list numbers and its real link addresses"
   assert.match(text, /^1\. Four players$/m);
   assert.match(text, /\*\*Note\*\*/);
   assert.match(text, /^2\. \[Form\]\(https:\/\/example\.org\/x\)$/m);
+});
+
+const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+
+test("a Google Doc's pictures stand where they stood, kept under their own hash", async () => {
+  const { googleMarkdown } = load("@/lib/rulebooks/google-markdown");
+  const file = `data:image/png;base64,${PNG.toString("base64")}`;
+  const made = googleMarkdown(`# Rules\n\nBefore\n\n**![Stage list][image1]**\n\nAfter ![][image2] ![][image1]\n\n[image1]: <${file}>\n\n[image2]: <data:image/svg+xml;base64,PHN2Zz4=>`);
+  const { text, files } = await made.pictures.kept(made.text);
+  assert.match(text, /Before\n\n!\[Stage list\]\(\/api\/avatars\/rules\/[a-f0-9]{32}\)\n\nAfter/);
+  assert.equal(text.match(/!\[/g).length, 2);
+  // The same picture is kept once, and a drawing file (it can hold script) never.
+  assert.equal(files.length, 1);
+  assert.equal(files[0].type, "image/png");
+  assert.doesNotMatch(text, /image2|base64|[\ufdd0-\ufdef]/);
+});
+
+test("a Word file's picture stands where it stood, at the width Word draws it", async () => {
+  const { wordFile } = load("@/lib/rulebooks/word");
+  const made = await wordFile(zip({
+    "word/document.xml": '<w:document><w:body><w:p><w:r><w:t>Legal stages</w:t></w:r></w:p><w:p><w:r><w:drawing><wp:inline><wp:extent cx="2857500" cy="100"/><a:blip r:embed="rId4"/></wp:inline></w:drawing></w:r></w:p><w:p><w:r><w:t>Bans</w:t></w:r></w:p></w:body></w:document>',
+    "word/_rels/document.xml.rels": '<Relationships><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>',
+    "word/media/image1.png": PNG,
+  }));
+  const { text, files } = await made.pictures.kept(made.text);
+  assert.match(text, /^Legal stages\n\n!\[\]\(\/api\/avatars\/rules\/[a-f0-9]{32}#width=300\)\n\nBans$/);
+  assert.equal(files.length, 1);
+});
+
+test("a web page's pictures: real addresses, lazy ones, sizes, and no trackers", () => {
+  const made = rulesOf(`<h1>Rules</h1><p>${LONG}</p>
+    <img src="/stages_(1).png" alt="Legal [stages]" width="300"><p>${LONG}</p>
+    <img src="data:image/gif;base64,R0lGOD" data-src="//cdn.example.org/lazy.jpg"><p>${LONG}</p>
+    <img src="https://track.example.org/p.gif" width="1" height="1"><img src="javascript:alert(1)"><img src="data:image/png;base64,AAAA">`);
+  const text = made.pictures.written(made.text);
+  assert.match(text, /!\[Legal stages\]\(https:\/\/example\.org\/stages_%281%29\.png#width=300\)/);
+  assert.match(text, /!\[\]\(https:\/\/cdn\.example\.org\/lazy\.jpg\)/);
+  assert.equal(text.match(/!\[/g).length, 2);
+  assert.doesNotMatch(text, /track|javascript|data:/);
+});
+
+test("tiles of other events after the rules are cut, a stage list in pictures is kept", () => {
+  const tiles = [1, 2, 3, 4].map((n) => `<h3>0${n}/20</h3><h2>Open to anyone</h2><img src="/${n}.png"><h2>Old game ${n}</h2>`).join("");
+  assert.doesNotMatch(rulesOf(`<h1>Rules</h1><p>${LONG}</p>${tiles}`).text, /Open to anyone|\.png/);
+  const kept = rulesOf(`<h1>Rules</h1><p>${LONG}</p><h2>Stages</h2><h3>Starters</h3><img src="/s.png"><h3>Counterpicks</h3><img src="/c.png">`);
+  const text = kept.pictures.written(kept.text);
+  assert.match(text, /## Stages\n\n### Starters\n\n!\[\]\([^)]*s\.png\)\n\n### Counterpicks\n\n!\[\]\([^)]*c\.png\)$/);
+});
+
+test("a link straight to a picture shows the picture", async () => {
+  const { readRulebook } = loader({}, { fetch: async () => new Response(PNG, { headers: { "content-type": "image/png" } }) })("@/lib/rulebooks/read");
+  const read = await readRulebook("file:https://example.org/stages.png");
+  assert.equal(read.status, "text");
+  assert.match(read.text, /^!\[\]\(\/api\/avatars\/rules\/[a-f0-9]{32}\)$/);
+  assert.equal(read.files.length, 1);
+});
+
+test("a page's pictures are copied; one that cannot be, or is no picture, keeps its address", async () => {
+  const asked = [];
+  const answers = {
+    "https://example.org/rules": () => new Response(sitePage(`<h1>Rules</h1><p>${LONG}</p><img src="/a.png"><p>${LONG}</p><img src="/gone.png"><img src="/page.png"><img src="/away.png"><img src="http://127.0.0.1/x.png">`), { headers: { "content-type": "text/html" } }),
+    "https://example.org/a.png": () => new Response(PNG),
+    "https://example.org/gone.png": () => new Response("", { status: 403 }),
+    "https://example.org/page.png": () => new Response("<svg onload=alert(1)>", { headers: { "content-type": "image/png" } }),
+    "https://example.org/away.png": () => new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest" } }),
+  };
+  const { readRulebook } = loader({}, { fetch: async (url) => (asked.push(String(url)), answers[url]()) })("@/lib/rulebooks/read");
+  const read = await readRulebook("file:https://example.org/rules");
+  assert.equal(read.files.length, 1);
+  assert.equal(read.text.match(/\/api\/avatars\/rules\//g).length, 1);
+  for (const name of ["gone", "page", "away"]) assert.match(read.text, new RegExp(`https://example\\.org/${name}\\.png`));
+  assert.ok(asked.every((url) => url.startsWith("https://example.org/")), "never a private address");
+  // The same page again is the same, without copying anything twice.
+  asked.length = 0;
+  eq(await readRulebook("file:https://example.org/rules", read), { status: "same" });
+  assert.equal(asked.length, 1);
+});
+
+test("only pictures this site kept load from its own address", () => {
+  const { outboundImage } = load("@/lib/outbound-links");
+  const kept = `/api/avatars/rules/${"a".repeat(32)}`;
+  assert.equal(outboundImage(kept), kept);
+  for (const other of ["/api/avatars/users/x/y.webp", "/api/auth/sign-out", `${kept}/../x`, `${kept}?x=1`]) assert.equal(outboundImage(other), null);
 });
 
 /** A zip of these files, as Word writes one. */
@@ -202,7 +286,7 @@ function store(read) {
     age: () => sqlite.exec("UPDATE linked_rulebooks SET checked_at = checked_at - 60000"),
   };
 }
-const text = (body, fingerprint = body) => ({ status: "text", title: "Rules", text: body, pictures: 0, fingerprint, etag: null });
+const text = (body, fingerprint = body) => ({ status: "text", title: "Rules", text: body, pictures: 0, files: [], fingerprint, etag: null });
 
 test("a changed file changes the version, a failed read keeps the last good text", async () => {
   let next = text("one");
@@ -221,7 +305,7 @@ test("a changed file changes the version, a failed read keeps the last good text
   s.age();
   const readAt = s.row("a:1").read_at;
   next = { status: "failed", reason: "unreachable" };
-  assert.notEqual(await s.checkRulebooks(["a:1"]), v1);
+  assert.equal(await s.checkRulebooks(["a:1"]), v1);
   assert.equal(s.row("a:1").body, "one");
   assert.equal(s.row("a:1").read_at, readAt);
   assert.equal((await s.savedRulebooks(["a:1"])).get("a:1").failing, true);
@@ -267,13 +351,13 @@ test("the text takes its link's place on the Rules tab, once", () => {
   eq(place([], [link], []), { rules: [], links: [link] });
   const read = place([], [link], [{ id: DOC_ID, text: "Be kind", title: "Our_Rules" }]);
   eq(read.links, []);
-  eq(read.rules, [{ kind: "document", title: "Our Rules", text: "Be kind", document: { url: DOC, pictures: 0, lastMatched: null } }]);
+  eq(read.rules, [{ kind: "document", title: "Our Rules", text: "Be kind", document: { url: DOC, pictures: 0 } }]);
   // A LeagueOS rulebook that is only a link keeps its name and gains the text.
   const book = { kind: "rulebook", title: "Fall Rulebook", text: `[Fall Rulebook](${DOC})` };
   const filled = place([book], [link], [{ id: DOC_ID, text: "Be kind", failing: true }]).rules;
   assert.equal(filled.length, 1);
   assert.equal(filled[0].title, "Fall Rulebook");
-  assert.equal(filled[0].document.lastMatched, 5);
+  assert.equal(filled[0].text, "Be kind");
   eq(place([book], [], []).rules, [book]);
   // The same words already on the tab are not repeated, nor is the link.
   const typed = { kind: "tournament", title: null, text: "Be kind" };
@@ -500,8 +584,13 @@ test("a page whose rules would be shown in part stays a link", () => {
   assert.equal(event(`<h2>House rules</h2><p>${LONG}</p><h2>Shogi</h2><p>Best of 3, no takebacks.</p>`), null);
   // The rules open in a box of their own.
   assert.equal(event(`<h2>House rules</h2><p>${LONG}</p><div class="popup"><h3>Game rules</h3><p>${LONG}</p></div>`), null);
-  // Only pictures say which game each part is for.
-  assert.equal(rulesOf(`<h1>Rules</h1><p>${LONG}</p>${`<img src="/a.png"><h2>PS5</h2><p>${PROSE}</p>`.repeat(6)}`), null);
+  // Nothing says which game each part is for, and one picture over all of
+  // them does not either. A picture of its own over each does.
+  const games = (picture) => rulesOf(`<h1>Rules</h1><p>${LONG}</p>${[1, 2, 3, 4, 5, 6].map((n) => `${picture(n)}<h2>PS5</h2><p>${PROSE}</p>`).join("")}`);
+  assert.equal(games(() => ""), null);
+  assert.equal(games(() => '<img src="/a.png">'), null);
+  const told = games((n) => `<img src="/${n}.png">`);
+  assert.match(told.pictures.written(told.text), /!\[\]\(https:\/\/example\.org\/6\.png\)\n\n## PS5/);
 });
 
 test("text kept inside a tab list is read, and a column of accounts is not", () => {
@@ -518,11 +607,11 @@ test("a section's title inside its button is kept with its number", () => {
 });
 
 test("the text starts at its title, and a forum's own lines after a post go", () => {
-  const { text } = rulesOf(`<div><p><a href="/n1">Season nine is over</a></p><p><a href="/n2">New season soon</a></p></div><h1>League rules</h1><p>${LONG}</p><p>${LONG}</p>
+  const { text } = rulesOf(`<div><p><a href="/n1">Season nine is over</a></p><p><a href="/n2">New season soon</a></p><p><a href="/n3">Photos of the final</a></p></div><h1>League rules</h1><p>${LONG}</p><p>${LONG}</p>
     <p><a href="/login?to=reply">Sign in to reply</a></p><p>Similar topics</p><p><a href="/t30-x">Other</a></p><p>You cannot reply to topics in this forum</p>`);
   assert.match(text, /^# League rules\n\nPlayers must/);
   assert.match(text, /other side\.$/);
-  assert.match(rulesOf(`<p>Doors open 10:00</p><p><a href="/n1">News of the week</a></p><h1>League rules</h1><p>${LONG}</p><p>${LONG}</p>`).text, /^Doors open 10:00\n\n# League/);
+  assert.match(rulesOf(`<p>Doors open 10:00</p><p><a href="/n1">Discord is required</a></p><h1>League rules</h1><p>${LONG}</p><p>${LONG}</p>`).text, /^Doors open 10:00\n\n\[Discord is required\]/);
   // Text beside a list's items, and a table's title, are text.
   assert.match(rulesOf(`<h1>Rules</h1><p>${LONG}</p><ul>These count as fouls:<li>Pushing</li></ul><table><caption>Points per win</caption><tr><td>1</td><td>2</td></tr></table>`).text, /These count as fouls:\n\n- Pushing\n\n\*\*Points per win\*\*/);
   // An age limit above the title is a rule.
@@ -531,12 +620,13 @@ test("the text starts at its title, and a forum's own lines after a post go", ()
 
 test("a site's own articles, partners and sign-in messages are not rules", () => {
   const long = `<h1>League rules</h1><p>${LONG}</p><p>${LONG}</p>`;
-  const more = (n) => `<h3><a href="/a${n}">Rules of season ${n}</a></h3><p><a href="/a${n}">Read more</a></p>`;
+  const more = (n) => `<h3><a href="/a${n}">Our week ${n}</a></h3><p><a href="/a${n}">Read more</a></p>`;
   assert.match(rulesOf(`${long}<h2>See also</h2>${more(1)}${more(2)}`).text, /other side\.$/);
-  assert.match(rulesOf(`${long}<h2>Our partners</h2><p>Acme, Bolt</p>`).text, /other side\.$/);
+  assert.match(rulesOf(`${long}<h2>Related articles</h2><p><a href="/a">Week one</a></p><h2>Before you come</h2><p>Bring a photo ID.</p>`).text, /side\.\n\n## Before you come\n\nBring a photo ID\.$/);
+  assert.match(rulesOf(`${long}<h2>Rules per game</h2><h3><a href="/c">Chess rules</a></h3><p><a href="/c">Read more</a></p>`).text, /Chess rules/);
   assert.match(rulesOf(`${long}<h2>Sponsors</h2><p>A team must not wear a betting logo.</p>`).text, /betting logo\.$/);
   const said = (text) => `<div class="feedback error">${text}</div>`;
-  assert.match(rulesOf(`${long}<div>${said("You are now signed in with your account.")}${said("No account was found.")}${said("Admins cannot sign in here.")}</div>`).text, /other side\.$/);
+  assert.match(rulesOf(`${long}<div>${said("You are now signed in with your account.")}${said("No account was found for that password.")}${said("Admins cannot sign in here.")}</div>`).text, /other side\.$/);
   // A list of each game's rules is a part of the page.
   assert.match(rulesOf(`${long}<h2>Rules per game</h2><p><a href="/chess">Chess rules</a></p><p><a href="/go">Go rules</a></p>`).text, /Go rules\]\([^)]*\)$/);
 });

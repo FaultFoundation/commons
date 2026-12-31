@@ -23,9 +23,9 @@ export type RulebookKind =
 
 export type RulebookAddress = { id: string; kind: RulebookKind; fetchUrl: string };
 
-/** Google pages that are not documents (a sheet, a form, a slide deck), and
-    pictures: never asked for. */
-const NOT_DOCUMENT = /\.(?:png|jpe?g|gif|webp|svg|mp4|zip|pptx?|xlsx?|csv)$/i;
+/** Files with no rules to read in them: never asked for. A picture is: it is
+    shown as the rules it holds. */
+const NOT_DOCUMENT = /\.(?:mp4|zip|pptx?|xlsx?|csv)$/i;
 
 /** The document at an address, or null when it cannot be one. */
 export function rulebookAddress(value: string): RulebookAddress | null {

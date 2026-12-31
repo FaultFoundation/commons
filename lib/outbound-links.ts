@@ -189,8 +189,10 @@ export function outboundLink(value: string | null | undefined): string | null {
   return linkStanding(value) === "blocked" ? null : (value as string).trim();
 }
 
-/** `outboundLink` for a picture's address: any site that is not blocked. */
+/** `outboundLink` for a picture's address: any site that is not blocked, and
+    the pictures this site keeps from linked rules documents. */
 export function outboundImage(value: string | null | undefined): string | null {
+  if (value && /^\/api\/avatars\/rules\/[a-f0-9]{32}$/.test(value)) return value;
   return outboundLink(value);
 }
 

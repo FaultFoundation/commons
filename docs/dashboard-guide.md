@@ -940,8 +940,7 @@ Integrations), `ScheduleView.tsx` (`CalendarPanel`, `ResultsPanel`),
 - **Provider refresh is separate from rendering.** Schedule and tournament
   widgets render stored rows first. `DashboardDataRefresh` requests only the
   enabled sources after paint and refreshes the server view on success. The
-  tournaments source is asked for at most once in 30 minutes per browser
-  (`lib/refresh-limit.ts`). Schedule
+  tournaments source is asked for at most once in 5 minutes per browser. Schedule
   connection hints read account links without making provider health probes.
   The shared external catalog and integration-card reads are memoized within
   the server render so multiple widgets do not repeat them.

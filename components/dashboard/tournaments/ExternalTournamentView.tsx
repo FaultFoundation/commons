@@ -919,7 +919,7 @@ export function ExternalTournamentView({
               View on {sourceLabel}
             </a>
           ) : null}
-          {readJustNow ? null : <ExternalTournamentRefresh id={tournament.id} live={stage === "live"} />}
+          {readJustNow ? null : <ExternalTournamentRefresh id={tournament.id} />}
           {tournament.rulebooks ? (
             <RulebookCheck id={tournament.id} documents={tournament.rulebooks.ids.join(" ")} version={tournament.rulebooks.version} />
           ) : null}

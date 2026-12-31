@@ -3,13 +3,15 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-import { VISITOR_REFRESH_MS, markRefreshed, refreshDue } from "@/lib/refresh-limit";
-
-const TOURNAMENTS_KEY = "tournament-list";
+/** How often one browser asks about the tournaments source: going back to the
+    list mounts this again, and must not ask every time (owner, 2026-12-31). */
+const TOURNAMENTS_EVERY_MS = 5 * 60 * 1000;
+/** When it last answered; kept until the document is reloaded. */
+let tournamentsAnsweredAt = 0;
 
 /** Cached content paints first. TTLs are enforced in D1, including across tabs.
-    The tournaments source is also asked for at most once in 30 minutes per
-    browser, so going back to the list does not ask again (lib/refresh-limit.ts). */
+    The schedule source has no limit here: its own is 15 minutes per provider,
+    and an account connected a moment ago has to be read at once. */
 export function DashboardDataRefresh({
   schedule = false,
   tournaments = false,
@@ -19,7 +21,7 @@ export function DashboardDataRefresh({
 }) {
   const router = useRouter();
   useEffect(() => {
-    const askTournaments = tournaments && refreshDue(TOURNAMENTS_KEY, VISITOR_REFRESH_MS);
+    const askTournaments = tournaments && Date.now() - tournamentsAnsweredAt >= TOURNAMENTS_EVERY_MS;
     if (!schedule && !askTournaments) return;
     let cancelled = false;
     void (async () => {
@@ -31,7 +33,7 @@ export function DashboardDataRefresh({
           signal: AbortSignal.timeout(30_000),
         });
         if (!response.ok) return;
-        if (askTournaments) markRefreshed(TOURNAMENTS_KEY);
+        if (askTournaments) tournamentsAnsweredAt = Date.now();
         const result = await response.json() as { refreshed?: boolean };
         if (!cancelled && result.refreshed === true) router.refresh();
       } catch {

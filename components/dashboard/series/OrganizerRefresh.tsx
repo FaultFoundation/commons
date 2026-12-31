@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { PageLoading } from "@/components/PageLoading";
 import { isHeadFirstClient } from "@/lib/crawlers";
+import { pageRedraw } from "@/lib/page-redraw";
 
 /** Rounds asked for in one visit, across the organizer's accounts. A round
     stores up to 125 tournaments, so this covers about 500; an organizer with
@@ -38,6 +39,7 @@ export function OrganizerRefresh({ number, accounts }: { number: number; account
   useEffect(() => {
     if (isHeadFirstClient(navigator.userAgent)) return;
     let cancelled = false;
+    const page = pageRedraw(router);
     setUpdating(true);
     (async () => {
       let rounds = 0;
@@ -57,7 +59,7 @@ export function OrganizerRefresh({ number, accounts }: { number: number; account
               skip?: number;
             };
             if (cancelled || !res.ok) break;
-            if (data.changed === true) router.refresh();
+            if (data.changed === true) page.redraw();
             if (data.more !== true) break;
             skip = typeof data.skip === "number" ? data.skip : 0;
           }
@@ -70,6 +72,7 @@ export function OrganizerRefresh({ number, accounts }: { number: number; account
     })();
     return () => {
       cancelled = true;
+      page.stop();
     };
   }, [number, key, router]);
 

@@ -354,3 +354,17 @@ test("talk under a format is not shown as the format", () => {
   const text = all(read(md("Formato: Singles - Doble eliminación\n\nYa seas un competidor buscando dejar tu huella o un fanático listo para vibrar con cada stock, este torneo será una experiencia inolvidable. ¡Demuestra tu habilidad, representa tu ciudad y conviértete en leyenda!")));
   assert.doesNotMatch(text, /inolvidable/);
 });
+
+test("one clear rule on a page with no other is found", () => {
+  for (const [line, want] of [
+    ["**Top 8 Is B05**", /B05/],
+    ["DELAY MOD IS ALLOWED COMPLETELY", /DELAY MOD/],
+    ["## Entrants must be aged 16+", /16\+/],
+    ["Después de las 12pm, los participantes no presentes serán descalificados.", /descalificados/],
+    ["Es wird mit Steveklausel gespielt. Das bedeutet, sobald jemand Steve auswählt, darf er keine Stages mehr bannen oder auswählen.", /Steveklausel[\s\S]*bannen/],
+  ]) assert.match(all(read(md(`Welcome to our weekly!\n\n${line}\n\nSee you there!`))), want);
+});
+
+test("the day's plan is not one clear rule", () => {
+  assert.equal(read(md("* 18h: Fim da Ladder, realiza-se um último set Bo5 entre o 1º e 2º lugar para determinar o vencedor.")).length, 0);
+});

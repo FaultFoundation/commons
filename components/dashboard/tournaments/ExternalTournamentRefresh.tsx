@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { PageLoading } from "@/components/PageLoading";
 import { isHeadFirstClient } from "@/lib/crawlers";
+import { pageRedraw } from "@/lib/page-redraw";
 
 // Fires the on-demand top-up when anyone opens an external tournament, signed
 // in or not: POSTs the refresh route (which asks the scraper to re-pull it),
@@ -26,6 +27,7 @@ export function ExternalTournamentRefresh({ id }: { id: string }) {
   useEffect(() => {
     if (isHeadFirstClient(navigator.userAgent)) return;
     let cancelled = false;
+    const page = pageRedraw(router);
     setUpdating(true);
     (async () => {
       try {
@@ -36,7 +38,7 @@ export function ExternalTournamentRefresh({ id }: { id: string }) {
         const data = (await res.json().catch(() => ({}))) as {
           refreshed?: boolean;
         };
-        if (!cancelled && res.ok && data.refreshed === true) router.refresh();
+        if (!cancelled && res.ok && data.refreshed === true) page.redraw();
       } catch {
         // Best-effort: the cached view is already on screen.
       } finally {
@@ -45,6 +47,7 @@ export function ExternalTournamentRefresh({ id }: { id: string }) {
     })();
     return () => {
       cancelled = true;
+      page.stop();
     };
   }, [id, router]);
 

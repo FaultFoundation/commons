@@ -7,6 +7,7 @@ import { listUpcomingExternalScheduleEntries } from "@/lib/external-tournaments"
 import { getSessionCached } from "@/lib/session";
 import { getAccountLinksCached } from "@/lib/account-links";
 import { DashboardDataRefresh } from "@/components/dashboard/DashboardDataRefresh";
+import { MainPageRedraw } from "@/components/dashboard/MainPageRedraw";
 import { SCHEDULE_PATH } from "@/lib/public-paths";
 import { loadSchedule } from "@/lib/schedule";
 import { breadcrumbJsonLd } from "@/lib/seo";
@@ -52,6 +53,7 @@ export default async function SchedulePage() {
       <h1 className="screen-reader-text">Schedule</h1>
       <Breadcrumbs items={CRUMBS} />
       {userId ? <DashboardDataRefresh schedule /> : null}
+      <MainPageRedraw page="schedule" drawn={Date.now()} />
       <ScheduleView
         allUpcoming={allUpcoming}
         upcoming={mine?.upcoming ?? []}

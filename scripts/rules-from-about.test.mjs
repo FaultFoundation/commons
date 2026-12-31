@@ -255,3 +255,13 @@ test("a rules title in the middle of plain text heads the settings under it", ()
   const text = all(read(md("Preise Turnier 1\n1.\n2.\nRegeln\nStart 13 uhr\n1 Vs. 1\nDouble elimination\nBest of 3\nZeit 7 Minuten\n3 Stocks\nStages\nBrücke von Eldin\nBoxring\nTurnier 2\n1Vs1\nBest of 3\nZeit 8min\n3 Stocks")));
   assert.match(text, /Double elimination[\s\S]*Boxring/);
 });
+
+test("a title with only a stand-in under it is left out", () => {
+  assert.equal(read(md("TBD", "Covid rules")).length, 0);
+  assert.equal(read(md("Will be offering $1 bo1, $2 bo3 and $3 bo5 coaching sessions to anyone", "Coaching")).length, 0);
+});
+
+test("a perk for the winner and a potluck are not rules", () => {
+  assert.equal(read(md("**What do I get out of it?**\n-The winner will be able to choose their pool at NANG 5.")).length, 0);
+  assert.equal(read(md("# If you are able to, please bring a Drink or Food item for a Potluck! Cutlery, Napkins, Cups, and Plates will be provided.")).length, 0);
+});

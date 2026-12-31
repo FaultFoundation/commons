@@ -72,6 +72,16 @@ function sizeOf(bytes: Uint8Array): [number, number] | null {
   return null;
 }
 
+/** How large a drawing (SVG) says it is, or null for anything else. */
+function drawingSize(start: string): [number, number] | null {
+  const tag = /<svg\b[^>]{0,2000}>/i.exec(start)?.[0];
+  if (!tag) return null;
+  const box = /\bviewBox\s*=\s*["'][-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(tag);
+  const side = (name: string) => Number(new RegExp(`\\s${name}\\s*=\\s*["']([\\d.]+)(?:px)?["']`, "i").exec(tag)?.[1] ?? NaN);
+  const size: [number, number] = [side("width") || Number(box?.[1]), side("height") || Number(box?.[2])];
+  return size.every((n) => n > 0) ? size : [0, 0];
+}
+
 /** Too small to show a rule: a button, a flag, a dot that holds a gap open. */
 const isIcon = (width: number, height: number) => Math.min(width, height) < 50 || Math.max(width, height) <= 120;
 
@@ -92,7 +102,11 @@ export class Pictures {
     if (!address?.trim()) return "";
     // Written out in the page itself.
     const written = /^data:image\/[\w.+-]{1,20};base64,/.exec(address);
-    if (written) return this.all.length < MAX_PICTURES ? this.inside(fromBase64(address.slice(written[0].length)), alt, width) : "";
+    if (written) {
+      const bytes = this.all.length < MAX_PICTURES ? fromBase64(address.slice(written[0].length)) : null;
+      const size = bytes && sizeOf(bytes);
+      return size && !small && isIcon(...size) ? "" : this.inside(bytes, alt, width);
+    }
     try {
       const url = new URL(address.trim(), base);
       if (url.protocol !== "https:" && url.protocol !== "http:") return "";
@@ -152,19 +166,27 @@ export class Pictures {
 
   /** Copies the pictures the text still has from the web, and answers with the
       text without those that are none. `read` gives a picture's bytes, null
-      when it is not there, "later" when it is too large or slow, or "failed"
-      when its site did not answer this time. */
-  async copy(text: string, read: (address: string, most: number) => Promise<Uint8Array<ArrayBuffer> | "later" | "failed" | null>): Promise<string> {
+      when it is not there, "later" when it is too large, "slow" when it did
+      not come in time, or "failed" when its site did not answer this time. */
+  async copy(text: string, read: (address: string, most: number) => Promise<Uint8Array<ArrayBuffer> | "later" | "slow" | "failed" | null>): Promise<string> {
     const wanted = this.all.filter((picture, i) => picture.address && text.includes(this.markOf(i))).slice(0, MAX_COPIES);
     const next = async (): Promise<void> => {
       for (let picture = wanted.shift(); picture; picture = wanted.shift()) {
         const bytes = await read(picture.address!, MAX_PICTURE).catch(() => "failed" as const);
-        if (bytes === "later") continue;
+        if (bytes === "slow") this.failed = true;
+        if (bytes === "later" || bytes === "slow") continue;
         if (bytes === "failed") {
           this.failed = true;
           picture.gone = true;
           continue;
         }
+        const start = bytes && !pictureType(bytes) ? new TextDecoder().decode(bytes.subarray(0, 4000)) : "";
+        // A "please wait" page in a picture's place.
+        if (/^\s*<(?:!doctype html|html)/i.test(start)) this.failed = true;
+        // A drawing is never kept here, where it could run script. As a
+        // picture from its own address it cannot.
+        const drawn = drawingSize(start);
+        if (drawn && !isIcon(...(picture.width && picture.width < drawn[0] ? ([picture.width, (picture.width * drawn[1]) / drawn[0]] as const) : drawn))) continue;
         const size = bytes && sizeOf(bytes);
         if (!bytes || !pictureType(bytes) || (size && (picture.small ? Math.min(...size) < 12 : isIcon(...size)))) {
           picture.named = bytes !== null && !size;

@@ -1988,8 +1988,9 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     page's own CSS grid decides the order of its boxes, and a tab's name goes
     over the part it opens (page builders store both apart from the text).
     **When unsure it gives nothing and the link stays**: the page must be
-    named for rules, else only its parts headed as rules are taken, and only
-    if nothing left out looks like rules (half a rulebook reads as the whole
+    named for rules, else only its parts headed as rules are taken, with their
+    neighbours named for what rules hold (format, eligibility, penalties), and
+    only if nothing left out looks like rules (half a rulebook reads as the whole
     of it); there must be real sentences; and a page whose parts nothing tells
     apart stays a link, as does a "rules" address that
     opens a page with nothing a rule would say. A page's
@@ -2009,7 +2010,8 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     (`rules/<hash>`, served by `/api/avatars/`), because a Google Doc's and a
     Word file's have no address, Google's web addresses stop working within
     hours, and about one web picture in ten will not load on another site.
-    Only PNG, JPEG, GIF, WebP and AVIF by their first bytes, never SVG. One that is
+    Only PNG, JPEG, GIF, WebP and AVIF by their first bytes; an SVG diagram is never kept,
+    only shown from its own address, where a picture can run no script. One that is
     not there is left out, one whose site fails is asked for again on the next
     visit; one past the size limits loads from its own
     address through `outboundImage`. **Pictures of the site and not of the

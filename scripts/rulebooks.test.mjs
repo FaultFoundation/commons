@@ -497,6 +497,27 @@ test("a picture its site fails to give is asked for again on the next visit; one
   assert.equal((await readRulebook(id, { fingerprint: gone.fingerprint, etag: gone.etag })).status, "same");
 });
 
+test("a diagram drawn as SVG loads from its own address, and a picture written into the page is kept", async () => {
+  const drawn = (size) => new Response(`<?xml version="1.0"?><svg viewBox="0 0 ${size} ${size}" onload="alert(1)"></svg>`, { headers: { "content-type": "image/svg+xml" } });
+  const png = Buffer.alloc(4000); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); png.writeUInt32BE(230, 16); png.writeUInt32BE(225, 20);
+  const html = sitePage(`<h1>Rules</h1><p>${LONG}</p><img alt="Table" src="/table.svg"><p>${LONG}</p><img src="data:image/png;base64,${png.toString("base64")}"><p>${LONG}</p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><img src="/dot.svg"><p>${LONG}</p>`);
+  const { readRulebook } = loader({}, { fetch: async (url) => (url.endsWith("table.svg") ? drawn(600) : url.endsWith("dot.svg") ? drawn(16) : new Response(html, { headers: { "content-type": "text/html" } })) })("@/lib/rulebooks/read");
+  const read = await readRulebook("file:https://example.org/rules");
+  assert.equal(read.files.length, 1, "only the PNG is ever kept here");
+  assert.match(read.text, /!\[Table\]\(https:\/\/example\.org\/table\.svg\)/);
+  assert.doesNotMatch(read.text, /dot\.svg|data:/);
+  assert.equal(read.text.match(/!\[/g).length, 2);
+});
+
+test("a picture answered with a waiting page, or that stops halfway, is asked for again", async () => {
+  for (const answer of [() => new Response("<!doctype html><title>One moment</title>"), () => new Response(new ReadableStream({ start: (stream) => stream.error(new Error("reset")) }))]) {
+    const html = sitePage(`<h1>Rules</h1><p>${LONG}</p><img src="/a.png"><p>${LONG}</p>`);
+    const { readRulebook } = loader({}, { fetch: async (url) => (url.endsWith(".png") ? answer() : new Response(html, { headers: { "content-type": "text/html" } })) })("@/lib/rulebooks/read");
+    const read = await readRulebook("file:https://example.org/rules");
+    assert.match(read.fingerprint, /\?$/);
+  }
+});
+
 test("a small icon is dropped once its size is known", async () => {
   const png = (width, height) => { const file = Buffer.alloc(64); file.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); file.writeUInt32BE(width, 16); file.writeUInt32BE(height, 20); return file; };
   const answers = {
@@ -642,9 +663,12 @@ test("a page whose rules would be shown in part stays a link", () => {
   const { webPage } = load("@/lib/rulebooks/web-page");
   const event = (inner) => webPage(sitePage(`<h1>Our weekend</h1><p>Come along and bring your friends.</p>${inner}<h2>Tickets</h2><p>At the door.</p><h2>Hours</h2><p>Open late.</p>`, "Expo"), "https://example.org/expo");
   assert.ok(event(`<h2>House rules</h2><p>${LONG}</p>`));
-  // Other parts are rules too: numbered with it, about conduct, a game's own.
+  // Other parts are rules too: numbered with it, a game's own.
   assert.equal(event(`<h2>7. Teams</h2><p>Five each.</p><h2>8. House rules</h2><p>${LONG}</p>`), null);
-  assert.equal(event(`<h2>House rules</h2><p>${LONG}</p><h2>Code of Conduct</h2><p>Be kind.</p>`), null);
+  // A part named for what rules hold comes along, and the rest does not.
+  const both = event(`<h2>Match format</h2><p>Best of 3.</p><h2>House rules</h2><p>${LONG}</p><h2>Code of Conduct</h2><p>Be kind.</p>`).text;
+  assert.match(both, /Best of 3[\s\S]*House rules[\s\S]*Be kind\.$/);
+  assert.doesNotMatch(both, /Tickets|Open late/);
   assert.equal(event(`<h2>House rules</h2><p>${LONG}</p><h2>Shogi</h2><p>Best of 3, no takebacks.</p>`), null);
   // The rules open in a box of their own.
   assert.equal(event(`<h2>House rules</h2><p>${LONG}</p><div class="popup"><h3>Game rules</h3><p>${LONG}</p></div>`), null);

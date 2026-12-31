@@ -109,7 +109,7 @@ async function open(id: string, etag: string | null, signal: AbortSignal): Promi
 const INSIDE = /(?:^|\.)(?:internal|intranet|local|localhost|localdomain|lan|home|corp|arpa|(?:nip|sslip|xip)\.io)\.?$/i;
 
 /** A picture's bytes, by the same rules for where a read may go. */
-async function pictureAt(address: string, most: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | "later" | "failed" | null> {
+async function pictureAt(address: string, most: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | "later" | "slow" | "failed" | null> {
   let url = address;
   for (let hop = 0; hop <= 3; hop += 1) {
     if (!outboundHost(url) || !outboundLink(url) || INSIDE.test(new URL(url).hostname)) return null;
@@ -121,13 +121,13 @@ async function pictureAt(address: string, most: number, signal: AbortSignal): Pr
       const wait = setTimeout(() => answer.abort(), ANSWER_MS);
       response = await fetch(url, { redirect: "manual", signal: AbortSignal.any([signal, answer.signal]), headers }).finally(() => clearTimeout(wait));
     } catch {
-      return signal.aborted ? "later" : "failed";
+      return signal.aborted ? "slow" : "failed";
     }
     if (response.status === 525 && url.startsWith("https:")) {
       await response.body?.cancel();
       response = await directFetch(url, headers, signal);
     }
-    if (response.ok) return bytesOf(response, most).catch(() => "later" as const);
+    if (response.ok) return bytesOf(response, most).catch((error) => (error instanceof ReadFailure ? ("later" as const) : ("slow" as const)));
     await response.body?.cancel();
     const location = response.status > 300 && response.status < 400 && response.headers.get("location");
     // Not there, or not this time.

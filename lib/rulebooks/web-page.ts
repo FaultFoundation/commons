@@ -334,8 +334,15 @@ function clear(node: Node, page: number, core: Node, inside = false, within = no
     if (name === "form" && kid.words < page / 3) return false;
     // Every message a sign-in can end with, kept in the page unseen.
     if (kid.notices! >= 3 && own(kid) < page / 2 && kid !== core && /\b(?:password|username|facebook|google)\b/i.test(startOf(kid, 3000)) && (startOf(kid, 3000).match(/\b(?:sign(?:ed)?|log(?:ged)?)[ -]?in\b|\baccounts?\b/gi)?.length ?? 0) >= 4) return false;
-    const names = `${attribute(attrs, "class") ?? ""} ${attribute(attrs, "id") ?? ""}`;
+    // "not-footer" says what it is not.
+    const names = `${attribute(attrs, "class") ?? ""} ${attribute(attrs, "id") ?? ""}`.replace(/(?<![\w-])[\w-]*\bnot-[\w-]+/g, "");
     const speaks = within && own(kid) * 2 > kid.words;
+    // A theme's top "banner" can hold the first part of the rules.
+    const start = NOTE_NAME.test(names) && kid.titled && own(kid) >= 200 ? startOf(kid) : "";
+    if (NAMES_RULES.test(start) && !/cookie|privacy|consent/i.test(start)) {
+      clear(kid, page, core, true, true, state);
+      return true;
+    }
     if (kid.words < page / 3 && (FURNITURE_NAME.test(names) || (MAYBE_NAME.test(names) && !speaks) || (NOTE_NAME.test(names) && !speaks && !(state.after && own(kid) >= 60 && own(kid) * 2 > kid.words)))) return false;
     // What is folded away until a click is still the page's text, but only a
     // stretch of it: a hidden line or a hidden menu is not.
@@ -695,7 +702,9 @@ function sourceOf(parent: Node, attrs: string): string | null {
       attribute(attrs, "src"),
       ...["data-srcset", "data-lazy-srcset", "srcset"].map((name) => first(attribute(attrs, name))),
       first(other && (attribute(other.attrs, "srcset") ?? attribute(other.attrs, "data-srcset"))),
-    ].find((address) => address && !/^(?:data|blob|about):/i.test(address.trim())) ?? null
+    ].find((address) => address && !/^(?:data|blob|about):/i.test(address.trim())) ??
+    // Written into the page itself, and more than a blank held in its place.
+    (/^data:image\/[^,]{1,40},.{3000}/.test(attribute(attrs, "src") ?? "") ? attribute(attrs, "src") : null)
   );
 }
 
@@ -853,16 +862,22 @@ const RULES_TOPIC = new RegExp(
 const TOPICS = new RegExp(RULES_TOPIC.source, "giu");
 const NUMBERED = /^#{1,6} \W*\d{1,2}(?:[.):]|\s*[-\u2013])/;
 
+/** Headings of a part of the rules that do not say "rules". */
+const PART_OF_RULES =
+  /regulations?\b|\bformat\b|\bsettings\b|eligib|requirements|\bconditions\b|penalt|conduct|disqualif|ban ?list|stage ?list|formato|formát|bedingungen|teilnahmevoraussetzung|conditions|sanctions|requisitos|sanciones|penalizaciones|レギュレーション|参加条件|参加資格|注意事項|禁止|罰則|ペナルティ|大会形式|試合形式|参赛资格|注意事项|참가 ?자격|유의 ?사항/iu;
+
 /** Only the parts under a heading that names rules, each to the next heading
     of its own level. Nothing when what is left out has rules in it too: half
     a rulebook reads as the whole of it. */
 function rulesParts(text: string): string {
   const out: string[] = [];
   let level = 0;
+  // They count only on a page that has a part named for rules.
+  const rules = (text.match(/^#{1,6} .*$/gm) ?? []).some((name) => IS_RULES.test(name));
   for (const block of text.split("\n\n")) {
     const heading = /^(#{1,6}) (.*)$/.exec(block);
     if (heading && (!level || heading[1].length <= level)) {
-      level = IS_RULES.test(heading[2]) ? heading[1].length : 0;
+      level = IS_RULES.test(heading[2]) || (rules && PART_OF_RULES.test(heading[2])) ? heading[1].length : 0;
       if (NUMBERED.test(block)) return "";
     }
     if (level) out.push(block);

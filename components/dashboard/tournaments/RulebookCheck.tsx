@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { PageLoading } from "@/components/PageLoading";
 import { isHeadFirstClient } from "@/lib/crawlers";
+import { pageRedraw } from "@/lib/page-redraw";
 
 // Checks a tournament's linked rules documents when its page opens. The page
 // is already on screen with the saved text; this asks the server to look at
@@ -24,12 +25,13 @@ export function RulebookCheck({ id, documents, version }: { id: string; document
   useEffect(() => {
     if (isHeadFirstClient(navigator.userAgent)) return;
     let cancelled = false;
+    const page = pageRedraw(router);
     setChecking(true);
     (async () => {
       try {
         const res = await fetch(`/api/tournaments/external/${encodeURIComponent(id)}/rulebooks`, { method: "POST" });
         const data = (await res.json().catch(() => ({}))) as { version?: string };
-        if (!cancelled && res.ok && typeof data.version === "string" && data.version !== drawnFrom.current) router.refresh();
+        if (!cancelled && res.ok && typeof data.version === "string" && data.version !== drawnFrom.current) page.redraw();
       } catch {
         // The saved text is already on screen.
       } finally {
@@ -38,6 +40,7 @@ export function RulebookCheck({ id, documents, version }: { id: string; document
     })();
     return () => {
       cancelled = true;
+      page.stop();
     };
   }, [id, documents, router]);
 

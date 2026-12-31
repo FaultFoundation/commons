@@ -4815,14 +4815,10 @@ span.ff-pager__btn {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 88px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 88px), transparent);
 }
-/* Under the text, on one row: the fold's button at the bubble's left edge
-   and the link to the provider's copy at its right edge, in the same two
-   places in every bubble of the tab whether or not it has a fold. */
+/* The link to the copy the rules came from, above the text in every bubble
+   of the tab; the fold's button is under it. */
+.ff-rules__top { margin: 0 0 12px; }
 .ff-rules__foot {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px 16px;
   margin-top: 14px;
   font-size: var(--ff-dash-text-sm);
 }
@@ -4837,12 +4833,11 @@ span.ff-pager__btn {
 }
 .ff-rules__toggle:hover { text-decoration: underline; }
 .ff-rules__source {
-  margin-left: auto;
   color: var(--ff-text-dim);
   font-size: var(--ff-dash-text-xs);
   font-weight: 700;
   text-decoration: none;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .ff-rules__source:hover { color: #fff; text-decoration: underline; }
 /* Something to know about a linked document's text, above it. */

@@ -31,7 +31,7 @@ function loader(mocks = {}, globals = {}) {
       code,
       {
         exports, require: load, Date, URL, URLSearchParams, Request, Response, Headers, AbortSignal, TextDecoder, TextEncoder, Uint8Array, ArrayBuffer, DataView,
-        Blob, DecompressionStream, crypto, setTimeout, clearTimeout, Error, console: { ...console, error() {} }, ...globals,
+        Blob, DecompressionStream, ReadableStream, crypto, setTimeout, clearTimeout, Error, console: { ...console, error() {} }, ...globals,
       },
       { filename: path },
     );
@@ -397,4 +397,105 @@ test("a read that never finished is tried again after two minutes, not at once a
   add("file:https://a.example/later.pdf", ago(150_000));
   await checkRulebooks(["file:https://a.example/soon.pdf", "file:https://a.example/later.pdf"]);
   eq(asked, ["file:https://a.example/later.pdf"]);
+});
+
+const PROSE = "Players must be at their station five minutes before the match starts, or the match is forfeited to the other side.";
+const LONG = Array(4).fill(PROSE).join(" ");
+const sitePage = (body, title = "Tournament Rules") => `<!doctype html><html><head><title>${title}</title><style>.a{}</style></head><body>${body}</body></html>`;
+const rulesOf = (body, title) => load("@/lib/rulebooks/web-page").webPage(sitePage(body, title), "https://example.org/rules");
+
+test("a web page gives its rules and none of its menus, banners, forms or footers", () => {
+  const menu = `<ul>${["Home", "News", "Teams", "Shop"].map((name) => `<li><a href="/${name}">${name}</a></li>`).join("")}</ul>`;
+  const { text, title } = rulesOf(`
+    <header><img src="/logo.png">${menu}</header><div class="side">${menu}</div>
+    <div id="cookie-banner"><p>We use cookies to make this website better for every visitor who comes here.</p></div>
+    <div class="content"><h1>Tournament Rules <a href="#rules">¶</a></h1><p>${PROSE}</p><h2>Settings</h2>
+      <ol><li>4 stocks</li><li value="4">8 minutes<ol type="a"><li>No pause</li><li>No items</li></ol></li></ol>
+      <aside><h3>At a glance</h3><p>Dropped here: this box is outside the article.</p></aside>
+      <h3><button aria-controls="x">Forfeits</button></h3><div hidden id="x"><p>${LONG}</p></div>
+      <p>Fee &lt; $5 & up <3</p></div>
+    <form><input type="email"><p>Get our newsletter every single week</p><button>Join</button></form>
+    <footer>© 2026 Example</footer><script>var a = "</div>";</script>`);
+  assert.equal(title, "Tournament Rules");
+  assert.match(text, /^# Tournament Rules\n/);
+  assert.match(text, /\n1\. 4 stocks\n4\. 8 minutes\n    - a\. No pause\n    - b\. No items\n/);
+  assert.match(text, /### Forfeits\n\nPlayers must be/);
+  assert.match(text, /Fee &lt; \$5 & up &lt;3$/);
+  assert.doesNotMatch(text, /Home|Shop|cookies|newsletter|Join|2026|¶/);
+});
+
+test("a box inside an article is part of it, and only the article is read", () => {
+  const { text } = rulesOf(`<main><article><h1>Rules</h1><aside><h2>At a glance</h2><ul><li>Five players on a team, and up to two substitutes for the season.</li></ul></aside><p>${LONG}</p></article><div><h2>More news</h2><p>Read about our newest event.</p></div></main>`);
+  assert.match(text, /## At a glance\n\n- Five players on a team/);
+  assert.doesNotMatch(text, /More news/);
+});
+
+test("markup without quotes is read, and a page's \"more from us\" end is left out", () => {
+  const { text } = rulesOf(`<h1>Rules<a class=headerlink href=#rules>⚓</a></h1><p>${LONG}</p><p><a href=/full.pdf>Full rules</a> are here.</p><h3>Want more of this?</h3><p><a href=/a>Our newest story</a></p><p><a href=/b>Another story of ours</a></p>`);
+  assert.match(text, /^# Rules\n/);
+  assert.match(text, /\[Full rules\]\(https:\/\/example\.org\/full\.pdf\) are here\.$/);
+});
+
+test("a cell that reaches down or across keeps the others in their columns", () => {
+  const { text } = rulesOf(`<h1>Rules</h1><p>${LONG}</p><table><tr><th rowspan="2">Place</th><th colspan="2">Points</th></tr><tr><th>Major</th><th>Minor</th></tr><tr><td>1st</td><td>800</td><td>300</td></tr></table>`);
+  assert.match(text, /\| Place \| Points \|  \|\n\| --- \| --- \| --- \|\n\| Place \| Major \| Minor \|\n\| 1st \| 800 \| 300 \|/);
+});
+
+test("a page that is not rules, or only buttons and names, stays a link", () => {
+  assert.ok(rulesOf(`<h1>Welcome</h1><p>${LONG}</p>`, "Home"), "its address names rules");
+  const { webPage } = load("@/lib/rulebooks/web-page");
+  assert.equal(webPage(sitePage(`<h1>Welcome</h1><p>${LONG}</p>`, "Home"), "https://example.org/"), null);
+  assert.equal(rulesOf(`<h1>Stage Ruleset</h1>${"<div>Battlefield</div><div>Smashville</div>".repeat(30)}`), null);
+  assert.equal(rulesOf(`<div id="root"></div><script src="/app.js"></script>`), null);
+});
+
+test("a hostile page ends quickly", () => {
+  const { webPage } = load("@/lib/rulebooks/web-page");
+  for (const body of ["<div>".repeat(150_000), "<ul><li>".repeat(60_000), "<table><tr><td>".repeat(50_000), "<script>".repeat(200_000), "<a href='#'>x</a>".repeat(100_000), "<".repeat(1_000_000), "<b".repeat(400_000)]) {
+    const started = performance.now();
+    try {
+      webPage(sitePage(body + PROSE), "https://example.org/rules");
+    } catch (error) {
+      assert.equal(error.message, "too_large");
+    }
+    assert.ok(performance.now() - started < 3000, `${body.slice(0, 12)} took ${Math.round(performance.now() - started)} ms`);
+  }
+});
+
+const socketFor = (answer, sent = []) => () => ({
+  readable: new Blob([answer]).stream(),
+  writable: new WritableStream({ write: (chunk) => void sent.push(Buffer.from(chunk).toString()) }),
+  close: async () => {},
+});
+
+test("a direct connection reads counted, chunked and open-ended answers, and refuses broken ones", async () => {
+  const { directFetch } = load("@/lib/rulebooks/direct");
+  const signal = AbortSignal.timeout(5000);
+  const ask = async (answer, sent) => directFetch("https://example.org/rules?a=1", { Accept: "*/*", Bad: "x\r\nInjected: 1" }, signal, socketFor(answer, sent));
+  const sent = [];
+  const counted = await ask("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 5\r\n\r\nrulesEXTRA", sent);
+  assert.equal(await counted.text(), "rules");
+  assert.equal(counted.headers.get("content-type"), "text/html");
+  assert.match(sent.join(""), /^GET \/rules\?a=1 HTTP\/1\.1\r\nHost: example\.org\r\n/);
+  assert.doesNotMatch(sent.join(""), /^Injected/m);
+  assert.equal(await (await ask("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nrul\r\n2;x=1\r\nes\r\n0\r\n\r\n")).text(), "rules");
+  assert.equal(await (await ask("HTTP/1.1 200 OK\r\n\r\nrules")).text(), "rules");
+  assert.equal((await ask("HTTP/1.1 302 Found\r\nLocation: /b\r\nContent-Length: 0\r\n\r\n")).headers.get("location"), "/b");
+  await assert.rejects(ask("nonsense\r\n\r\n"));
+  await assert.rejects(async () => (await ask("HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\nrules")).text());
+  await assert.rejects(directFetch("http://example.org/", {}, signal, socketFor("")));
+});
+
+test("a site our domain cannot reach is asked over a connection of our own, and a web page is the same while its text is", async () => {
+  let visit = 0;
+  const html = () => sitePage(`<h1>Rules</h1><p data-visit="${(visit += 1)}">${LONG}</p>`);
+  const direct = [];
+  const { readRulebook } = loader(
+    { "@/lib/rulebooks/direct": { directFetch: async (url) => (direct.push(url), new Response(html(), { headers: { "content-type": "text/html" } })) } },
+    { fetch: async () => new Response(null, { status: 525 }) },
+  )("@/lib/rulebooks/read");
+  const first = await readRulebook("file:https://example.org/rules");
+  assert.equal(first.status, "text");
+  eq(direct, ["https://example.org/rules"]);
+  eq(await readRulebook("file:https://example.org/rules", first), { status: "same" });
 });

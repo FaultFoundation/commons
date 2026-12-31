@@ -17,16 +17,16 @@ const RULES_FOLD_SLACK = 140;
  * `long` comes from the text's length on the server, so the first paint is
  * already folded. Here the real height is measured once the text is laid
  * out, and a text that fits within the slack is shown whole with no button.
- * `footer` sits on the button's row (the link to the provider's copy), so a
- * short set of rules and a long one end on the same row.
+ * `source` is the link to the copy these rules came from. It sits above the
+ * text (owner, 2026-12-30), so nobody has to unfold or scroll to reach it.
  */
 export function RulesFold({
   long,
-  footer,
+  source,
   children,
 }: {
   long: boolean;
-  footer?: ReactNode;
+  source?: ReactNode;
   children: ReactNode;
 }) {
   const id = useId();
@@ -63,6 +63,7 @@ export function RulesFold({
 
   return (
     <>
+      {source ? <p className="ff-rules__top">{source}</p> : null}
       <div
         ref={text}
         id={id}
@@ -70,20 +71,17 @@ export function RulesFold({
       >
         {children}
       </div>
-      {!fits || footer ? (
+      {!fits ? (
         <div className="ff-rules__foot">
-          {!fits ? (
-            <button
-              type="button"
-              className="ff-rules__toggle"
-              aria-expanded={open}
-              aria-controls={id}
-              onClick={toggle}
-            >
-              {open ? "Show less" : "Show all rules"}
-            </button>
-          ) : null}
-          {footer}
+          <button
+            type="button"
+            className="ff-rules__toggle"
+            aria-expanded={open}
+            aria-controls={id}
+            onClick={toggle}
+          >
+            {open ? "Show less" : "Show all rules"}
+          </button>
         </div>
       ) : null}
     </>

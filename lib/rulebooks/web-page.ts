@@ -1,0 +1,431 @@
+import { attribute, decode, readMarkup } from "@/lib/rulebooks/markup";
+import { runsToMarkdown, tableToMarkdown, tidy, type Run } from "@/lib/rulebooks/runs";
+
+// The rules on an ordinary web page. A page is mostly not rules: menus,
+// banners, sign-up boxes, footers. This finds the part that is the page's own
+// text by what the markup says (main, article, nav, footer) and by where the
+// words that are not links are, and writes that part out as markdown.
+//
+// NO SITE IS KNOWN BY NAME HERE. A page whose text cannot be told from the
+// rest, or that is not about rules, gives nothing and stays a link: wrong
+// text under "Rules" is worse than a link.
+
+type Node = { name: string; attrs: string; kids: (Node | string)[]; words: number; linked: number };
+
+const DROPPED = /<(script|style|noscript|template|svg|iframe|select|textarea|object|canvas|audio|video)\b/gi;
+const VOID = new Set(["br", "img", "hr", "meta", "link", "input", "col", "wbr", "source", "area", "base", "embed", "param", "track"]);
+const BLOCK = new Set([
+  "p", "div", "section", "article", "main", "header", "footer", "nav", "aside", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "dl",
+  "dt", "dd", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption", "blockquote", "pre", "figure", "figcaption", "form",
+  "fieldset", "details", "summary", "address", "hr", "body",
+]);
+/** What a tag closes when it opens, where pages leave the closing out. */
+const CLOSES: Record<string, { these: RegExp; within: RegExp }> = {
+  li: { these: /^li$/, within: /^(?:ul|ol)$/ },
+  dt: { these: /^d[td]$/, within: /^dl$/ },
+  dd: { these: /^d[td]$/, within: /^dl$/ },
+  tr: { these: /^tr$/, within: /^table$/ },
+  td: { these: /^t[dh]$/, within: /^(?:tr|table)$/ },
+  th: { these: /^t[dh]$/, within: /^(?:tr|table)$/ },
+};
+const MAX_DEPTH = 256;
+const MAX_NODES = 200_000;
+
+/** The page without the elements whose insides are not text. */
+function withoutCode(page: string): string {
+  const out: string[] = [];
+  const unclosed = new Set<string>();
+  let at = 0;
+  DROPPED.lastIndex = 0;
+  for (let open = DROPPED.exec(page); open; open = DROPPED.exec(page)) {
+    const name = open[1].toLowerCase();
+    if (unclosed.has(name)) continue;
+    const close = new RegExp(`</${name}\\s*>`, "gi");
+    close.lastIndex = open.index;
+    const end = close.exec(page);
+    if (!end) {
+      unclosed.add(name);
+      continue;
+    }
+    out.push(page.slice(at, open.index));
+    at = DROPPED.lastIndex = end.index + end[0].length;
+  }
+  out.push(page.slice(at));
+  return out.join("");
+}
+
+function parse(source: string): Node {
+  const root: Node = { name: "body", attrs: "", kids: [], words: 0, linked: 0 };
+  const open = [root];
+  let nodes = 0;
+  const closeTo = (at: number) => {
+    if (at > 0) open.length = at;
+  };
+  for (const event of readMarkup(source)) {
+    const top = open[open.length - 1];
+    if (event.type === "text") {
+      top.kids.push(event.text);
+      continue;
+    }
+    const name = event.name.toLowerCase();
+    if (event.type === "close") {
+      const at = open.map((node) => node.name).lastIndexOf(name);
+      if (at > 0) closeTo(at);
+      continue;
+    }
+    if ((nodes += 1) > MAX_NODES) throw new Error("too_large");
+    const rule = CLOSES[name];
+    if (rule) {
+      for (let i = open.length - 1; i > 0 && !rule.within.test(open[i].name); i -= 1) {
+        if (rule.these.test(open[i].name)) {
+          closeTo(i);
+          break;
+        }
+      }
+    } else if (BLOCK.has(name) && top.name === "p") closeTo(open.length - 1);
+    const node: Node = { name, attrs: event.attrs, kids: [], words: 0, linked: 0 };
+    open[open.length - 1].kids.push(node);
+    if (!VOID.has(name) && !event.empty && open.length < MAX_DEPTH) open.push(node);
+    // "<div/>" is an open div to a browser; the reader only drops its mark.
+    else if (event.empty && !VOID.has(name) && BLOCK.has(name) && open.length < MAX_DEPTH) open.push(node);
+  }
+  return root;
+}
+
+/** Letters and digits, so scripts written without spaces weigh the same. */
+const weight = (text: string) => text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+
+/** Counts each node's text, and how much of it is links. */
+function measure(node: Node, inLink = false): void {
+  node.words = 0;
+  node.linked = 0;
+  const link = inLink || node.name === "a" || node.name === "button";
+  for (const kid of node.kids) {
+    if (typeof kid === "string") {
+      const n = weight(kid);
+      node.words += n;
+      if (link) node.linked += n;
+    } else {
+      measure(kid, link);
+      node.words += kid.words;
+      node.linked += kid.linked;
+    }
+  }
+}
+
+const own = (node: Node) => node.words - node.linked;
+
+const FURNITURE_ROLE = /^(?:navigation|banner|contentinfo|search|dialog|alertdialog|menu|menubar|complementary|toolbar|tablist)$/i;
+/** Class and id words that name page furniture. Whole words of a name only:
+    "has-sidebar" on the page's own box would take everything with it, so the
+    size of the element decides too (below). */
+const FURNITURE_NAME =
+  /(?:^|[\s_-])(?:nav|navbar|navigation|menu|breadcrumbs?|footer|sidebar|cookies?|consent|gdpr|newsletter|popup|modal|share|sharing|social|related|comments?|skip|toc|sr-only|visually-hidden|screen-reader-text|editsection|noprint|printfooter|catlinks|jump-link|jump-to-nav|siteSub|alert|announcement|banner|pagination|advert|ads)(?:$|[\s_-])/i;
+
+/** Takes the page's furniture out. `page` is how much text the page has. */
+function clear(node: Node, page: number, inside: boolean): void {
+  node.kids = node.kids.filter((kid) => {
+    if (typeof kid === "string") return true;
+    const { name, attrs } = kid;
+    if (name === "nav" || name === "footer" || name === "dialog" || name === "label") return false;
+    // An aside in the text is a box of it ("At a glance"); others are menus.
+    if (name === "aside" && !(inside && own(kid) >= 60)) return false;
+    if (name === "button") {
+      // The title of a part that folds is a button too; every other one goes.
+      if (!/^h[1-6]$/.test(node.name) && !(inside && /aria-controls/i.test(attrs) && kid.words >= 12)) return false;
+      kid.name = "strong";
+      return true;
+    }
+    // The mark beside a heading that links to itself ("¶", "⚓").
+    if (name === "a" && kid.words === 0 && !find(kid, (inner) => inner.name === "img").length && /^\s*#|#[\w.-]+$/.test(attribute(attrs, "href") ?? "")) return false;
+    if (name === "header" && !inside && kid.words < page / 2) return false;
+    if (FURNITURE_ROLE.test(attribute(attrs, "role") ?? "")) return false;
+    if (name === "form" && kid.words < page / 3) return false;
+    const names = `${attribute(attrs, "class") ?? ""} ${attribute(attrs, "id") ?? ""}`;
+    if (kid.words < page / 3 && FURNITURE_NAME.test(names)) return false;
+    // What is folded away until a click is still the page's text, but only a
+    // stretch of it: a hidden line or a hidden menu is not.
+    const hidden = /(?:^|\s)hidden(?:\s|=|$)/i.test(attrs) || /display\s*:\s*none/i.test(attribute(attrs, "style") ?? "");
+    if (hidden && own(kid) < 200) return false;
+    clear(kid, page, inside || name === "main" || name === "article");
+    return true;
+  });
+}
+
+function find(node: Node, test: (node: Node) => boolean, out: Node[] = []): Node[] {
+  for (const kid of node.kids) {
+    if (typeof kid === "string") continue;
+    if (test(kid)) out.push(kid);
+    else find(kid, test, out);
+  }
+  return out;
+}
+
+const isMain = (node: Node) => node.name === "main" || /^main$/i.test(attribute(node.attrs, "role") ?? "");
+const isArticle = (node: Node) => node.name === "article" || /articleBody/i.test(attribute(node.attrs, "itemprop") ?? "");
+
+/** A heading or a line of text, not a stray label ("Report abuse"). */
+function saysSomething(node: Node | string): boolean {
+  if (typeof node === "string") return weight(node) >= 25;
+  if (/^h[1-4]$/.test(node.name)) return node.words > 0;
+  return own(node) >= 25 && (node.kids.some(saysSomething) || !node.kids.some((kid) => typeof kid !== "string" && BLOCK.has(kid.name)));
+}
+
+/** The element that holds the page's own text. */
+function mainPart(body: Node): Node {
+  let part = body;
+  for (const test of [isMain, isArticle]) {
+    const best = find(part, test).sort((a, b) => own(b) - own(a))[0];
+    if (best && own(best) >= own(part) * 0.6) part = best;
+  }
+  for (;;) {
+    const [next, more] = part.kids.filter(saysSomething);
+    if (!next || more || typeof next === "string" || !/^(?:div|section|article|main|body|form)$/.test(next.name)) return part;
+    part = next;
+  }
+}
+
+/** Takes out boxes that are nothing but links: a menu nobody marked as one. */
+function withoutMenus(node: Node): void {
+  node.kids = node.kids.filter((kid) => {
+    if (typeof kid === "string") return true;
+    if (/^(?:ul|ol|div|section)$/.test(kid.name) && kid.words > 0 && own(kid) <= kid.words * 0.1) {
+      const links = find(kid, (inner) => inner.name === "a").filter((link) => link.words > 0);
+      if (links.length >= 3 && kid.words / links.length < 25) return false;
+    }
+    withoutMenus(kid);
+    return true;
+  });
+}
+
+const LETTERED: Record<string, string> = { a: "a", A: "A", i: "i", I: "I", "lower-alpha": "a", "upper-alpha": "A", "lower-latin": "a", "upper-latin": "A", "lower-roman": "i", "upper-roman": "I" };
+
+function roman(n: number): string {
+  const parts: [number, string][] = [[100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
+  let out = "";
+  for (const [value, mark] of parts) for (; n >= value; n -= value) out += mark;
+  return out;
+}
+
+/** An item's own mark: "3.", or "- c." where the page counts in letters. */
+function marker(style: string | undefined, n: number): string {
+  if (!style || n < 1 || n > 399) return `${n}.`;
+  const mark = /a/i.test(style) ? String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.ceil(n / 26)) : roman(n);
+  return `- ${/[AI]/.test(style) ? mark.toUpperCase() : mark}.`;
+}
+
+type Written = { text: string; pictures: number };
+
+function write(part: Node, base: string): Written {
+  const out: string[] = [];
+  let runs: Run[] = [];
+  let heading = 0;
+  /** The mark of the item being written, then spaces of its width. */
+  let item: string | null = null;
+  let cell: string[] | null = null;
+  let pictures = 0;
+
+  const flush = () => {
+    const line = runsToMarkdown(runs, heading > 0)
+      .split("\n")
+      .map((text) => text.trim())
+      .join("\n")
+      .replace(/\n{2,}/g, "\n")
+      .trim();
+    runs = [];
+    if (!line) return;
+    if (cell) cell.push(item?.trim() ? `• ${line}` : line);
+    else if (item !== null) out.push(item + line.replace(/\n/g, `\n${" ".repeat(item.length)}`));
+    else if (heading) out.push("", `${"#".repeat(heading)} ${line.replace(/\n/g, " ")}`, "");
+    else out.push("", line, "");
+    if (item !== null) item = " ".repeat(item.length);
+  };
+
+  const addressOf = (attrs: string): string | null => {
+    const href = attribute(attrs, "href")?.trim();
+    if (!href || href.startsWith("#")) return null;
+    try {
+      const url = new URL(href, base);
+      return url.href.split("#")[0] === base.split("#")[0] ? null : url.href;
+    } catch {
+      return null;
+    }
+  };
+
+  let asTyped = false;
+
+  const walk = (node: Node, style: Run, lists: number) => {
+    for (const kid of node.kids) {
+      if (typeof kid === "string") {
+        runs.push({ ...style, text: asTyped ? kid : kid.replace(/\s+/g, " ") });
+        continue;
+      }
+      const { name, attrs } = kid;
+      if (name === "br") {
+        runs.push({ text: "\n" });
+        continue;
+      }
+      if (name === "img") {
+        const alt = attribute(attrs, "alt")?.trim() ?? "";
+        // An emoji drawn as a picture is the emoji.
+        if (alt && alt.length <= 8 && /^\p{Extended_Pictographic}/u.test(alt)) runs.push({ ...style, text: alt });
+        else pictures += 1;
+        continue;
+      }
+      if (name === "hr") {
+        flush();
+        if (!cell && item === null) out.push("", "---", "");
+        continue;
+      }
+      const css = attribute(attrs, "style") ?? "";
+      const next: Run = {
+        text: "",
+        bold: style.bold || name === "b" || name === "strong" || name === "th" || /font-weight:\s*(?:[6-9]00|bold)/i.test(css),
+        italic: style.italic || name === "i" || name === "em" || /font-style:\s*italic/i.test(css),
+        strike: style.strike || name === "s" || name === "del" || name === "strike" || /text-decoration[^;]*line-through/i.test(css),
+        href: name === "a" ? addressOf(attrs) : style.href,
+      };
+      if (!BLOCK.has(name)) {
+        walk(kid, next, lists);
+        continue;
+      }
+      flush();
+      if (/^h[1-6]$/.test(name)) {
+        const before = heading;
+        heading = Number(name[1]);
+        walk(kid, style, lists);
+        flush();
+        heading = before;
+      } else if (name === "ul" || name === "ol") {
+        const type = attribute(attrs, "type") ?? /list-style(?:-type)?:\s*([a-z-]+)/i.exec(css)?.[1] ?? "";
+        let n = Number(attribute(attrs, "start") ?? 1) - 1;
+        const outer = item;
+        for (const entry of kid.kids) {
+          if (typeof entry === "string") continue;
+          if (entry.name !== "li") {
+            walk({ ...kid, kids: [entry] }, style, lists + 1);
+            continue;
+          }
+          n = attribute(entry.attrs, "value") ? Number(attribute(entry.attrs, "value")) : n + 1;
+          item = `${"    ".repeat(lists)}${name === "ol" ? marker(LETTERED[type], n) : "-"} `;
+          walk(entry, style, lists + 1);
+          flush();
+        }
+        item = outer === null ? null : " ".repeat(outer.length);
+        if (!lists && !cell) out.push("");
+      } else if (name === "pre") {
+        asTyped = true;
+        walk(kid, style, lists);
+        flush();
+        asTyped = false;
+      } else if (name === "table") {
+        table(kid, style, lists);
+      } else {
+        walk(kid, name === "dt" || name === "summary" ? { ...next, bold: true } : next, lists);
+        flush();
+      }
+    }
+  };
+
+  const table = (node: Node, style: Run, lists: number) => {
+    const rows = find(node, (inner) => inner.name === "tr").map((row) => row.kids.filter((c): c is Node => typeof c !== "string" && /^t[dh]$/.test(c.name)));
+    // A table that only places things on the page holds whole parts of it.
+    const layout = rows.some((row) => row.some((c) => find(c, (inner) => /^(?:h[1-6]|table)$/.test(inner.name)).length || c.words > 1500));
+    if (layout || cell) {
+      for (const row of rows) for (const c of row) { walk(c, style, lists); flush(); }
+      return;
+    }
+    const held = { item, cell };
+    /** Cells that reach down into the rows below: their text and how far. */
+    const down: { text: string; rows: number }[] = [];
+    const filled = rows.map((row) => {
+      const line: string[] = [];
+      const above = () => {
+        for (let at = down[line.length]; at?.rows > 0; at = down[line.length]) {
+          at.rows -= 1;
+          line.push(at.text);
+        }
+      };
+      for (const c of row) {
+        above();
+        cell = [];
+        item = null;
+        walk(c, style, 0);
+        flush();
+        const text = cell.join(" ");
+        const span = Math.min(Number(attribute(c.attrs, "colspan") ?? 1) || 1, 20);
+        const deep = Math.min(Number(attribute(c.attrs, "rowspan") ?? 1) || 1, rows.length);
+        for (let i = 0; i < span; i += 1) {
+          down[line.length] = { text: i ? "" : text, rows: deep - 1 };
+          line.push(i ? "" : text);
+        }
+      }
+      above();
+      return line;
+    });
+    item = held.item;
+    cell = held.cell;
+    const markdown = tableToMarkdown(filled);
+    if (markdown) out.push("", markdown, "");
+  };
+
+  walk(part, { text: "" }, 0);
+  flush();
+  return { text: tidy(out.join("\n")), pictures };
+}
+
+/** The text without a "more from us" end: two or more lines in a row that are
+    each only a link to the same site, and the headings over them. */
+function withoutMore(text: string, address: string): string {
+  const host = new URL(address).host;
+  const blocks = text.split("\n\n");
+  let end = blocks.length;
+  let links = 0;
+  while (end > 0) {
+    const link = /^\**\[(?:[^\]\\]|\\.)*\]\((https?:\/\/[^\s)]+)\)\**$/.exec(blocks[end - 1].trim());
+    if (link && new URL(link[1]).host === host) links += 1;
+    else if (!(links && /^#{1,6} [^\n]*$/.test(blocks[end - 1].trim()))) break;
+    end -= 1;
+  }
+  return links >= 2 ? blocks.slice(0, end).join("\n\n") : text;
+}
+
+/** Words that name rules, in the languages organizers' pages are written in. */
+const NAMES_RULES =
+  /\brule(?:s|set|sets|book|books)?\b|ruleset|rulebook|code[\s_-]*of[\s_-]*conduct|\bconduct\b|polic(?:y|ies)|regulations?\b|terms|guidelines|handbook|by-?laws|settings|r[eè]glement|r[eè]gles|reglas|normativa|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regulamento|ルール|規約|規則|规则|規則|규정|규칙/iu;
+
+/** A page needs this much text in lines long enough to say something: a tool
+    for picking stages is only names and buttons. */
+const MIN_PROSE = 300;
+const LONG_LINE = 30;
+
+export function webPage(page: string, address: string): { text: string; pictures: number; title: string | null } | null {
+  const title = decode(/<title[^>]*>([^<]*)<\/title>/i.exec(page)?.[1] ?? "").replace(/\s+/g, " ").trim() || null;
+  const from = /<body\b/i.exec(page)?.index ?? 0;
+  const body = parse(withoutCode(page.slice(from)));
+  measure(body);
+  clear(body, body.words, false);
+  measure(body);
+  const part = mainPart(body);
+  if (!isMain(part) && !isArticle(part)) {
+    withoutMenus(part);
+    measure(part);
+  }
+  const { text: all, pictures } = write(part, address);
+  const text = withoutMore(all, address);
+  const prose = text.split("\n").reduce((sum, line) => {
+    const n = weight(line.replace(/\]\([^)]*\)/g, ""));
+    return n >= LONG_LINE || (n >= 12 && /[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(line)) ? sum + n : sum;
+  }, 0);
+  if (prose < MIN_PROSE) return null;
+  const path = (() => {
+    try {
+      return decodeURIComponent(new URL(address).pathname);
+    } catch {
+      return "";
+    }
+  })();
+  const headings = text.match(/^#{1,6} .*$/gm) ?? [];
+  if (![title ?? "", path.replace(/[-_/]+/g, " "), ...headings].some((name) => NAMES_RULES.test(name))) return null;
+  return { text, pictures, title };
+}

@@ -38,6 +38,8 @@ export function* readMarkup(source: string): Generator<MarkupEvent> {
     }
     const name = /^<(\/?)([a-zA-Z][\w:.-]{0,60})/.exec(source.slice(open, open + 64));
     if (!name) {
+      // "<3" and "< 8 entrants" are text.
+      yield { type: "text", text: "<" };
       at = open + 1;
       continue;
     }
@@ -69,8 +71,8 @@ export function* elements(source: string, name: string): Generator<[attrs: strin
 }
 
 export function attribute(attrs: string, name: string): string | null {
-  const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(attrs);
-  return match ? decode(match[1] ?? match[2] ?? "") : null;
+  const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(attrs);
+  return match ? decode(match[1] ?? match[2] ?? match[3] ?? "") : null;
 }
 
 const NAMED: Record<string, string> = {

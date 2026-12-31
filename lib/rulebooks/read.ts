@@ -1,9 +1,11 @@
 import { outboundHost, outboundLink } from "@/lib/outbound-links";
 import { rulebookAddress, type RulebookKind } from "@/lib/rulebooks/address";
+import { directFetch } from "@/lib/rulebooks/direct";
 import { googleMarkdown, PICTURES_START } from "@/lib/rulebooks/google-markdown";
 import { pdfText } from "@/lib/rulebooks/pdf";
 import { publishedDoc } from "@/lib/rulebooks/published-doc";
 import { tidy } from "@/lib/rulebooks/runs";
+import { webPage } from "@/lib/rulebooks/web-page";
 import { wordFile } from "@/lib/rulebooks/word";
 
 // Asks for one linked document and turns it into markdown.
@@ -16,10 +18,12 @@ import { wordFile } from "@/lib/rulebooks/word";
 
 /** Raise it when the readers change what they make of the same file: every
     saved copy is then made again on its next check. */
-export const READER_VERSION = 1;
+export const READER_VERSION = 2;
 
 const TIMEOUT_MS = 12_000;
 const MAX_BYTES = 10 * 1024 * 1024;
+/** A web page: the longest with rules seen is 0.9 MB. */
+const MAX_PAGE = 4 * 1024 * 1024;
 const MAX_REDIRECTS = 6;
 /** Longer than any rulebook seen (125,000 characters), and well inside what
     one database row holds. */
@@ -30,8 +34,8 @@ const MAX_LINE = 10_000;
 /** Less text than this in a PDF is a picture of a page with a title on it. */
 const MIN_PDF_TEXT = 200;
 
-/** Why there is no text. `not_document` is an ordinary web page or a picture:
-    nothing is wrong, it stays a link. */
+/** Why there is no text. `not_document` is a picture, or a web page whose
+    rules cannot be told from the rest: nothing is wrong, it stays a link. */
 export type RulebookFailure =
   | "not_document"
   | "gone"
@@ -53,7 +57,7 @@ class ReadFailure extends Error {
   }
 }
 
-type Fetched = { response: Response; kind: RulebookKind };
+type Fetched = { response: Response; kind: RulebookKind; url: string };
 
 async function open(id: string, etag: string | null, signal: AbortSignal): Promise<Fetched> {
   const faceit = /^faceit:([\w-]+)$/.exec(id);
@@ -64,16 +68,18 @@ async function open(id: string, etag: string | null, signal: AbortSignal): Promi
   let { kind, fetchUrl } = start as { kind: RulebookKind; fetchUrl: string };
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     if (!outboundHost(fetchUrl) || !outboundLink(fetchUrl)) throw new ReadFailure("not_document");
-    const response = await fetch(fetchUrl, {
-      redirect: "manual",
-      signal,
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; RulesReader/1.0)",
-        Accept: faceit ? "application/json" : "*/*",
-        ...(etag ? { "If-None-Match": etag } : {}),
-      },
-    });
-    if (response.status < 300 || response.status > 399 || response.status === 304) return { response, kind };
+    const headers = {
+      "User-Agent": "Mozilla/5.0 (compatible; RulesReader/1.0)",
+      Accept: faceit ? "application/json" : "*/*",
+      ...(etag ? { "If-None-Match": etag } : {}),
+    };
+    let response = await fetch(fetchUrl, { redirect: "manual", signal, headers });
+    // No secure connection from our domain (lib/rulebooks/direct.ts).
+    if (response.status === 525 && fetchUrl.startsWith("https:")) {
+      await response.body?.cancel();
+      response = await directFetch(fetchUrl, headers, signal);
+    }
+    if (response.status < 300 || response.status > 399 || response.status === 304) return { response, kind, url: fetchUrl };
     await response.body?.cancel();
     const location = response.headers.get("location");
     if (!location) throw new ReadFailure("unreachable");
@@ -142,6 +148,16 @@ async function fingerprintOf(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   return `${READER_VERSION}:${[...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** A web page's bytes as text, in the character set it says it is in. */
+function decodePage(bytes: Uint8Array, type: string, head: string): string {
+  const named = /charset\s*=\s*["']?([\w-]+)/i.exec(type)?.[1] ?? /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(head)?.[1] ?? "utf-8";
+  try {
+    return new TextDecoder(named).decode(bytes);
+  } catch {
+    return new TextDecoder().decode(bytes);
+  }
+}
+
 /** The file's own name, without its ending. */
 function fileName(response: Response): string | null {
   const header = response.headers.get("content-disposition") ?? "";
@@ -182,12 +198,12 @@ export async function readRulebook(
   const current = known.fingerprint?.startsWith(`${READER_VERSION}:`) ? known : { fingerprint: null, etag: null };
   try {
     const signal = AbortSignal.timeout(TIMEOUT_MS);
-    let { response, kind } = await open(id, current.etag, signal);
+    let { response, kind, url } = await open(id, current.etag, signal);
     // A Google Doc is also shared by a Drive link, which looks like a file's
     // and gives nothing to download. Ask for the same id as a Doc.
     if (kind === "drive" && (response.status === 404 || response.status === 400)) {
       await response.body?.cancel();
-      ({ response, kind } = await open(`gdoc:${id.slice(id.indexOf(":") + 1)}`, current.etag, signal));
+      ({ response, kind, url } = await open(`gdoc:${id.slice(id.indexOf(":") + 1)}`, current.etag, signal));
     }
     if (response.status === 304 && current.fingerprint) return { status: "same" };
     if (!response.ok) {
@@ -204,7 +220,7 @@ export async function readRulebook(
       throw new ReadFailure("not_document");
     }
     const bytes = await bytesOf(response, kind === "gdoc");
-    const fingerprint = await fingerprintOf(bytes);
+    let fingerprint = await fingerprintOf(bytes);
     if (fingerprint === current.fingerprint) return { status: "same" };
 
     const head = new TextDecoder("latin1").decode(bytes.subarray(0, 1024));
@@ -230,6 +246,17 @@ export async function readRulebook(
     } else if (kind !== "file") {
       // Google answered with a page about the file instead of the file.
       throw new ReadFailure("not_shared");
+    } else if (/^text\/html\b|^application\/xhtml/i.test(type) || (!type && /^\s*<(?:!doctype html|html)/i.test(head))) {
+      if (bytes.length > MAX_PAGE) throw new ReadFailure("too_large");
+      const page = webPage(decodePage(bytes, type, head), url);
+      if (page) {
+        title = page.title;
+        made = page;
+        // A web page's bytes differ on every visit (a login token, a counter).
+        // Its text is what is compared.
+        fingerprint = await fingerprintOf(new TextEncoder().encode(page.text));
+        if (fingerprint === current.fingerprint) return { status: "same" };
+      }
     }
     if (!made) throw new ReadFailure("not_document");
     if (!/\p{L}/u.test(made.text)) throw new ReadFailure("no_text");

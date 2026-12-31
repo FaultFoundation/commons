@@ -194,6 +194,8 @@ function linksIn(line: string): FoundLink[] {
   };
   take(/\[([^\]]*)\]\(\s*(https?:\/\/[^)\s]+)[^)]*\)/g, 2, 1);
   take(/<a\b[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>(.*?)<\/a>/gi, 1, 2);
+  // A bare address inside bold or italic text ends before the closing stars.
+  rest = rest.replace(/(https?:\/\/[^\s<>"')\]*]*?)(\*{1,3})(?=\s|$|[.,;:!?)])/g, "$1 ");
   take(/(https?:\/\/[^\s<>"')\]]+)/g, 1, null);
   return found;
 }

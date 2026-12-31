@@ -153,3 +153,8 @@ test("a link drawn as a picture is labelled by its caption, and an HTML address 
   eq(links(`[![Ruleset](https://i.imgur.com/e.png)](${DOC})`), [{ url: DOC, label: "Ruleset", kind: "gdoc" }]);
   eq(links('<a href="https://example.org/doc?id=1&amp;v=2">Rules</a>').map((link) => link.url), ["https://example.org/doc?id=1&v=2"]);
 });
+
+test("an address in bold text ends before the stars", () => {
+  const { links } = ruleLinksFromAbout([{ title: null, columns: [[{ type: "md", content: "**The tournament rules are here: https://example.org/rules/en.pdf**" }]] }], null);
+  assert.equal(links[0].url, "https://example.org/rules/en.pdf");
+});

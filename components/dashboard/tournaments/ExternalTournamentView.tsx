@@ -1141,7 +1141,7 @@ export function ExternalTournamentView({
       rulesSource
     ) : (
       <a className="ff-rules__source" href={url} target="_blank" rel={outboundRel(url)} data-ga-link="rules">
-        Open the original ↗
+        Open the original{outboundHost(url) ? ` on ${outboundHost(url)}` : ""} ↗
       </a>
     );
 
@@ -1188,7 +1188,7 @@ export function ExternalTournamentView({
               style={{ "--ff-fit": fitScale(title) } as CSSProperties}
             >
               {parts ? (
-                <RulesFold long={parts.length > 1} footer={rulesSource}>
+                <RulesFold long={parts.length > 1} source={rulesSource}>
                   {parts.map((part, partIndex) => (
                     <section key={partIndex} className="ff-rules__part">
                       {part.heading && !(parts.length === 1 && part.heading.toLowerCase() === title.toLowerCase()) ? (
@@ -1220,7 +1220,7 @@ export function ExternalTournamentView({
                   <p className="ff-auth__hint">The link to these rules was removed.</p>
                 )
               ) : (
-                <RulesFold long={rulesTextIsLong(section.text)} footer={section.document ? documentSource(section.document.url) : rulesSource}>
+                <RulesFold long={rulesTextIsLong(section.text)} source={section.document ? documentSource(section.document.url) : rulesSource}>
                   {section.document?.lastMatched ? (
                     <p className="ff-rules__note">
                       The original could not be opened just now. This is its text from{" "}

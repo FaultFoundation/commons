@@ -1964,7 +1964,9 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   - **The check runs when the page opens, never on a timer.** The page draws
     at once from the saved copy; `RulebookCheck` then POSTs
     `/api/tournaments/external/<id>/rulebooks`, the loading bar shows, and the
-    page is drawn again only when the saved text is now different.
+    page is drawn again only when the saved text is now different. It is not
+    held to the 30 minutes per visitor of the tournament's own refresh; only
+    its loading bar is (lib/refresh-limit.ts).
   - **One row per document** (`linked_rulebooks`, website-sql), read at most
     once in 30 seconds however many visitors or tournaments ask (a lease in
     the row). **A failed read keeps the last good text** and the tab says when
@@ -2619,10 +2621,26 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
     when that is under two minutes old, the scraper's shortest lease. A link
     posted to a busy channel then costs one refresh request, not one per
     visitor.
+  - **One visitor asks at most once in 30 minutes per tournament, 5 while it is
+    live** ([lib/refresh-limit.ts](lib/refresh-limit.ts), owner, 2026-12-31:
+    every open refreshed again, "very interruptive"; the 5 is our
+    recommendation, a constant there). The browser keeps the
+    times in localStorage; a request that failed is not counted. In between,
+    the page shows the stored copy, which other visitors, the refresh pass and
+    the change checks keep moving. Live is shorter because FACEIT and LeagueOS
+    are otherwise re-read about every four hours. The scraper's lease is a
+    separate limit, over all visitors.
+  - **The redraw is `pageRedraw`, never `router.refresh()`, on a page people go
+    back from.** `router.refresh()` empties the whole client router cache, so
+    going back to the list loaded it again behind its skeleton and lost the
+    scroll position. `pageRedraw` replaces the page with itself, which fetches
+    only that page, and does nothing once a link out has been clicked (a newer
+    navigation would cancel that click).
   - **The loading message is never in the server's HTML.** The bubble under the
     site header (`PageLoading`) appears in the component's effect. The page is indexed, and
     rendered on the server the words would be part of every external tournament's indexed text.
-  - The LIST's after-paint refresh (`/api/dashboard/refresh`) is unchanged and
+  - The LIST's after-paint refresh (`/api/dashboard/refresh`) is held to the
+    same 30 minutes per browser and is
     still member-only: it starts the org-wide Challonge reconciliation and a
     member's own schedule sync, neither of which has a per-item lease like
     this one.

@@ -3377,12 +3377,15 @@ const LONE_RULE: readonly (readonly RegExp[])[] = [
   [/[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0400-\u04ff]/]];
 /** Points at something that is not there, sells the event, or is a row of the
     day's plan ("Top 8 (BO5): 16h"). */
-const NOT_LONE = /\btravel arrangements\b|^\W*featuring\b|\band more\W*$|^\W*(?:failure|failing) to comply\b(?! with\b)|\bprueba que eres\b|\bdemuestra que\b|\bprove (?:that )?you\b|\bhope to see\b|\bcome (?:and )?(?:show|prove|join|compete)\b|[:：–-]\W*\d{1,2} ?h(?:\d\d)?\W*$|^\W*(?:prohibited|forbidden|banned) items\b.{0,20}$|\b(?:are|re) not wearing (?:one|it)\b(?<!\bmasks?\b.*)/;
+const NOT_LONE = /^\W*violators\b|\btravel arrangements\b|^\W*featuring\b|\band more\W*$|^\W*(?:failure|failing) to comply\b(?! with\b)|\bprueba que eres\b|\bdemuestra que\b|\bprove (?:that )?you\b|\bhope to see\b|\bcome (?:and )?(?:show|prove|join|compete)\b|[:：–-]\W*\d{1,2} ?h(?:\d\d)?\W*$|^\W*(?:prohibited|forbidden|banned) items\b.{0,20}$|\b(?:are|re) not wearing (?:one|it)\b(?<!\bmasks?\b.*)/;
 /** "Genesis ruleset.", "Steve allowed in both singles and doubles". */
 const NAMED_RULES = /^\W*[\p{L}\d' ]{2,40} (?:rule ?-?set|rules and stage ?list|stage ?list and rules)(?: in effect)?\W*$|\bdsr\b|^\W*[\p{L}. ]{2,25} (?:is )?allowed\b|^\W*(?:loser|winner)(?: of round)? (?:picks?|bans?)\b/u;
+const HELD = whole("si terr[aà]|will be held|will take place|takes place|se (?:celebrar[aá]|llevar[aá] a cabo)|aura lieu|se d[eé]roulera|findet .{0,60}statt|vai acontecer|acontecer[aá]");
 function loneRule(line: string): boolean {
   if (PICTURE_LINE.test(line) || /https?:|\]\(/.test(line)) return true;
   const words = plainWords(line);
+  // "The second monthly will be held in Bari, with brackets of ...".
+  if (HELD.test(words) && !whole(SET_LENGTH).test(words)) return false;
   return !NOT_LONE.test(words) && (setsMatch(line) || NAMED_RULES.test(words) || namesStages(words) >= 3 || LONE_RULE.some((all) => all.every((pattern) => pattern.test(words))));
 }
 /** Whether the organizer wrote a title for the rules anywhere on the page. */
@@ -3460,6 +3463,40 @@ function filled(rows: readonly AboutRulesRow[], section: AboutRuleSection): Abou
   }
   return section;
 }
+/** Untitled text leaves out no part of a list it needs: the rest of "these
+    rules", and the twin of a line ("winners who are late", "losers who are
+    late"). One name out of a list of names is no rule. */
+function listed(rows: readonly AboutRulesRow[], section: AboutRuleSection): AboutRuleSection {
+  let lines = section.text.split("\n");
+  const bag = (line: string) => new Set(plainWords(line).split(/[^\p{L}\d]+/u).filter((word) => word.length > 1));
+  const twins = (one: string, other: string) => {
+    const [a, b] = [bag(one), bag(other)];
+    return a.size >= 8 && b.size >= 8 && [...a].filter((word) => b.has(word)).length * 10 >= Math.max(a.size, b.size) * 7;
+  };
+  for (const widget of rows.flatMap((row) => row.columns.flat())) {
+    if (widget.type !== "md") continue;
+    const source = clean(widget.content).split("\n").filter((line) => line.trim());
+    const at = (line: string) => source.findIndex((other) => key(other) === key(line) && key(line).length > 1);
+    const shown = new Set(lines.map(at).filter((index) => index >= 0));
+    if (!shown.size) continue;
+    for (const index of [...shown]) {
+      if (THESE_RULES.test(plainWords(source[index])) && !LIST_ITEM.test(source[index])) {
+        const above: number[] = [];
+        for (let up = index - 1; up >= 0 && /^\s*(?:[-•●*]|\d+[.)-])\s*\S/.test(source[up]); up -= 1) above.push(up);
+        if (above.length >= 2 && above.some((up) => shown.has(up)) && above.filter((up) => offTopicPart(source[up])).length * 2 < above.length) above.forEach((up) => shown.add(up));
+      }
+      if (LIST_ITEM.test(source[index])) for (const next of [index - 1, index + 1]) if (source[next] && LIST_ITEM.test(source[next]) && twins(source[index], source[next])) shown.add(next);
+    }
+    const only = [...shown];
+    if (only.length === 1 && lines.filter((line) => plainWords(line)).length === 1 && LIST_ITEM.test(source[only[0]]) && plainWords(source[only[0]].replace(/\([^)]*\)/g, " ")).trim().split(/\s+/).length <= 3 && !/\d|[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(source[only[0]])) {
+      const names: string[] = [];
+      for (const way of [-1, 1]) for (let next = only[0] + way; source[next] && LIST_ITEM.test(source[next]); next += way) names.push(source[next]);
+      if (names.length >= 5 && names.filter((name) => plainWords(name).split(" ").length <= 4 && !setsMatch(name) && playEvidence(name) + ruleEvidence(name) === 0).length * 10 >= names.length * 9) return { ...section, text: "" };
+    }
+    if (shown.size > lines.filter((line) => at(line) >= 0).length && lines.every((line) => !plainWords(line) || at(line) >= 0)) lines = [...shown].sort((a, b) => a - b).map((index) => source[index]);
+  }
+  return { ...section, text: lines.join("\n") };
+}
 /** A line that stands under an hour of the day's plan ("◆16:30〜"). */
 function underPlan(rows: readonly AboutRulesRow[], line: string): boolean {
   for (const widget of rows.flatMap((row) => row.columns.flat())) {
@@ -3497,7 +3534,7 @@ function prohibitedLists(rows: readonly AboutRulesRow[], sections: readonly Abou
 
 /** Sells, thanks, invites or tells where to buy: never a rule, whatever word of
     one it holds. */
-const NOT_SAID = /\bhappy hour\b|\bsells?\b|\bfor sale\b|\bavailable (?:for|to) purchase\b|\bprizes?\b(?!.*\b(?:dq|disqualif|forfeit))|\bbonus\b(?!.*\bbracket\b)|\bsocials\b|\bif you have (?:any |additional )*questions\b|\bguess\b|\bfollowers\b|\bour (?:aim|goal|mission|passion)\b|\bpassion for\b|\bkosztuje\b/;
+const NOT_SAID = /^\W*(?:i|we) (?:want to try|hope|would love)\b|\bhappy hour\b|\bsells?\b|\bfor sale\b|\bavailable (?:for|to) purchase\b|\bprizes?\b(?!.*\b(?:dq|disqualif|forfeit))|\bbonus\b(?!.*\bbracket\b)|\bsocials\b|\bif you have (?:any |additional )*questions\b|\bguess\b|\bfollowers\b|\bour (?:aim|goal|mission|passion)\b|\bpassion for\b|\bkosztuje\b/;
 function saysRule(text: string): boolean {
   const words = plainWords(text);
   return PICTURE_LINE.test(text) || (!NOT_SAID.test(words) && (loneRule(text.replace(/https?:\S+|\]\([^)]*\)/g, " ")) || MATCH_SETTING.test(words) || namesStages(words) >= 1 || saysLate(text)));
@@ -3601,6 +3638,6 @@ export function rulesFromAbout(given: readonly AboutRulesRow[] | null | undefine
   const last = once.length || sections.some(linkOnly) ? once : inPassing(rows).map((section) => withBefore(rows, section)).filter((section) => !idle(section));
   // "Format", with talk about the company after the last line of it.
   const loose = (section: AboutRuleSection) => (section.heading === "Rules" ? !titled : /^\W*(?:tournament |event |turnier)?format\W*$/i.test(section.heading));
-  const kept = last.filter((section) => !plan(section)).map((section) => (section.pictures.length || !loose(section) ? section : tightened(section))).map((section) => filled(rows, section)).filter((section) => (section.pictures.length > 0 || plainWords(section.text) !== "") && !lone(section));
+  const kept = last.filter((section) => !plan(section)).map((section) => (section.pictures.length || !loose(section) ? section : tightened(section))).map((section) => (section.heading === "Rules" && !titled && !section.pictures.length ? listed(rows, section) : section)).filter((section) => section.pictures.length > 0 || plainWords(section.text) !== "").map((section) => filled(rows, section)).map((section) => ({ ...section, text: section.text.replace(/\n\s*(?:#+\s*)?\W{0,3}(?:where|when|who|location|venue|prizing|prizes|credits|schedule|contact|streams?)\W{0,4}\s*$/i, "") })).filter((section) => (section.pictures.length > 0 || plainWords(section.text) !== "") && !lone(section));
   return { sections: [...kept, ...prohibitedLists(rows, kept)], links: found.links };
 }

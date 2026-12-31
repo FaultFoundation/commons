@@ -319,3 +319,23 @@ test("a table of results is not the scoring rules", () => {
 test("a round in the plan of the day is not a rule", () => {
   assert.equal(read(md("### ◆14:20〜16:20\nWAVE B\n### ◆16:30〜\nTOP8開始（BO5）\n### ◆〜21:00\n完全撤収")).length, 0);
 });
+
+test("where and when it is held is not a rule", () => {
+  assert.equal(read(md("Il secondo torneo mensile si terrà a Bari, con Bracket di Guilty Gear Strive, Super Smash Bros. Ultimate e Round Robin di MBAACC!")).length, 0);
+});
+
+test("a list that untitled text calls these rules is shown whole", () => {
+  const text = all(read(md("- Portez votre masque lorsque vous êtes à l'intérieur de la venue.\n- Appliquez du gel hydroalcoolique régulièrement.\n- L'emprunt de manette est strictement interdit\n\nEn cas de non respect d'une de ces règles, nous nous réservons le droit de vous expulser de l'enceinte de la venue.")));
+  assert.match(text, /masque[\s\S]*gel[\s\S]*manette[\s\S]*expulser/);
+});
+
+test("a line about the winners brings its twin about the losers", () => {
+  const text = all(read(md("### NOTE\n- End of the 1st round of winners to arrive for first match; will be sent to losers if fail to arrive within 5 mins by then\n- End of the 1st round of losers to arrive for losers match; will be DQ'ed if fail to arrive within 5 mins by then")));
+  assert.match(text, /round of winners[\s\S]*round of losers/);
+});
+
+test("a format does not end on the title of the next part", () => {
+  const text = all(read(md("Format\n\nEntrants: 8 or more; Double Elimination, under 8; Round Robin\n\nWhere\n\nMelee Discord, streamed on Twitch\n\nRules\n\nNo Wobbling, 60 LGL Limit\n\nStarts Bo3, Top 8 is Bo5.")));
+  assert.doesNotMatch(text, /Where/);
+  assert.match(text, /No Wobbling/);
+});

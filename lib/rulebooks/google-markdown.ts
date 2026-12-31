@@ -75,8 +75,9 @@ const DRIFT = 400;
  * Google's markdown leaves out some pictures that its web page of the same
  * document has. Those are put in where they stand: right after the same words,
  * at about the same place in the document. A drawing is taken only when it is
- * as wide as the page (a screenshot with marks on it): arrows and watermarks
- * laid over the page mean nothing beside it.
+ * as wide as the page (a screenshot with marks on it) or large enough to be a
+ * diagram or a box of words: arrows, lines and labels laid over the page mean
+ * nothing beside it.
  */
 export function withMissingPictures(text: string, pictures: Pictures, page: string): string {
   // Every letter of the text, and where it is; link addresses are not words.
@@ -110,7 +111,7 @@ export function withMissingPictures(text: string, pictures: Pictures, page: stri
     const width = widthOf(null, style);
     const height = Number(/(?:^|;)\s*height\s*:\s*([\d.]+)px/i.exec(style ?? "")?.[1] ?? NaN);
     const drawing = src.startsWith("https://docs.google.com/drawings/");
-    if (!src.startsWith("data:image/") && !(drawing && width !== null && width >= 450)) continue;
+    if (!src.startsWith("data:image/") && !(drawing && width !== null && (width >= 450 || (width >= 180 && height >= 100)))) continue;
     if (stands.length >= MAX_PICTURES) return text;
     let place = -1;
     if (!before) place = 0;
@@ -119,6 +120,11 @@ export function withMissingPictures(text: string, pictures: Pictures, page: stri
       const near = read + drift - before.length;
       for (let found = all.indexOf(before, Math.max(0, near - DRIFT)); found >= 0 && found <= near + DRIFT; found = all.indexOf(before, found + 1))
         if (place < 0 || Math.abs(found - near) < Math.abs(place - before.length - near)) place = found + before.length;
+      // Words the document has only once are the place, however far.
+      if (place < 0 && before.length === ANCHOR) {
+        const only = all.indexOf(before);
+        if (only >= 0 && all.indexOf(before, only + 1) < 0) place = only + before.length;
+      }
       if (place >= 0) drift = place - read;
     }
     stands.push({ at: place, src, width, shape: width && height ? width / height : null, drawing });

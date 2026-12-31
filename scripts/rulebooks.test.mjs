@@ -460,6 +460,10 @@ test("a Google Doc's pictures its markdown lacks are put in after the same words
   assert.equal(withMissingPictures(twice.text, twice.pictures, `<p>Pick the tournament stage list.</p>${img(3)}<p>Pick the tournament stage list.</p>`), `Pick the tournament stage list.\n\n${LIT}\n\nPick the tournament stage list.`);
   // A drawing as wide as the page is a screenshot with marks on it.
   const drawn = googleMarkdown("Then open the match page.\n\nReport the score.");
+  // A box of words or a diagram laid over the page is taken, an arrow is not.
+  const boxOf = (w, h) => withMissingPictures("# Rules\n\nThen open the match page.\n\nReport the score.\n", googleMarkdown("x").pictures, `<h1>Rules</h1><p>Then open the match page.</p><img src="https://docs.google.com/drawings/d/x/image" style="width: ${w}px; height: ${h}px"><p>Report the score.</p>`);
+  assert.match(boxOf(340, 220), /page\.\n\n\ufdd0/);
+  assert.doesNotMatch(boxOf(340, 40), /\ufdd0/);
   const wide = '<p>Then open the match page.</p><img src="https://docs.google.com/drawings/d/x/image?w=624" style="width: 624.00px; height: 321.00px"><p>Report the score.</p>';
   assert.equal(withMissingPictures(drawn.text, drawn.pictures, wide), `Then open the match page.\n\n${LIT}\n\nReport the score.`);
 });
@@ -516,6 +520,15 @@ test("a picture answered with a waiting page, or that stops halfway, is asked fo
     const read = await readRulebook("file:https://example.org/rules");
     assert.match(read.fingerprint, /\?$/);
   }
+});
+
+test("cells behind a stray tag, a picture in a box of its own and other documents' extracts", () => {
+  const { text } = rulesOf(`<h1>Rules</h1><p>${LONG}</p><table><tr><center><td>1st</td><td>100 points</td></center></tr><tr><td>2nd</td><td>50 points</td></tr></table><p>${LONG}</p><p>${LONG}</p><div>Recommended publications</div><h3><a href="/doc/2">2. Other rules</a></h3><p>${LONG}</p>`);
+  assert.match(text, /\| 1st \| 100 points \|/);
+  assert.doesNotMatch(text, /Recommended|Other rules/);
+  const over = (box) => rulesOf(`<h1>Rules</h1><p>${LONG}</p><div style="${box}"><img src="/a.jpg" width="1169" height="865" style="width:100%;position:absolute"></div><p>${LONG}</p>`).pictures.all.length;
+  assert.equal(over("padding-bottom:73.99%"), 1);
+  assert.equal(over("height:100%"), 0);
 });
 
 test("a small icon is dropped once its size is known", async () => {

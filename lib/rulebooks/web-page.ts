@@ -492,12 +492,17 @@ function write(part: Node, base: string): Written {
   let asTyped = false;
   /** Inside a part only drawn, which a page hides from who listens to it. */
   let backdrop = 0;
+  /** Inside a box that holds room open for one picture, and no words. */
+  let boxed = 0;
 
   const walk = (node: Node, style: Run, lists: number) => {
     const drawn = /(?:^|[\s"'])pointer-events-none(?:$|[\s"'])/i.test(node.attrs) || (node.name !== "picture" && attribute(node.attrs, "aria-hidden") === "true");
+    const room = !node.words && /padding-(?:bottom|top)\s*:\s*\d+(?:\.\d+)?%/i.test(attribute(node.attrs, "style") ?? "");
     if (drawn) backdrop += 1;
+    if (room) boxed += 1;
     walkIn(node, style, lists);
     if (drawn) backdrop -= 1;
+    if (room) boxed -= 1;
   };
   const walkIn = (node: Node, style: Run, lists: number) => {
     for (const kid of node.kids) {
@@ -516,7 +521,7 @@ function write(part: Node, base: string): Written {
         if (alt && alt.length <= 8 && /^\p{Extended_Pictographic}/u.test(alt)) runs.push({ ...style, text: alt });
         else if (!backdrop) {
           const small = !style.href && (/\p{L}{3}/u.test(alt) || cell !== null || (/^(?:p|li|dd|dt)$/.test(node.name) && node.words > 0));
-          if ((!style.href && heads(alt)) || !isFurniture(attrs, alt, style.href ?? null, series, small))
+          if ((!style.href && heads(alt)) || !isFurniture(boxed ? attrs.replace(/position\s*:\s*absolute/i, "") : attrs, alt, style.href ?? null, series, small))
             runs.push({ text: pictures.at(sourceOf(node, attrs), base, alt, widthOf(attribute(attrs, "width"), attribute(attrs, "style")), small) });
         }
         continue;
@@ -591,7 +596,7 @@ function write(part: Node, base: string): Written {
 
   const table = (node: Node, style: Run, lists: number) => {
     for (const title of node.kids) if (typeof title !== "string" && title.name === "caption") { walk(title, { ...style, bold: true }, lists); flush(); }
-    const rows = find(node, (inner) => inner.name === "tr").map((row) => row.kids.filter((c): c is Node => typeof c !== "string" && /^t[dh]$/.test(c.name)));
+    const rows = find(node, (inner) => inner.name === "tr").map((row) => find(row, (c) => /^t[dh]$/.test(c.name)));
     // A table that only places things on the page holds whole parts of it.
     const layout = rows.some((row) => row.some((c) => find(c, (inner) => /^(?:h[1-6]|table)$/.test(inner.name)).length || c.words > 1500));
     if (layout || cell) {
@@ -752,14 +757,20 @@ function withoutMore(text: string, address: string): string {
 const READ_MORE = /^\**\[(?:read (?:more|article|on)|continue reading|weiterlesen|mehr lesen|lire la suite|leer más|seguir leyendo|leia mais|leggi tutto|czytaj (?:więcej|dalej)|lees meer|læs mere|les mer|läs mer|читать далее)\W*\]\(/iu;
 /** A page's way to sign in or to answer a post. */
 const SIGN_IN = /^\**\[(?:[^\]\\]|\\.)*\]\(https?:\/\/[^\s)]*\/(?:login|log-in|signin|sign-in|posting|reply)\b[^\s)]*\)\**$/i;
-const MORE = /^\W*(?:similar topics|related (?:posts|articles)|you (?:may|might) also like|sujets similaires|articles similaires|temas similares|entradas relacionadas|artículos relacionados|ähnliche (?:themen|beiträge)|verwandte beiträge|tópicos semelhantes|posts relacionados|argomenti simili|articoli correlati|podobne tematy|powiązane|похожие темы)[\s*:]*$/iu;
+const DOCUMENTS = /^\W*(?:recommended publications|related documents)[\s*:]*$/i;
+const MORE = /^\W*(?:similar topics|recommended publications|related documents|related (?:posts|articles)|you (?:may|might) also like|sujets similaires|articles similaires|temas similares|entradas relacionadas|artículos relacionados|ähnliche (?:themen|beiträge)|verwandte beiträge|tópicos semelhantes|posts relacionados|argomenti simili|articoli correlati|podobne tematy|powiązane|похожие темы)[\s*:]*$/iu;
 
 /** What forums and blogs put under each post: "similar topics", more posts,
     what a visitor may do. */
 function postEnd(blocks: string[]): void {
   const from = Math.max(1, Math.floor(blocks.length * 0.4));
-  let at = blocks.findIndex((block, i) => i >= from && MORE.test(block.trim().split("\n")[0]));
+  let at = blocks.findIndex((block, i) => i >= from && MORE.test(withoutPictures(block).trim().split("\n")[0]));
   if (at < 1) return;
+  // A site that keeps documents ends with long parts of its others.
+  if (DOCUMENTS.test(withoutPictures(blocks[at]).trim())) {
+    blocks.length = at;
+    return;
+  }
   // Up to the next part of the page's own; a link's title is another post.
   const next = blocks.findIndex((block, i) => i > at && (/^#{1,6} (?!\**\[)/.test(block) || (/^\*\*[^*\n]+\*\*$/.test(block.trim()) && !/:\W*$/.test(block))) && !MORE.test(block.trim()));
   const end = next < 0 ? blocks.length : next;
@@ -864,7 +875,7 @@ const NUMBERED = /^#{1,6} \W*\d{1,2}(?:[.):]|\s*[-\u2013])/;
 
 /** Headings of a part of the rules that do not say "rules". */
 const PART_OF_RULES =
-  /regulations?\b|\bformat\b|\bsettings\b|eligib|requirements|\bconditions\b|penalt|conduct|disqualif|ban ?list|stage ?list|formato|formát|bedingungen|teilnahmevoraussetzung|conditions|sanctions|requisitos|sanciones|penalizaciones|レギュレーション|参加条件|参加資格|注意事項|禁止|罰則|ペナルティ|大会形式|試合形式|参赛资格|注意事项|참가 ?자격|유의 ?사항/iu;
+  /regulations?\b|\bformat\b|\bsettings\b|eligib|requirements|\bconditions\b|penalt|conduct|disqualif|ban ?list|stage ?list|formato|formát|bedingungen|teilnahmevoraussetzung|conditions|sanctions|requisitos|sanciones|penalizaciones|レギュレーション|参加条件|参加資格|競技形式|競技方法|大会概要|注意事項|禁止|罰則|ペナルティ|大会形式|試合形式|参赛资格|注意事项|참가 ?자격|유의 ?사항/iu;
 
 /** Only the parts under a heading that names rules, each to the next heading
     of its own level. Nothing when what is left out has rules in it too: half

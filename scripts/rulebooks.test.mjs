@@ -490,6 +490,28 @@ test("a list of links the rules give is kept, and a menu is not", () => {
   assert.doesNotMatch(text, /Shop/);
 });
 
+test("a page whose rules would be shown in part stays a link", () => {
+  const { webPage } = load("@/lib/rulebooks/web-page");
+  const event = (inner) => webPage(sitePage(`<h1>Our weekend</h1><p>Come along. ${PROSE}</p>${inner}<h2>Tickets</h2><p>At the door.</p><h2>Hours</h2><p>Open late.</p>`, "Expo"), "https://example.org/expo");
+  assert.ok(event(`<h2>House rules</h2><p>${LONG}</p>`));
+  // Other parts are rules too: numbered with it, about conduct, a game's own.
+  assert.equal(event(`<h2>7. Teams</h2><p>Five each.</p><h2>8. House rules</h2><p>${LONG}</p>`), null);
+  assert.equal(event(`<h2>House rules</h2><p>${LONG}</p><h2>Code of Conduct</h2><p>Be kind.</p>`), null);
+  assert.equal(event(`<h2>House rules</h2><p>${LONG}</p><h2>Shogi</h2><p>Best of 3, no takebacks.</p>`), null);
+  // The rules open in a box of their own.
+  assert.equal(event(`<h2>House rules</h2><p>${LONG}</p><div class="popup"><h3>Game rules</h3><p>${LONG}</p></div>`), null);
+  // Only pictures say which game each part is for.
+  assert.equal(rulesOf(`<h1>Rules</h1><p>${LONG}</p>${`<img src="/a.png"><h2>PS5</h2><p>${PROSE}</p>`.repeat(6)}`), null);
+});
+
+test("text kept inside a tab list is read, and a column of accounts is not", () => {
+  const { text } = rulesOf(`<h1>Rules</h1><p>${LONG}</p><div role="tablist"><p role="tab" aria-controls="t1">1. Teams</p><div id="t1"><p>${PROSE}</p></div></div>`);
+  assert.match(text, /### 1\. Teams\n\nPlayers must/);
+  assert.equal(text.match(/1\. Teams/g).length, 1);
+  const column = `<div><a href="https://discord.gg/a"></a><a href="https://www.instagram.com/a"></a><a href="https://twitch.tv/a"></a><p>Ordered: 2, paid: 41, free: 47 of 90 seats</p></div>`;
+  assert.doesNotMatch(rulesOf(`<div><div><h1>Rules</h1><p>${LONG}</p><p>${LONG}</p></div>${column}</div>`).text, /Ordered/);
+});
+
 test("a hostile page ends quickly", () => {
   const { webPage } = load("@/lib/rulebooks/web-page");
   for (const body of ["<div>".repeat(150_000), "<ul><li>".repeat(60_000), "<table><tr><td>".repeat(50_000), "<script>".repeat(200_000), "<a href='#'>x</a>".repeat(100_000), "<".repeat(1_000_000), "<b".repeat(400_000), `<table>${"<tr><td rowspan=9999 colspan=20>x</td></tr>".repeat(20_000)}</table>`, "<ul><li>x".repeat(60_000), "<a b=".repeat(300_000), "#a{".repeat(400_000), "@media{".repeat(400_000), `${"<div>".repeat(240)}${"rules ".repeat(170_000)}`, Array.from({ length: 200 }, (_, i) => `<button role=tab aria-controls=t${i}>Tab ${i}</button>`).join("") + Array.from({ length: 200 }, (_, i) => `<div id=t${i}>`).join("") + "rules ".repeat(170_000)]) {

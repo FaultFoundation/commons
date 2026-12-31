@@ -1879,8 +1879,8 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     or times inside it show too (owner: "I'd copy it as a whole").
     The sections right below it in the same box (its stage list, its
     counterpicks) come with it. Checked 2026-12-30 on 300 random start.gg
-    pages it had not been tested on: 6 wrong, four of them a section that
-    lost its last lines.
+    pages it had not been tested on: 6 wrong, three of them a section that
+    lost its last lines (two of the others were then fixed).
     **Not shown yet: rules with no title, and sections titled "Format",
     "Stages" and the like.** The reader finds them, and `pageRules` leaves
     out everything without `titled`. About 5 in 100 of them are wrong: half a

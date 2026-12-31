@@ -11,6 +11,13 @@
 type Socket = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array>; close(): Promise<void> };
 type Connect = (address: { hostname: string; port: number }, options: { secureTransport: "on"; allowHalfOpen: boolean }) => Socket;
 
+/** The Worker's own sockets. The catch is for the build: without one right
+    here, its bundler stops at a module that only exists on Cloudflare. */
+const sockets = () =>
+  (import(/* webpackIgnore: true */ "cloudflare:sockets" as string) as Promise<{ connect: Connect }>).catch((error: unknown) => {
+    throw error;
+  });
+
 const MAX_HEAD = 64 * 1024;
 
 /** The site's bytes, taken by line or by count. */
@@ -88,7 +95,7 @@ async function* bodyOf(bytes: Bytes, headers: Headers): AsyncGenerator<Uint8Arra
 export async function directFetch(address: string, headers: Record<string, string>, signal: AbortSignal, connect?: Connect): Promise<Response> {
   const url = new URL(address);
   if (url.protocol !== "https:" || url.port) throw new Error("only plain https addresses");
-  const open = connect ?? ((await import(/* webpackIgnore: true */ "cloudflare:sockets" as string)) as { connect: Connect }).connect;
+  const open = connect ?? (await sockets()).connect;
   const socket = open({ hostname: url.hostname, port: 443 }, { secureTransport: "on", allowHalfOpen: false });
   const close = () => void socket.close().catch(() => undefined);
   signal.addEventListener("abort", close, { once: true });

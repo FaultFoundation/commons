@@ -518,10 +518,13 @@ test("a section's title inside its button is kept with its number", () => {
 });
 
 test("the text starts at its title, and a forum's own lines after a post go", () => {
-  const { text } = rulesOf(`<div><p>Our racing club</p><table><tr><td>Mon</td><td>Tue</td></tr></table></div><h1>League rules</h1><p>${LONG}</p><p>${LONG}</p>
+  const { text } = rulesOf(`<div><p><a href="/n1">Season nine is over</a></p><p><a href="/n2">New season soon</a></p></div><h1>League rules</h1><p>${LONG}</p><p>${LONG}</p>
     <p><a href="/login?to=reply">Sign in to reply</a></p><p>Similar topics</p><p><a href="/t30-x">Other</a></p><p>You cannot reply to topics in this forum</p>`);
   assert.match(text, /^# League rules\n\nPlayers must/);
   assert.match(text, /other side\.$/);
+  assert.match(rulesOf(`<p>Doors open 10:00</p><p><a href="/n1">News of the week</a></p><h1>League rules</h1><p>${LONG}</p><p>${LONG}</p>`).text, /^Doors open 10:00\n\n# League/);
+  // Text beside a list's items, and a table's title, are text.
+  assert.match(rulesOf(`<h1>Rules</h1><p>${LONG}</p><ul>These count as fouls:<li>Pushing</li></ul><table><caption>Points per win</caption><tr><td>1</td><td>2</td></tr></table>`).text, /These count as fouls:\n\n- Pushing\n\n\*\*Points per win\*\*/);
   // An age limit above the title is a rule.
   assert.match(rulesOf(`<p>You must be 18 or older.</p><h1>League rules</h1><p>${LONG}</p><p>${LONG}</p>`).text, /^You must be 18/);
 });

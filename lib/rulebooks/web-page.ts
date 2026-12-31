@@ -183,7 +183,7 @@ function nameParts(body: Node): void {
       const next = node.kids.slice(at + 1, at + 4).find((other): other is Node => typeof other !== "string") ?? following;
       // A heading inside the button is the part's title, number and all.
       const inner = kid.name === "button" && !titled ? find(kid, (one) => /^h[1-6]$/.test(one.name))[0] : undefined;
-      const whole = inner ? startOf(kid, 201).trim().replace(/^(\d[\d.]*)(?=\p{L})/u, "$1 ") : "";
+      const whole = inner ? startOf(kid, 201).trim().replace(/^(\d[\d.]*)(?=\p{Lu}\p{Ll})/u, "$1 ") : "";
       if (inner && whole.length <= 200) {
         node.kids[at] = { name: inner.name, attrs: PART, kids: [whole], words: 0, linked: 0 };
         continue;
@@ -192,7 +192,7 @@ function nameParts(body: Node): void {
       const name = opens || /^(?:a|button|li)$/.test(kid.name) ? startOf(kid, 121).trim() : "";
       if (name && name.length <= 120 && !heading) {
         if (opens && (/^tab$/i.test(attribute(kid.attrs, "role") ?? "") || /aria-expanded/i.test(kid.attrs)) && !NOT_A_PART.test(name)) {
-          names.set(opens, name);
+          names.set(opens, name.replace(/^(\d[\d.]*)(?=\p{Lu}\p{Ll})/u, "$1 "));
           tabs.set(opens, kid);
         }
         const tie = /^(?:a|button|li)$/.test(kid.name) ? TIED.exec(kid.attrs)?.[1] : undefined;
@@ -390,7 +390,7 @@ function withoutMenus(node: Node, marked: boolean): void {
       const isList = kid.listed;
       const inText = isList && (marked || (over !== undefined && typeof over !== "string" && /^(?:h[1-6]|p)$/.test(over.name) && node.kids.slice(at + 1).some(saysSomething)));
       const toRules = (kid.toRules ?? 0) * 2 >= links;
-      if (links >= (/^(?:td|p)$/.test(kid.name) ? 5 : 3) && kid.words / links < 25 && !listsRules && !toRules && !inText) return false;
+      if (links >= (/^(?:td|p)$/.test(kid.name) ? 5 : 3) && kid.words / links < 25 && !(kid.name === "p" && over && typeof over !== "string" && /^h[1-6]$/.test(over.name)) && !listsRules && !toRules && !inText) return false;
     }
     withoutMenus(kid, marked);
     return true;
@@ -513,7 +513,13 @@ function write(part: Node, base: string): Written {
         let n = whole(attribute(attrs, "start"), 1) - 1;
         const outer = item;
         for (const entry of kid.kids) {
-          if (typeof entry === "string") continue;
+          // Text put straight in the list, beside its items, is still text.
+          if (typeof entry === "string") {
+            if (!weight(entry)) continue;
+            walk({ ...kid, name: "div", kids: [entry] }, style, lists);
+            flush();
+            continue;
+          }
           if (entry.name !== "li") {
             walk({ ...kid, kids: [entry] }, style, lists + 1);
             continue;
@@ -547,6 +553,7 @@ function write(part: Node, base: string): Written {
   };
 
   const table = (node: Node, style: Run, lists: number) => {
+    for (const title of node.kids) if (typeof title !== "string" && title.name === "caption") { walk(title, { ...style, bold: true }, lists); flush(); }
     const rows = find(node, (inner) => inner.name === "tr").map((row) => row.kids.filter((c): c is Node => typeof c !== "string" && /^t[dh]$/.test(c.name)));
     // A table that only places things on the page holds whole parts of it.
     const layout = rows.some((row) => row.some((c) => find(c, (inner) => /^(?:h[1-6]|table)$/.test(inner.name)).length || c.words > 1500));
@@ -601,7 +608,7 @@ function write(part: Node, base: string): Written {
 function withoutMore(text: string, address: string): string {
   const host = new URL(address).host;
   // The same line again and again is a moving banner.
-  const blocks = text.split("\n\n").filter((block, i, all) => !block.trim() || !((block === all[i - 1] && block === all[i - 2]) || (block === all[i - 1] && block === all[i + 1])));
+  const blocks = text.split("\n\n").filter((block, i, all) => !/\p{L}{4}/u.test(block) || !((block === all[i - 1] && block === all[i - 2]) || (block === all[i - 1] && block === all[i + 1])));
   const owners = (block: string | undefined) => block !== undefined && block.length < 400 && block.split("\n")[0].length < 200 && /^\W*(?:©|\(c\)|copyright\b|all rights reserved(?! (?:by|to) the)|all material copyright|sponsored(?: message)?\W*$|advertisement\W*$)/i.test(block.split("\n")[0]);
   while (owners(blocks[0])) blocks.shift();
   while (owners(blocks[blocks.length - 1])) blocks.pop();
@@ -618,7 +625,7 @@ function withoutMore(text: string, address: string): string {
   }
   // A list of the rules of each game is no menu.
   if (links >= 2 && !blocks.slice(end).some((block) => IS_RULES.test(block))) blocks.length = end;
-  forumEnd(blocks);
+  postEnd(blocks);
   // A heading with nothing left under it says something is missing.
   while (blocks.length > 1 && /^#{1,6} [^\n]*$/.test(blocks[blocks.length - 1].trim())) blocks.pop();
   return blocks.join("\n\n");
@@ -626,26 +633,35 @@ function withoutMore(text: string, address: string): string {
 
 /** A page's way to sign in or to answer a post. */
 const SIGN_IN = /^\**\[(?:[^\]\\]|\\.)*\]\(https?:\/\/[^\s)]*\/(?:login|log-in|signin|sign-in|posting|reply)\b[^\s)]*\)\**$/i;
+const MORE = /^\W*(?:similar topics|related (?:posts|articles)|you (?:may|might) also like|sujets similaires|articles similaires|temas similares|entradas relacionadas|artículos relacionados|ähnliche (?:themen|beiträge)|verwandte beiträge|tópicos semelhantes|posts relacionados|argomenti simili|articoli correlati|podobne tematy|powiązane|похожие темы)[\s*:]*$/iu;
 
-/** Forums put "similar topics" and what a visitor may do under each post. */
-function forumEnd(blocks: string[]): void {
-  const from = Math.max(1, Math.floor(blocks.length * 0.6));
-  const at = blocks.findIndex((block, i) => i >= from && (SIGN_IN.test(block.trim()) || /^\W*(?:similar topics|sujets similaires|temas similares|ähnliche themen|tópicos semelhantes|argomenti simili|podobne tematy|похожие темы)\W*$/iu.test(block)));
-  if (at > 0 && blocks.slice(at).join("").length < blocks.join("").length * 0.2) blocks.length = at;
+/** What forums and blogs put under each post: "similar topics", more posts,
+    what a visitor may do. */
+function postEnd(blocks: string[]): void {
+  const from = Math.max(1, Math.floor(blocks.length * 0.4));
+  let at = blocks.findIndex((block, i) => i >= from && MORE.test(block.trim().split("\n")[0]));
+  if (at < 1 || blocks.slice(at).join("").length >= blocks.join("").length * 0.3 || blocks.slice(at).some((block) => NUMBERED.test(block))) return;
+  while (at > 1 && SIGN_IN.test(blocks[at - 1].trim())) at -= 1;
+  blocks.length = at;
 }
 
-/** What stands above the title the rules are under: the site's name, its
-    news, a calendar. Kept when it says anything a rule would. */
+/** Without the links that stand above the title the rules are under: news,
+    accounts, a menu. Any other words there may be a rule and stay. */
 function fromTitle(text: string, title: string): string {
   const blocks = text.split("\n\n");
   const at = blocks.findIndex((block) => {
     const name = /^#{1,2} (.*)$/.exec(block.trim())?.[1].replace(/\\(.)/g, "$1").trim();
     return name !== undefined && (NAMES_RULES.test(name) || (name.length >= 8 && plain(title).includes(plain(name))));
   });
-  if (at < 1) return text;
-  const above = blocks.slice(0, at);
-  if (above.join("").length * 4 > text.length || above.some((block) => NUMBERED.test(block) || NAMES_RULES.test(block) || RULES_TOPIC.test(block) || weight(block.replace(/\[(?:[^\]\\]|\\.)*\]\([^)]*\)/g, "")) >= 150)) return text;
-  return blocks.slice(at).join("\n\n");
+  if (at < 1 || blocks.slice(0, at).join("").length * 4 > text.length) return text;
+  const links = (block: string) => {
+    const rest = weight(block.replace(/\[(?:[^\]\\]|\\.)*\]\([^)]*\)/g, ""));
+    return /\]\(/.test(block) && !IS_RULES.test(block) && rest * 5 < weight(block.replace(/\]\([^)]*\)/g, ""));
+  };
+  const kept = blocks.slice(0, at).filter((block) => !links(block));
+  // A label or a site's news heading left with nothing under it.
+  if (kept.length < at && kept.every((block) => weight(block) < 12 && !/\d/.test(block))) kept.length = 0;
+  return [...kept, ...blocks.slice(at)].join("\n\n");
 }
 
 /** Pages built by dragging boxes around keep them in any order, and only the
@@ -680,7 +696,7 @@ const IS_RULES = /\brule|ruleset|rulebook|r[eè]gle|reglas|reglamento|regeln|reg
 
 /** Words that name rules, in the languages organizers' pages are written in. */
 const NAMES_RULES =
-  /\brule(?:s|set|sets|book|books)?\b|ruleset|rulebook|code[\s_-]*of[\s_-]*conduct|\bconduct\b|polic(?:y|ies)|regulations?\b|terms|guidelines|diretrizes|directrices|richtlinien|linee guida|lignes directrices|wytyczne|handbook|by-?laws|settings|r[eè]glement|r[eè]gles|reglas|normativa|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regulamento|regler\b|reglerne|regels[æe]t|regelverk|regelbok|regels\b|s[äa]{1,2}nn[öo]t|zasady|pravidla|pravil[ao]|правила|регламент|regulament|kurallar|noteikumi|szab[áa]lyzat|taisykl[ėe]s|reeglid|κανον|κανόν|ルール|規約|規則|规则|規則|규정|규칙/iu;
+  /\brule(?:s|set|sets|book|books)?\b|ruleset|rulebook|code[\s_-]*of[\s_-]*conduct|\bconduct\b|polic(?:y|ies)|regulations?\b|terms|guidelines|diretrizes|directrices|richtlinien|linee guida|lignes directrices|wytyczne|handbook|by-?laws|settings|r[eè]glement|r[eè]gles|reglas|\bnormas\b|normativa|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regulamento|regler\b|reglerne|regels[æe]t|regelverk|regelbok|regels\b|s[äa]{1,2}nn[öo]t|zasady|pravidla|pravil[ao]|правила|регламент|regulament|kurallar|noteikumi|szab[áa]lyzat|taisykl[ėe]s|reeglid|κανον|κανόν|ルール|規約|規則|规则|規則|규정|규칙/iu;
 
 /** A page needs this much text in lines long enough to say something: a tool
     for picking stages is only names and buttons. */
@@ -702,7 +718,7 @@ function pathOf(page: string, address: string): string {
 /** What rules are about, and the words they are written with ("must", "may
     not", an age, a count of rounds), in the languages of the pages. */
 const RULES_TOPIC = new RegExp(
-  "conduct|eligib|penalt|format\\b|formát|disqualif|disqualifi|not allowed|prohibit|forbidden|best of \\d|double[ -]elimination|\\b[23]/[35]\\b|consent|minimum age|mindestalter|verboten|erlaubt|interdit|prohibid|proibid|vietat|zakáz|zakaz|zabronion|tillåt|tillad|tillatt|verplicht|запрещ|должн|обязан|禁止|" +
+  "conduct|eligib|penalt|format\\b|formát|disqualif|disqualifi|not allowed|prohibit|forbidden|best of \\d|double[ -]elimination|\\b[23]/[35]\\b|consent|minimum of|mínimo de|minimum age|mindestalter|verboten|erlaubt|interdit|prohibid|proibid|vietat|zakáz|zakaz|zabronion|tillåt|tillad|tillatt|verplicht|запрещ|должн|обязан|禁止|" +
     "(?<![\\p{L}])(?:banned|must|may not|cannot|can't|shall|müssen|muss|dürfen|darf|doit|doivent|debe|deben|deberán?|deve|devem|deverão|devono|musí|musz[ąa]|musi|skal|ska|måste|må|moet|moeten|mag|täytyy|pitää|köteles|trebuie|mora|moraju)(?![\\p{L}])|" +
     "\\b\\d{1,3} ?(?:rounds?|seconds?|minutes?|runden|sekunden|minuten|rounds?|minutos|segundos|minut|minuter|years? old|or older|and older|jahren?|ans\\b|años|anos\\b|år\\b|let\\b|lat\\b)|\\b1[0-9]\\+",
   "iu",
@@ -760,7 +776,7 @@ export function webPage(page: string, address: string): { text: string; pictures
   // An address that says "rules" can open the site's front page.
   if (named && ![title ?? "", ...headings].some((name) => NAMES_RULES.test(name)) && (text.match(TOPICS)?.length ?? 0) * 400 < Math.min(text.length, 4000)) return null;
   // Marks typed for another program, never drawn as headings by this page.
-  if (text.split("\n").some((line) => (line.match(/\S\s+\\?#{1,4} \S/g)?.length ?? 0) >= 3)) return null;
+  if (text.split("\n").some((line) => (line.match(/\S\s+\\?#{2,4} \S/g)?.length ?? 0) >= 3)) return null;
   const prose = text.split("\n").reduce((sum, line) => {
     const n = weight(line.replace(/\]\([^)]*\)/g, ""));
     return n >= LONG_LINE || (n >= 12 && /[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(line)) ? sum + n : sum;

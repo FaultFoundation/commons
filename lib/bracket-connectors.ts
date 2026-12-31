@@ -1,11 +1,8 @@
 import type { ExternalTournamentMatch } from "@/lib/external-tournaments";
 
+import { matchKeys as sides } from "@/lib/entrant-key";
+
 type Column = { matches: ExternalTournamentMatch[] };
-const identity = (name: string | null) => {
-  const value = name?.trim().toLowerCase();
-  return value && !/^(tbd|bye)$/.test(value) ? value : null;
-};
-const sides = (m: ExternalTournamentMatch) => [identity(m.entrant1Name), identity(m.entrant2Name)];
 
 /** Same-section edges only. Provider prerequisites take precedence. When FACEIT
  * has no prerequisites or seed positions, identify progression by the entrants

@@ -1,3 +1,5 @@
+import { matchKeys as externalSides } from "@/lib/entrant-key";
+export { entrantKey as rrEntrantId } from "@/lib/entrant-key";
 import {
   compareOrderKeys,
   entrantComponents,
@@ -144,24 +146,6 @@ function externalState(m: ExternalTournamentMatch): RRMatch["state"] {
   }
 }
 
-/** An entrant's id within a group: its trimmed, lower-cased name (null for an
-    empty or "TBD" slot). Exported so a host can key standings the same way. */
-export function rrEntrantId(name: string | null): string | null {
-  return sideId(name);
-}
-
-function sideId(name: string | null): string | null {
-  const n = name?.trim();
-  if (!n || /^tbd$/i.test(n)) return null;
-  return n.toLowerCase();
-}
-
-function externalSides(
-  m: ExternalTournamentMatch,
-): [string | null, string | null] {
-  return [sideId(m.entrant1Name), sideId(m.entrant2Name)];
-}
-
 /** A → "Group A", B → "Group B", … Z → "Group Z", then "Group 27" … */
 function groupLetter(index: number): string {
   return index < 26
@@ -242,15 +226,16 @@ export function rrGroupsFromExternal(
     const phases = new Map<string, ExternalTournamentMatch[]>();
     for (const m of event.matches) {
       const id = m.phaseId ?? "default";
-      phases.set(id, [...(phases.get(id) ?? []), m]);
+      const phase = phases.get(id);
+      if (phase) phase.push(m);
+      else phases.set(id, [m]);
     }
     return [...phases.values()].flatMap(matches => externalRRGroups(matches, inferGroups));
   });
   const multi = groups.length > 1;
   return groups.map((group, groupIndex) => {
     const entrants = new Map<string, RREntrant>();
-    const remember = (name: string | null, logo: string | null) => {
-      const id = sideId(name);
+    const remember = (id: string | null, name: string | null, logo: string | null) => {
       if (!id) return;
       const existing = entrants.get(id);
       if (!existing) {
@@ -260,8 +245,9 @@ export function rrGroupsFromExternal(
       }
     };
     for (const m of group.matches) {
-      remember(m.entrant1Name, m.entrant1LogoUrl);
-      remember(m.entrant2Name, m.entrant2LogoUrl);
+      const [a, b] = externalSides(m);
+      remember(a, m.entrant1Name, m.entrant1LogoUrl);
+      remember(b, m.entrant2Name, m.entrant2LogoUrl);
     }
     const matches: RRMatch[] = group.matches.map((m) => {
       const [a, b] = externalSides(m);

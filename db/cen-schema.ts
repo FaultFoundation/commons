@@ -277,6 +277,8 @@ export const extMatches = sqliteTable(
     // Bracket position within a round, top-to-bottom (start.gg set identifier);
     // drives column layout and feed-forward connectors. Null when unavailable.
     orderKey: text("order_key"),
+    entrant1Id: text("entrant_1_id"),
+    entrant2Id: text("entrant_2_id"),
     entrant1Name: text("entrant_1_name"),
     entrant2Name: text("entrant_2_name"),
     entrant1LogoUrl: text("entrant_1_logo_url"),
@@ -343,6 +345,7 @@ export const extStandings = sqliteTable(
   {
     id: text("id").primaryKey(), // `${eventId}:${entrantId}`
     eventId: text("event_id").notNull(),
+    entrantId: text("entrant_id"),
     entrantName: text("entrant_name").notNull(),
     entrantLogoUrl: text("entrant_logo_url"),
     entrantSchoolName: text("entrant_school_name"),

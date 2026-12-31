@@ -38,7 +38,17 @@ function fixture({ metadata = null, fail = false, authenticated = true } = {}) {
         };
       } };
     },
-    async batch(statements) { return Promise.all(statements.map(s => s.all())); },
+    async batch(statements) {
+      sqlite.exec("SAVEPOINT fixture_batch");
+      try {
+        const rows = await Promise.all(statements.map(s => s.all()));
+        sqlite.exec("RELEASE fixture_batch");
+        return rows;
+      } catch (error) {
+        sqlite.exec("ROLLBACK TO fixture_batch; RELEASE fixture_batch");
+        throw error;
+      }
+    },
   };
   const db = drizzle(client);
   let fetches = 0;
@@ -81,7 +91,7 @@ function fixture({ metadata = null, fail = false, authenticated = true } = {}) {
     }, { filename: path });
     return exports;
   }
-  return { sqlite, queries, load, fetches: () => fetches };
+  return { sqlite, queries, load, mocks, fetches: () => fetches };
 }
 
 test('simultaneous stale schedule refreshes issue one provider fetch and preserve metadata', async () => {
@@ -542,4 +552,40 @@ test('a list built while a read was failing never replaces a whole one, and is s
     save(JSON.stringify(older), minutes(2));
     assert.equal((await loadTournamentList()).entries.length, 0);
   } finally { f.sqlite.close(); }
+});
+
+test('24k listings split atomically, survive a failed replacement and shrink cleanly',async()=>{
+  const f=fixture();
+  try {
+    const {randomBytes}=require('node:crypto');
+    const entries=Array.from({length:24000},(_,i)=>({
+      id:String(100000+i), name:randomBytes(104).toString('hex'), createdAt:new Date(0),
+      status:'completed', format:'single_elim', entrantCount:8, featured:false,
+    }));
+    f.mocks['@/lib/tournaments']={listTournaments:async()=>entries};
+    f.mocks['@/lib/external-tournaments']={listExternalTournaments:async()=>[]};
+    f.mocks['@/lib/stored-leagues']={readStoredLeagues:async()=>null};
+    f.mocks['@/lib/discovery']={enrichDiscovery:async rows=>rows};
+    const {loadTournamentList,invalidateTournamentEntries}=f.load('@/lib/tournament-entries');
+    const built=await loadTournamentList();
+    const sizes=()=>f.sqlite.prepare("SELECT id,length(payload) n FROM tournament_list_cache ORDER BY id").all();
+    const saved=sizes();
+    assert.ok(saved.length>=3);
+    assert.ok(saved.every(r=>r.n<=1500000));
+    assert.equal(built.entries.length,24000);
+    const last=entries.at(-1).name;
+    entries.length=0;
+    const cached=await loadTournamentList();
+    assert.equal(cached.entries.length,24000);
+    assert.equal(cached.entries.at(-1).name,last);
+    await invalidateTournamentEntries();
+    f.sqlite.exec("CREATE TRIGGER refuse BEFORE UPDATE OF payload ON tournament_list_cache BEGIN SELECT RAISE(ABORT,'write failed'); END");
+    await loadTournamentList();
+    assert.deepEqual(sizes(),saved);
+    f.sqlite.exec("DROP TRIGGER refuse");
+    await invalidateTournamentEntries();
+    await loadTournamentList();
+    assert.equal(sizes().length,1);
+    assert.equal((await loadTournamentList()).entries.length,0);
+  } finally {f.sqlite.close();}
 });

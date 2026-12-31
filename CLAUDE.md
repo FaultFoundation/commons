@@ -2067,20 +2067,13 @@ event (id `<event row id>:<the platform's entrant id>`, with its name, logo
 and school), and a link to it from each standing (`entrant_id`), each entry,
 and each side of a match (`entrant_1_id`, `entrant_2_id`); a match also gains
 a link to the stored match that feeds each slot (`prereq_1_match_id`,
-`prereq_2_match_id`) beside the platform's id for it. Again all new columns
-and one new table, and again nothing is mirrored: the names, logos and school
-text on `ext_matches` and `ext_standings`, and `prereq_1_id` / `prereq_2_id`,
-which is what the bracket and the standings read, are untouched. **A match
-side's link is empty on every match stored before this step** (a match only
-ever held the side's name, and nothing is matched by name) and fills as each
-tournament is next read, so do not read `ext_entrants` for a match until
-step 5 says the rescrape is done.
-The Commons changes its reads in step 5, when the copied text columns are
-removed (the parent's name and dates instead of each game row's, an
-`ext_entrants` table instead of the names copied onto matches and standings).
-It was moved there from step 4 on purpose: an existing match only gets its
-entrant link when the scraper next reads it, so a page reading entrants
-before the full rescrape would show blanks.
+`prereq_2_match_id`) beside the platform's id for it. Local mirror 0031 reads the three
+entrant links. Use lib/entrant-key.ts for graph, placement and results keys.
+Historical label-only keys remain separate from linked entrants. Keep display
+text until the historical gaps are resolved. Do not apply mirror 0031 on
+production cen-sql, which already has these fields. Collector migration 0042
+adds snapshot quality for operator review. See docs/series-audit.md for
+read-only checks and the independent review workflow.
 
 **The Details panel's page facts** (`ExternalTournamentDetail.facts`,
 `tournamentFacts` in lib/external-tournaments.ts) are more of `0020`, mirrored
@@ -2389,11 +2382,12 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
   full pass of the discovery classifier's regexes over that prose. Its output is
   IDENTICAL for every viewer, signed in or not — `enrichDiscovery` reads only the global
   `discovery_*` overlay, and the per-member `follows` is a separate query — so it
-  is cached as one row in `tournament_list_cache` (website-sql) and rebuilt
+  is cached as one snapshot in `tournament_list_cache` (website-sql) and rebuilt
   lazily past a 10-minute TTL, the same seam as `tournament_brackets` one level
-  up. The row is brotli in base64 (`storedPayload`): as plain JSON it
+  up. The snapshot is brotli in base64 (`storedPayload`): as plain JSON it
   outgrew what D1 takes in one value on 2026-12-30, every write failed, and the
-  site showed an hours-old list. Keep it well under D1's published 2 MB.
+  site showed an hours-old list. Split above 1,500,000 ASCII characters. Read the default row and
+  its numbered parts in one query, and replace them in one D1 batch.
   A build that lost a cen-sql read (D1 answers "overloaded" when too much is
   asked in 10 seconds) is marked `partial`: it never replaces a whole copy less
   than an hour old, and lasts a minute instead of ten. A new read in the build

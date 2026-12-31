@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { resolve } from 'node:path';
@@ -271,4 +271,33 @@ test('the master lists and the copy hold the same platforms, games and spellings
       'SELECT platform_id, alias, game_id FROM game_aliases ORDER BY platform_id, alias',
     ]) assert.deepEqual(plain(ow.prepare(query).all()), plain(website.prepare(query).all()), query);
   } finally { website.close(); ow.close(); }
+});
+
+const collector = resolve(root, process.env.CEN_REPO || '../cen-news-notifications','worker/src');
+test('current alias triples match the collector catalog and both migration histories',
+  {skip: !process.env.CEN_REPO && !existsSync(collector) && 'collector checkout unavailable'},()=>{
+  const modules = new Map();
+  function catalog(name) {
+    if (!name.startsWith('./')) return require(name);
+    if (modules.has(name)) return modules.get(name);
+    const exports = {};
+    modules.set(name,exports);
+    const source = readFileSync(resolve(collector,name+'.ts'),'utf8');
+    const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+    runInNewContext(outputText,{exports,require:catalog,URL,console});
+    return exports;
+  }
+  const lists=catalog('./shared-lists').sharedLists({});
+  for (const dir of ['drizzle','drizzle-ow']) {
+    const db=database(dir,'9999');
+    try {
+      const actual=db.prepare('SELECT platform_id,alias,game_id FROM game_aliases').all()
+        .map(r=>JSON.stringify([r.platform_id,r.alias,r.game_id])).sort();
+      assert.deepEqual(actual,Array.from(lists.aliases,a=>JSON.stringify(a)).sort(),dir);
+      for(const table of ['games','platforms']) {
+        assert.deepEqual(db.prepare('SELECT id FROM '+table).all().map(r=>r.id).sort(),
+          Array.from(lists[table],r=>r[0]).sort(),dir+' '+table);
+      }
+    } finally {db.close();}
+  }
 });

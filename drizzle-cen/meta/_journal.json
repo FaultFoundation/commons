@@ -218,6 +218,13 @@
       "when": 1798270176640,
       "tag": "0030_brown_shiva",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1798678118768,
+      "tag": "0031_entrant_links",
+      "breakpoints": true
     }
   ]
 }

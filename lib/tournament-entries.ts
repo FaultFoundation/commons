@@ -3,7 +3,7 @@ import { Buffer } from "node:buffer";
 import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 import { cache } from "react";
 import { packTournamentEntries, unpackTournamentEntries, type PackedTournamentEntries } from "@/lib/tournament-wire";
-import { and, eq, isNull, lt, or } from "drizzle-orm";
+import { and, eq, isNull, like, lt, or } from "drizzle-orm";
 
 import type { TournamentListEntry } from "@/components/dashboard/tournaments/TournamentList";
 import { tournamentListCache } from "@/db/schema";
@@ -192,6 +192,51 @@ function parseCached(payload: string): { entries: TournamentListEntry[]; partial
   }
 }
 
+// storedPayload is ASCII (base64 and punctuation). Each row remains well
+// below D1's per-value limit. One SELECT sees a consistent generation and
+// one atomic batch replaces every part, including cleanup after shrinking.
+const PART_SIZE = 1_500_000;
+const PART_PREFIX = LIST_CACHE_ID + ":part:";
+const partRows = () => like(tournamentListCache.id, PART_PREFIX + "%");
+
+function readParts(head: string, rows: { id: string; payload: string }[]) {
+  if (!head.startsWith("parts:")) return parseCached(head);
+  const [, sizeText] = head.split(":");
+  const size = Number(sizeText);
+  const parts = new Map(rows.map(r => [r.id, r.payload]));
+  if (!Number.isSafeInteger(size) || size <= PART_SIZE || Math.ceil(size / PART_SIZE) !== parts.size - 1) return null;
+  const chunks: string[] = [];
+  for (let i = 0; i < parts.size - 1; i++) {
+    const part = parts.get(PART_PREFIX + i);
+    if (!part || part.length !== Math.min(PART_SIZE, size - i * PART_SIZE)) return null;
+    chunks.push(part);
+  }
+  return parseCached(chunks.join(""));
+}
+
+async function saveList(payload: string, builtAt: Date) {
+  const db = getDb();
+  const parts = [];
+  if (payload.length > PART_SIZE) {
+    for (let i = 0; i < payload.length; i += PART_SIZE) {
+      parts.push(db.insert(tournamentListCache).values({
+        id: PART_PREFIX + parts.length, payload: payload.slice(i, i + PART_SIZE), builtAt,
+      }));
+    }
+  }
+  const head = parts.length ? "parts:" + payload.length : payload;
+  await db.batch([
+    db.delete(tournamentListCache).where(partRows()),
+    ...parts,
+    db.insert(tournamentListCache)
+      .values({ id: LIST_CACHE_ID, payload: head, builtAt, leaseUntil: null })
+      .onConflictDoUpdate({
+        target: tournamentListCache.id,
+        set: { payload: head, builtAt, leaseUntil: null },
+      }),
+  ]);
+}
+
 /** Take the rebuild lease, or report that someone else already holds it. One
  *  atomic UPDATE elects a single builder across Worker isolates — the claimSync
  *  idiom in lib/schedule.ts. */
@@ -250,26 +295,28 @@ export const loadTournamentList = cache(
   async function loadTournamentList(): Promise<TournamentListSnapshot> {
     const now = Date.now();
 
+    let cached: ReturnType<typeof parseCached> = null;
     let row:
       | { payload: string; builtAt: Date; leaseUntil: Date | null }
       | undefined;
     try {
-      [row] = await getDb()
+      const rows = await getDb()
         .select({
+          id: tournamentListCache.id,
           payload: tournamentListCache.payload,
           builtAt: tournamentListCache.builtAt,
           leaseUntil: tournamentListCache.leaseUntil,
         })
         .from(tournamentListCache)
-        .where(eq(tournamentListCache.id, LIST_CACHE_ID))
-        .limit(1);
+        .where(or(eq(tournamentListCache.id, LIST_CACHE_ID), partRows()));
+      row = rows.find(r => r.id === LIST_CACHE_ID);
+      if (row) cached = readParts(row.payload, rows);
     } catch (error) {
       // Table not migrated yet — build live rather than take the pages down.
       console.error("tournament list cache unavailable", error);
       return { entries: await buildTournamentEntries(), version: now };
     }
 
-    const cached = row ? parseCached(row.payload) : null;
     // `invalidateTournamentEntries` resets built_at to the epoch, so a stale
     // copy served after it has version 0 (see `TournamentListSnapshot`).
     const cachedVersion = row ? row.builtAt.getTime() : 0;
@@ -331,18 +378,7 @@ async function rebuildTournamentList(
   // never a failed one.
   try {
     const payload = storedPayload(entries, partial);
-    await getDb()
-      .insert(tournamentListCache)
-      .values({
-        id: LIST_CACHE_ID,
-        payload,
-        builtAt,
-        leaseUntil: null,
-      })
-      .onConflictDoUpdate({
-        target: tournamentListCache.id,
-        set: { payload, builtAt, leaseUntil: null },
-      });
+    await saveList(payload, builtAt);
   } catch (error) {
     // The reason only: the driver's own message repeats the whole payload,
     // which is past the size a log line may have, so nothing was logged.

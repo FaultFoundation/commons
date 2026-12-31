@@ -1,3 +1,4 @@
+import { evaluate } from "./validate-league-links.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -440,4 +441,15 @@ test("a league's cost and prizes say how much of the league they cover, and neve
   } finally {
     sqlite.close();
   }
+});
+
+
+test("review estimates separate declared and inferred links and report uncertainty",()=>{
+  const row={source:"example",source_tournament_id:"1",league_id:5,flag:"confirmed",basis:"inferred",verdict:"correct"};
+  const [g,d]=evaluate([row,{...row,source_tournament_id:"2",verdict:"incorrect"},
+    {...row,source_tournament_id:"3",basis:"declared",verdict:"uncertain"}]);
+  assert.equal(g.correctFraction,0.5);
+  assert.ok(g.wilson95[0]<0.1 && g.wilson95[1]>0.9);
+  assert.equal(d.correctFraction,null);
+  assert.throws(()=>evaluate([row,row]),/Duplicate/);
 });

@@ -204,6 +204,13 @@
       "when": 1798637780251,
       "tag": "0028_linked_rulebooks",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1798678594957,
+      "tag": "0029_faceit_codmw4",
+      "breakpoints": true
     }
   ]
 }

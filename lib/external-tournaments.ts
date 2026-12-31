@@ -827,6 +827,8 @@ export type ExternalTournamentMatch = {
   roundOrder: number | null;
   /** Bracket position within the round (top-to-bottom), for column + connectors. */
   orderKey: string | null;
+  entrant1Id?: string | null;
+  entrant2Id?: string | null;
   entrant1Name: string | null;
   entrant2Name: string | null;
   entrant1LogoUrl: string | null;
@@ -1049,6 +1051,7 @@ export type ExternalTournamentDetail = {
     state: string | null;
     numEntrants: number | null;
     standings: {
+      entrantId?: string | null;
       entrantName: string;
       entrantLogoUrl: string | null;
       entrantSchool: ExternalSchool | null;
@@ -1471,11 +1474,14 @@ const PRE_0019_EVENT_COLUMNS = withoutColumns(
 );
 const PRE_0019_MATCH_COLUMNS = withoutColumns(
   getTableColumns(extMatches),
+  "entrant1Id",
+  "entrant2Id",
   "forfeit",
   "prereqLosers",
 );
 const PRE_0019_STANDING_COLUMNS = withoutColumns(
   getTableColumns(extStandings),
+  "entrantId",
   "wins",
   "losses",
   "draws",
@@ -1502,6 +1508,7 @@ type TournamentSnapshot = {
   events: Pre0019<typeof extEvents.$inferSelect, "entryFee" | "teamSizeMin" | "teamSizeMax" | "prizes" | "rules" | "details">[];
   standings: Pre0019<
     StandingRow,
+    | "entrantId"
     | "wins"
     | "losses"
     | "draws"
@@ -1512,7 +1519,7 @@ type TournamentSnapshot = {
     | "noShows"
     | "byes"
   >[];
-  matches: Pre0019<MatchRow, "forfeit" | "prereqLosers">[];
+  matches: Pre0019<MatchRow, "entrant1Id" | "entrant2Id" | "forfeit" | "prereqLosers">[];
 };
 
 /**
@@ -2165,6 +2172,7 @@ export const readExternalTournament = cache(async function readExternalTournamen
     for (const s of standings) {
       const list = byEvent.get(s.eventId) ?? [];
       list.push({
+        entrantId: addedText(s.entrantId, "entrant_id"),
         entrantName: s.entrantName,
         entrantLogoUrl: safeImageUrl(s.entrantLogoUrl),
         entrantSchool: schoolIdentity(
@@ -2198,6 +2206,8 @@ export const readExternalTournament = cache(async function readExternalTournamen
         round: m.round,
         roundOrder: toNum(m.roundOrder),
         orderKey: m.orderKey,
+        entrant1Id: addedText(m.entrant1Id, "entrant_1_id"),
+        entrant2Id: addedText(m.entrant2Id, "entrant_2_id"),
         entrant1Name: m.entrant1Name,
         entrant2Name: m.entrant2Name,
         entrant1LogoUrl: safeImageUrl(m.entrant1LogoUrl),

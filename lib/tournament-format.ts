@@ -1,3 +1,4 @@
+import { matchKeys as entrantSides } from "@/lib/entrant-key";
 import { entrantComponents, hasFeedGraph } from "@/lib/bracket-graph-shared";
 import type { TournamentFormat } from "@/lib/tournaments-shared";
 import type {
@@ -39,17 +40,6 @@ function hasLosers(matches: ExternalTournamentMatch[]): boolean {
   return matches.some((m) =>
     (m.roundOrder != null && m.roundOrder < 0) || LOSERS_RE.test(m.round ?? ""),
   );
-}
-
-/** An entrant identity for the graph, or null for a bye/TBD side. */
-function sideId(name: string | null): string | null {
-  const n = name?.trim();
-  if (!n || /^tbd$/i.test(n)) return null;
-  return n.toLowerCase();
-}
-
-function entrantSides(m: ExternalTournamentMatch): [string | null, string | null] {
-  return [sideId(m.entrant1Name), sideId(m.entrant2Name)];
 }
 
 /** Infer RR only from complete, unique pairings within an entrant group. */

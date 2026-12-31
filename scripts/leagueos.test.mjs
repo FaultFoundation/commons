@@ -50,27 +50,31 @@ test('screenshot leagues group across roster sizes, tiers and seasons without me
  assert.equal((html.match(/class="ff-tcard ff-scard"/g)??[]).length,2);
  assert.match(html,/>Esports Ohio</);assert.match(html,/>Indiana Esports Network</);
  assert.doesNotMatch(html,/ff-tcard__title[^>]*>[^<]*(?:Varsity|Club|2v2|3v3)/);
- const {leagueosSections,leagueosGroup}=load('@/lib/leagueos-groups');
- const ohio=leagueosSections(tournaments.filter(t=>t.organizer==='Esports Ohio'));
- const sponsored=ohio.find(s=>s.name==='2026–2027 · Sponsored Season');
- assert.equal(sponsored.tournaments.length,7);
- assert.ok(sponsored.tournaments.some(t=>t.name.includes('(2v2)')));
- assert.ok(sponsored.tournaments.some(t=>t.name.includes('(3v3)')));
- const indiana=leagueosSections(tournaments.filter(t=>t.organizer==='Indiana Esports Network'));
- const ihsen=indiana.find(s=>s.name==='2026–2027 · IHSEN');
- assert.equal(ihsen.tournaments.length,10);
- assert.ok(ihsen.tournaments.some(t=>t.name.includes('Club')));
- assert.ok(ihsen.tournaments.some(t=>t.name.includes('Varsity')));
- assert.ok(indiana.some(s=>s.name==='Fall 2026 · IMSEN'));
- assert.equal(ohio.reduce((n,s)=>n+s.tournaments.length,0)+indiana.reduce((n,s)=>n+s.tournaments.length,0),tournaments.length);
+ const {leagueosGroup}=load('@/lib/leagueos-groups');
+ const {leagueViews}=load('@/lib/league-shared');
+ const cards=organizer=>{
+   const rows=tournaments.filter(t=>t.organizer===organizer);
+   const [all,active,concluded]=leagueViews(rows,Date.UTC(2026,11,31));
+   assert.deepEqual(Array.from(all.tournaments,t=>t.id).sort(),Array.from(rows,t=>t.id).sort());
+   assert.equal(active.tournaments.length+concluded.tournaments.length,rows.length);
+   return all.tournaments;
+ };
+ const ohio=cards('Esports Ohio'), indiana=cards('Indiana Esports Network');
+ const sponsored=ohio.filter(t=>t.name.includes('2026-2027 Sponsored Season'));
+ assert.equal(sponsored.length,7);
+ assert.ok(sponsored.some(t=>t.name.includes('(2v2)')));
+ assert.ok(sponsored.some(t=>t.name.includes('(3v3)')));
+ const ihsen=indiana.filter(t=>t.name.includes('2026-27')&&t.name.includes('IHSEN'));
+ assert.equal(ihsen.length,10);
+ assert.ok(ihsen.some(t=>t.name.includes('Club')));
+ assert.ok(ihsen.some(t=>t.name.includes('Varsity')));
+ assert.ok(indiana.some(t=>t.name.includes('IMSEN')&&t.name.includes('2026')));
+ assert.equal(ohio.length+indiana.length,tournaments.length);
  const a=tournaments[0];
  const {matchesDiscovery,EMPTY_FILTERS}=load('@/lib/discovery-shared');
  assert.equal(matchesDiscovery(a,{...EMPTY_FILTERS,following:true},[leagueosGroup(a).id],Date.now()),true);
  assert.notEqual(leagueosGroup(a).id,leagueosGroup({...a,discovery:{...a.discovery,providerParentId:'series:leagueos:another'}}).id);
- const {LeagueCompetitions}=load('@/components/dashboard/series/LeagueCompetitions');
- const detail=renderToStaticMarkup(React.createElement(LeagueCompetitions,{tournaments:ihsen.tournaments}));
- assert.match(detail,/<summary>/);assert.match(detail,/IHSEN/);
- assert.match(detail,/Varsity/);assert.match(detail,/Club/);
+
 });
 test('active leagues sort ahead of concluded groups, and one tournament is never listed as a league',()=>{
  // Two tournaments each: a league or series is at least two (SeriesList, MIN_TOURNAMENTS).

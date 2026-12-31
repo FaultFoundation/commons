@@ -1097,3 +1097,15 @@ test("the list, an organizer's tiles and the page give a tournament the same sta
     sqlite.close();
   }
 });
+
+test("entrant links survive a full tournament snapshot",async()=>{
+  const db=cenSqlite();
+  try {
+    seed(db);
+    db.exec("UPDATE ext_matches SET entrant_1_id='e:1', entrant_2_id='e:2'; UPDATE ext_standings SET entrant_id='e:1' WHERE entrant_name='Blue'");
+    const [event]=(await cenFixture(db).readExternalTournament("leagueos:l:e")).events;
+    assert.equal(event.matches[0].entrant1Id,'e:1');
+    assert.equal(event.matches[0].entrant2Id,'e:2');
+    assert.equal(event.standings.find(s=>s.entrantName==='Blue').entrantId,'e:1');
+  } finally { db.close(); }
+});

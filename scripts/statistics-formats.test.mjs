@@ -266,3 +266,19 @@ test('Challonge refreshes results while an already-seen tournament remains under
   const result = await api.runProviderSync({row:{provider:'challonge',externalId:'me',handle:'me',backfillDone:true,backfillCursor:JSON.stringify({page:1,seen:{cup:'underway'}})},challongeToken:'fixture',rosterDue:async()=>[]});
   assert.equal(result.status,'ok'); assert.equal(matchReads,1); assert.equal(result.matches[0].result,'win');
 });
+
+test('entrant keys survive renames and distinguish duplicate labels',()=>{
+  const game=(a,b,x,y,id)=>match(a,b,{entrant1Id:x,entrant2Id:y,sourceMatchId:id});
+  const one=game('Blue','Blue','e:1','e:2','1');
+  const two=game('New name','Red','e:1','e:3','2');
+  const three=game('Blue','Red','e:2','e:3','3');
+  const [group]=rr.rrGroupsFromExternal([{matches:[one,two,three]}]);
+  assert.equal(group.entrants.length,3);
+  assert.equal(rr.hasCompactRoundRobinMatrix(group),true);
+  assert.equal(group.matches[0].aId,rr.rrEntrantId('Renamed','e:1'));
+  assert.notEqual(group.matches[0].bId,rr.rrEntrantId('Blue'));
+  assert.equal(rr.rrEntrantId('bye'),null);
+  assert.equal(rr.rrEntrantId(' TBD '),null);
+  assert.equal(bracketConnectorEdges([{matches:[one]},{matches:[two]}],true).length,1);
+  assert.equal(bracketConnectorEdges([{matches:[one]},{matches:[game('Blue','Red','e:4','e:3','4')]}],true).length,0);
+});

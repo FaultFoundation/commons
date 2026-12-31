@@ -246,7 +246,7 @@ const POOL_ADVANCE_DEFAULT = 1;
  * runner-up from the highest winners-side match (the grand final / final), then
  * the rest by elimination stage (a later losers-bracket exit places higher),
  * ties shared. Null when it isn't a rankable bracket (too few matches / no
- * final). Identity is by entrant name (byes/TBD are skipped).
+ * final). Use stable entrant keys (byes/TBD are skipped).
  */
 function rankBracket(
   matches: ExternalTournamentMatch[],
@@ -254,13 +254,13 @@ function rankBracket(
   const decided = matches.filter((m) => m.winner === 1 || m.winner === 2);
   if (decided.length < 1) return null;
 
-  type Rec = { name: string; logo: string | null; losses: number[] };
-  const byName = new Map<string, Rec>();
-  const rec = (name: string, logo: string | null): Rec => {
-    let r = byName.get(name);
+  type Rec = { key: string; name: string; logo: string | null; losses: number[] };
+  const byKey = new Map<string, Rec>();
+  const rec = (key: string, name: string, logo: string | null): Rec => {
+    let r = byKey.get(key);
     if (!r) {
-      r = { name, logo, losses: [] };
-      byName.set(name, r);
+      r = { key, name, logo, losses: [] };
+      byKey.set(key, r);
     }
     if (!r.logo && logo) r.logo = logo;
     return r;
@@ -270,26 +270,31 @@ function rankBracket(
   for (const m of decided) {
     const n1 = m.entrant1Name?.trim();
     const n2 = m.entrant2Name?.trim();
-    if (!n1 || !n2 || /^tbd$/i.test(n1) || /^tbd$/i.test(n2)) continue;
+    if (!n1 || !n2) continue;
+    const a = rrEntrantId(n1, m.entrant1Id);
+    const b = rrEntrantId(n2, m.entrant2Id);
+    if (!a || !b) continue;
+    if (a === b) return null;
+    const [winner, loser] = m.winner === 1 ? [a, b] : [b, a];
     const winnerName = m.winner === 1 ? n1 : n2;
     const loserName = m.winner === 1 ? n2 : n1;
     const winnerLogo = m.winner === 1 ? m.entrant1LogoUrl : m.entrant2LogoUrl;
     const loserLogo = m.winner === 1 ? m.entrant2LogoUrl : m.entrant1LogoUrl;
-    rec(winnerName, winnerLogo);
-    rec(loserName, loserLogo).losses.push(m.roundOrder ?? 0);
+    rec(winner, winnerName, winnerLogo);
+    rec(loser, loserName, loserLogo).losses.push(m.roundOrder ?? 0);
     const ro = m.roundOrder ?? 0;
     if (ro >= 0 && (!final || ro > final.order)) {
-      final = { winner: winnerName, loser: loserName, order: ro };
+      final = { winner, loser, order: ro };
     }
   }
-  if (!final || byName.size < 2) return null;
+  if (!final || byKey.size < 2) return null;
 
   const hasLosers = decided.some((m) => (m.roundOrder ?? 0) < 0);
   const placed: DerivedStanding[] = [];
   const seen = new Set<string>();
   const push = (name: string, placement: number) => {
     if (seen.has(name)) return;
-    const r = byName.get(name);
+    const r = byKey.get(name);
     if (!r) return;
     seen.add(name);
     placed.push({ entrantName: r.name, entrantLogoUrl: r.logo, placement });
@@ -302,8 +307,8 @@ function rankBracket(
     const pool = hasLosers && losers.length ? losers : r.losses;
     return pool.reduce((max, o) => Math.max(max, Math.abs(o)), 0);
   };
-  const rest = [...byName.values()]
-    .filter((r) => !seen.has(r.name))
+  const rest = [...byKey.values()]
+    .filter((r) => !seen.has(r.key))
     .sort((a, b) => elimValue(b) - elimValue(a));
 
   let place = placed.length + 1;
@@ -315,7 +320,7 @@ function rankBracket(
       place += groupSize;
       groupSize = 0;
     }
-    push(r.name, place);
+    push(r.key, place);
     groupSize += 1;
     prev = v;
   }
@@ -437,7 +442,7 @@ function swissPlacements(events: ExternalTournamentDetail["events"]): Record<str
   const placements: Record<string, number> = {};
   for (const event of events) {
     for (const standing of event.standings) {
-      const id = rrEntrantId(standing.entrantName);
+      const id = rrEntrantId(standing.entrantName, standing.entrantId);
       if (id && standing.placement != null && placements[id] == null) placements[id] = standing.placement;
     }
   }

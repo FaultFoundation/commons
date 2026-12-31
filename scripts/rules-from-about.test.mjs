@@ -301,3 +301,21 @@ test("a list that is announced and never comes is left out", () => {
 test("what the venue sells is not a rule", () => {
   assert.equal(read(md("Venue sells food, drinks, and alcohol (Must be 21+ and have ID).")).length, 0);
 });
+
+test("everything between a rules title and the last rule is shown", () => {
+  const text = all(read(md("Best of 5 begins in Top 12\n\nSWT Ruleset\n\nFor out of region players, please refer to our connection test rules below\n\n---------------------\n\nFor out of region players wanting to enter:\n\n-Max ping within region will be frame dropping with 64 ping/8 buffer\n-Out of region players will require a connection test. If you are dropping frames with 8 buffer, you will not be allowed to enter")));
+  assert.match(text, /rules below[\s\S]*wanting to enter:[\s\S]*Max ping[\s\S]*not be allowed to enter/);
+});
+
+test("the settings after \"here are the rules\" are all shown", () => {
+  const text = all(read(md("Y'all know the rules, but I'm gonna say them again. Here are the rules.\n\nStock: 3\n\nTime: 8 Minutes\n\nStages: Frostbite 2020\n\nItems: None\n\nHazards: Off")));
+  assert.match(text, /Stock: 3[\s\S]*Time: 8[\s\S]*Frostbite[\s\S]*Hazards: Off/);
+});
+
+test("a table of results is not the scoring rules", () => {
+  assert.equal(read(md("# Scoring\n## Group 1\n| # | TEAM | WIN | LOSS | TIES | RECORD | PTS |\n| --- | --- | --- | --- | --- | --- | --- |\n| 1 | Up and Coming | 2 | 0 | 1 | 2-0-1 | 7 |\n| 2 | Gucci | 0 | 0 | 3 | 0-0-3 | 3 |")).length, 0);
+});
+
+test("a round in the plan of the day is not a rule", () => {
+  assert.equal(read(md("### ◆14:20〜16:20\nWAVE B\n### ◆16:30〜\nTOP8開始（BO5）\n### ◆〜21:00\n完全撤収")).length, 0);
+});

@@ -543,6 +543,16 @@ test("rules named in more languages, old text encodings, and what stands between
   assert.match((await readRulebook("file:https://example.org/rules")).text, /g\u00e6lder/);
 });
 
+test("a card's footer, a last rule written as a heading, a list of links and a small sign in a figure are kept", () => {
+  const { webPage } = load("@/lib/rulebooks/web-page");
+  const last = "In every case these rules do not cover, the tournament management decides alone";
+  const read = webPage(sitePage(`<h1>Rules</h1><p>${LONG}</p><div class="card"><p>Move first.</p><div class="card-footer">Then press the clock.</div></div>
+    <p>Only these mods may be installed:</p><ul><li><a href="https://a.example/x">Optifine</a></li><li><a href="https://b.example/y">Toggle Sneak</a></li></ul>
+    <figure><img src="/king.jpg" width="25" alt=""></figure><p>The king.</p><h2>${last}</h2>`), "https://example.org/rules");
+  const text = read.pictures.written(read.text);
+  for (const kept of ["Then press the clock", "Optifine", "Toggle Sneak", "king.jpg", last]) assert.ok(text.includes(kept), kept);
+});
+
 test("a small icon is dropped once its size is known", async () => {
   const png = (width, height) => { const file = Buffer.alloc(64); file.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); file.writeUInt32BE(width, 16); file.writeUInt32BE(height, 20); return file; };
   const answers = {

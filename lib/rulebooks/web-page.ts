@@ -334,8 +334,8 @@ function clear(node: Node, page: number, core: Node, inside = false, within = no
     if (name === "form" && kid.words < page / 3) return false;
     // Every message a sign-in can end with, kept in the page unseen.
     if (kid.notices! >= 3 && own(kid) < page / 2 && kid !== core && /\b(?:password|username|facebook|google)\b/i.test(startOf(kid, 3000)) && (startOf(kid, 3000).match(/\b(?:sign(?:ed)?|log(?:ged)?)[ -]?in\b|\baccounts?\b/gi)?.length ?? 0) >= 4) return false;
-    // "not-footer" says what it is not.
-    const names = `${attribute(attrs, "class") ?? ""} ${attribute(attrs, "id") ?? ""}`.replace(/(?<![\w-])[\w-]*\bnot-[\w-]+/g, "");
+    // "not-footer" says what it is not; a card's footer is the card's own.
+    const names = `${attribute(attrs, "class") ?? ""} ${attribute(attrs, "id") ?? ""}`.replace(/(?<![\w-])(?:[\w-]*\bnot-[\w-]+|(?:card|panel)-footer)/g, "");
     const speaks = within && own(kid) * 2 > kid.words;
     // A theme's top "banner" can hold the first part of the rules.
     const start = NOTE_NAME.test(names) && kid.titled && own(kid) >= 200 ? startOf(kid) : "";
@@ -403,8 +403,10 @@ function withoutMenus(node: Node, marked: boolean): void {
       // the rules give ("Starter stages"), and so is one in a marked article.
       const isList = kid.listed;
       const inText = isList && (marked || (over !== undefined && typeof over !== "string" && /^(?:h[1-6]|p)$/.test(over.name) && node.kids.slice(at + 1).some(saysSomething)));
+      // It ends the sentence above it ("one of these:").
+      const ends = over !== undefined && /:\s*$/.test(typeof over === "string" ? over : over.name === "p" ? textOf(over) : "");
       const toRules = (kid.toRules ?? 0) * 2 >= links;
-      if (links >= (/^(?:td|p)$/.test(kid.name) ? 5 : 3) && kid.words / links < 25 && !(kid.name === "p" && over && typeof over !== "string" && /^h[1-6]$/.test(over.name)) && !listsRules && !toRules && !inText) return false;
+      if (links >= (/^(?:td|p)$/.test(kid.name) ? 5 : 3) && kid.words / links < 25 && !(kid.name === "p" && over && typeof over !== "string" && /^h[1-6]$/.test(over.name)) && !listsRules && !toRules && !inText && !(isList && ends)) return false;
     }
     withoutMenus(kid, marked);
     return true;
@@ -494,15 +496,19 @@ function write(part: Node, base: string): Written {
   let backdrop = 0;
   /** Inside a box that holds room open for one picture, and no words. */
   let boxed = 0;
+  /** Inside a figure, which a page uses for a picture of the text. */
+  let figures = 0;
 
   const walk = (node: Node, style: Run, lists: number) => {
     const drawn = /(?:^|[\s"'])pointer-events-none(?:$|[\s"'])/i.test(node.attrs) || (node.name !== "picture" && attribute(node.attrs, "aria-hidden") === "true");
     const room = !node.words && /padding-(?:bottom|top)\s*:\s*\d+(?:\.\d+)?%/i.test(attribute(node.attrs, "style") ?? "");
     if (drawn) backdrop += 1;
     if (room) boxed += 1;
+    if (node.name === "figure") figures += 1;
     walkIn(node, style, lists);
     if (drawn) backdrop -= 1;
     if (room) boxed -= 1;
+    if (node.name === "figure") figures -= 1;
   };
   const walkIn = (node: Node, style: Run, lists: number) => {
     for (const kid of node.kids) {
@@ -520,7 +526,7 @@ function write(part: Node, base: string): Written {
         // An emoji drawn as a picture is the emoji.
         if (alt && alt.length <= 8 && /^\p{Extended_Pictographic}/u.test(alt)) runs.push({ ...style, text: alt });
         else if (!backdrop) {
-          const small = !style.href && (/\p{L}{3}/u.test(alt) || cell !== null || (/^(?:p|li|dd|dt)$/.test(node.name) && node.words > 0));
+          const small = !style.href && (/\p{L}{3}/u.test(alt) || cell !== null || figures > 0 || (/^(?:p|li|dd|dt)$/.test(node.name) && node.words > 0));
           if ((!style.href && heads(alt)) || !isFurniture(boxed ? attrs.replace(/position\s*:\s*absolute/i, "") : attrs, alt, style.href ?? null, series, small))
             runs.push({ text: pictures.at(sourceOf(node, attrs), base, alt, widthOf(attribute(attrs, "width"), attribute(attrs, "style")), small) });
         }
@@ -676,7 +682,7 @@ function isFurniture(attrs: string, alt: string, href: string | null, series: (k
   if (LOGO.test(spread(`${alt} ${css} ${file}`)) && !many) return true;
   // A small copy that opens the same address in full.
   if (href && path.length > 1 && href.split(/[?#]/)[0].endsWith(path)) return false;
-  return href !== null && /^https?:/i.test(href) && !/\.(?:png|jpe?g|gif|webp|avif)(?:[?#].*)?$/i.test(href);
+  return href !== null && /^https?:/i.test(href) && !/\.(?:png|jpe?g|gif|webp|avif|pdf)(?:[?#].*)?$/i.test(href);
 }
 
 /** What a page calls pictures of one kind: their classes, without numbers. */
@@ -743,7 +749,8 @@ function withoutMore(text: string, address: string): string {
   // A heading with nothing left under it says something is missing.
   // One over nothing but the logos of sponsors goes with them.
   const bare = (block: string) => /^#{1,6} [^\n]*$/.test(block) && (!hasPicture(block) || /sponsor|partner|partenaire|patrocin/i.test(block));
-  while (blocks.length > 1 && bare(blocks[blocks.length - 1].trim())) blocks.pop();
+  // One that is a whole sentence is a rule itself.
+  while (blocks.length > 1 && bare(blocks[blocks.length - 1].trim()) && weight(blocks[blocks.length - 1]) < 60) blocks.pop();
   // Titles over pictures with bare titles between them are tiles (events,
   // products), not parts of the rules; one over deeper ones is their part.
   const level = (block: string) => /^(#{1,6}) [^\n]*$/.exec(withoutPictures(block).trim())?.[1].length ?? 0;
@@ -839,11 +846,11 @@ export function untold(text: string): boolean {
 }
 
 /** The narrower words, for a list of links: "Terms" names a footer too. */
-const IS_RULES = /\brule|ruleset|pravilnik|правилник|szab[áa]ly|s[äa][äa]nn[öo]|s[äa][äa]nt[öo]|reegli|peraturan|luật thi đ[ấậ]u|y[öo]netmeli|rulebook|r[eè]gle|reglas|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regler\b|regels[æe]t|regelverk|pravidla|правила|ルール|规则|規則|규정|규칙/iu;
+const IS_RULES = /\brule|ruleset|spielordnung|sportordnung|turnierordnung|t[äa]vlingsbest[äa]mmels|pravilnik|правилник|szab[áa]ly|s[äa][äa]nn[öo]|s[äa][äa]nt[öo]|reegli|peraturan|luật thi đ[ấậ]u|y[öo]netmeli|rulebook|r[eè]gle|reglas|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regler\b|regels[æe]t|regelverk|pravidla|правила|ルール|规则|規則|규정|규칙/iu;
 
 /** Words that name rules, in the languages organizers' pages are written in. */
 const NAMES_RULES =
-  /\brule(?:s|set|sets|book|books)?\b|ruleset|laws of|propozic|propozíci|pravilnik|правилник|положення|умови турніру|y[öo]netmeli|luật thi đ[ấậ]u|điều lệ|peraturan|tata tertib|szab[áa]ly|versenykiír|s[äa][äa]nn[öo]|s[äa][äa]nt[öo]|juhend|reegli|reglament|경기 ?방법|참가 ?요강|대회 ?요강|競技会規定|要項|rulebook|code[\s_-]*of[\s_-]*conduct|\bconduct\b|polic(?:y|ies)|regulations?\b|terms|guidelines|diretrizes|directrices|richtlinien|linee guida|lignes directrices|wytyczne|handbook|by-?laws|settings|r[eè]glement|r[eè]gles|reglas|\bnormas\b|normativa|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regulamento|regler\b|reglerne|regels[æe]t|regelverk|regelbok|regels\b|s[äa]{1,2}nn[öo]t|zasady|pravidla|pravil[ao]|правила|регламент|regulament|kurallar|noteikumi|szab[áa]lyzat|taisykl[ėe]s|reeglid|κανον|κανόν|ルール|規約|規則|规则|規則|규정|규칙/iu;
+  /\brule(?:s|set|sets|book|books)?\b|rules(?![a-z])|ruleset|spielordnung|sportordnung|turnierordnung|t[äa]vlingsbest[äa]mmels|s[úu][ťt]a[žz]n[ýy] poriadok|laws of|propozic|propozíci|pravilnik|правилник|положення|умови турніру|y[öo]netmeli|luật thi đ[ấậ]u|điều lệ|peraturan|tata tertib|szab[áa]ly|versenykiír|s[äa][äa]nn[öo]|s[äa][äa]nt[öo]|juhend|reegli|reglament|경기 ?방법|참가 ?요강|대회 ?요강|競技会規定|要項|rulebook|code[\s_-]*of[\s_-]*conduct|\bconduct\b|polic(?:y|ies)|regulations?\b|terms|guidelines|diretrizes|directrices|richtlinien|linee guida|lignes directrices|wytyczne|handbook|by-?laws|settings|r[eè]glement|r[eè]gles|reglas|\bnormas\b|normativa|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regulamento|regler\b|reglerne|regels[æe]t|regelverk|regelbok|regels\b|s[äa]{1,2}nn[öo]t|zasady|pravidla|pravil[ao]|правила|регламент|regulament|kurallar|noteikumi|szab[áa]lyzat|taisykl[ėe]s|reeglid|κανον|κανόν|ルール|規約|規則|规则|規則|규정|규칙/iu;
 
 /** A page needs this much text in lines long enough to say something: a tool
     for picking stages is only names and buttons. */
@@ -934,7 +941,7 @@ export function webPage(page: string, address: string): { text: string; pictures
   const named = [title ?? "", pathOf(page, address), headings[0] ?? ""].some((name) => NAMES_RULES.test(name)) || (parts > 0 && parts * 2 >= headings.length);
   const text = unjoined(named ? fromTitle(whole, title ?? "") : rulesParts(whole));
   // An address that says "rules" can open the site's front page.
-  if (named && ![title ?? "", ...headings].some((name) => NAMES_RULES.test(name)) && (text.match(TOPICS)?.length ?? 0) * 400 < Math.min(text.length, 4000)) return null;
+  if (named && ![title ?? "", ...headings].some((name) => NAMES_RULES.test(name)) && (text.match(TOPICS)?.length ?? 0) * 800 < Math.min(text.length, 4000)) return null;
   // Marks typed for another program, never drawn as headings by this page.
   if (text.split("\n").some((line) => (line.match(/\S\s+\\?#{2,4} \S/g)?.length ?? 0) >= 3)) return null;
   const prose = text.split("\n").reduce((sum, line) => {

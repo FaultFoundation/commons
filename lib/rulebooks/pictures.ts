@@ -189,7 +189,10 @@ export class Pictures {
         if (drawn && !isIcon(...(picture.width && picture.width < drawn[0] ? ([picture.width, (picture.width * drawn[1]) / drawn[0]] as const) : drawn))) continue;
         const size = bytes && sizeOf(bytes);
         // A drawing with next to nothing in its file is an empty box.
-        if (picture.address?.startsWith("https://docs.google.com/drawings/") && bytes && size && bytes.length * 70 < size[0] * size[1]) continue;
+        if (picture.address?.startsWith("https://docs.google.com/drawings/") && bytes && size && bytes.length * 70 < size[0] * size[1]) {
+          picture.gone = true;
+          continue;
+        }
         if (!bytes || !pictureType(bytes) || (size && (picture.small ? Math.min(...size) < 12 : isIcon(...size)))) {
           picture.named = bytes !== null && !size;
           picture.gone = true;

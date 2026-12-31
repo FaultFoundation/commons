@@ -7,16 +7,22 @@ export type MarkupEvent =
   | { type: "close"; name: string }
   | { type: "text"; text: string };
 
-/** Where a tag that starts at `from` ends: the first ">" outside quotes.
-    -1 when it never does. */
+/** Where a tag that starts at `from` ends: the first ">" outside a quoted
+    value. A quote opens a value only after "=", as in a browser, so one typed
+    by mistake (`href="/a""`) does not take the rest of the page with it.
+    -1 when the tag never ends. */
 function tagEnd(source: string, from: number): number {
+  let value = false;
   for (let i = from; i < source.length; i += 1) {
     const ch = source[i];
     if (ch === ">") return i;
-    if (ch === '"' || ch === "'") {
-      i = source.indexOf(ch, i + 1);
-      if (i < 0) return -1;
-    }
+    if (value && (ch === '"' || ch === "'")) {
+      const close = source.indexOf(ch, i + 1);
+      if (close < 0) return source.indexOf(">", i);
+      i = close;
+      value = false;
+    } else if (ch === "=") value = true;
+    else if (!/\s/.test(ch)) value = false;
   }
   return -1;
 }
@@ -75,17 +81,21 @@ export function attribute(attrs: string, name: string): string | null {
   return match ? decode(match[1] ?? match[2] ?? match[3] ?? "") : null;
 }
 
+/** The named letters and signs from 160 to 255, in their order. */
+const LATIN =
+  "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml";
+
 const NAMED: Record<string, string> = {
-  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", hellip: "…",
-  bull: "•", middot: "·", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", copy: "©", reg: "®",
-  trade: "™", times: "×", deg: "°", eacute: "é", egrave: "è", agrave: "à", ccedil: "ç", ecirc: "ê",
-  uuml: "ü", ouml: "ö", auml: "ä", szlig: "ß", ntilde: "ñ", oacute: "ó", iacute: "í", aacute: "á",
-  uacute: "ú", iexcl: "¡", iquest: "¿", rarr: "→", larr: "←", ge: "≥", le: "≤", euro: "€", pound: "£",
+  ...Object.fromEntries(LATIN.split(" ").map((name, i) => [name, String.fromCharCode(160 + i)])),
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", ndash: "–", mdash: "—", hellip: "…", bull: "•", shy: "",
+  lsquo: "‘", rsquo: "’", sbquo: "‚", ldquo: "“", rdquo: "”", bdquo: "„", lsaquo: "‹", rsaquo: "›", trade: "™", OElig: "Œ", oelig: "œ",
+  Scaron: "Š", scaron: "š", rarr: "→", larr: "←", uarr: "↑", darr: "↓", harr: "↔", ge: "≥", le: "≤", ne: "≠", minus: "−", euro: "€",
+  ensp: " ", emsp: " ", thinsp: " ", zwnj: "", zwj: "\u200d", check: "✓", star: "☆", starf: "★", infin: "∞",
 };
 
 export function decode(text: string): string {
   return text
-    .replace(/&(?:#(x[0-9a-f]{1,6}|\d{1,7})|([a-z]{2,6}));/gi, (whole, code: string | undefined, name: string | undefined) => {
+    .replace(/&(?:#(x[0-9a-f]{1,6}|\d{1,7})|([a-z][a-z0-9]{1,7}));/gi, (whole, code: string | undefined, name: string | undefined) => {
       if (name) return NAMED[name] ?? whole;
       const point = /^x/i.test(code!) ? parseInt(code!.slice(1), 16) : parseInt(code!, 10);
       return point >= 9 && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff) ? String.fromCodePoint(point) : "";

@@ -24,12 +24,18 @@ const MAX_HEAD = 64 * 1024;
 class Bytes {
   private held = new Uint8Array();
   private ended = false;
-  constructor(private readonly reader: ReadableStreamDefaultReader<Uint8Array>) {}
+  constructor(
+    private readonly reader: ReadableStreamDefaultReader<Uint8Array>,
+    private readonly signal: AbortSignal,
+  ) {}
 
   private async more(): Promise<boolean> {
     if (this.ended) return false;
     const { done, value } = await this.reader.read();
     if (done) {
+      // Our own time limit closes the connection too, and that is not the end
+      // of the page: half of the rules must not pass for all of them.
+      if (this.signal.aborted) throw new Error("the site took too long");
       this.ended = true;
       return false;
     }
@@ -66,6 +72,7 @@ async function* bodyOf(bytes: Bytes, headers: Headers): AsyncGenerator<Uint8Arra
   const chunked = /\bchunked\b/i.test(headers.get("transfer-encoding") ?? "");
   const length = headers.get("content-length");
   if (!chunked) {
+    if (length !== null && !/^\d+$/.test(length)) throw new Error("the site's answer could not be read");
     let left = length === null ? Infinity : Number(length);
     while (left > 0) {
       const part = await bytes.some(left);
@@ -105,7 +112,7 @@ export async function directFetch(address: string, headers: Record<string, strin
     const writer = socket.writable.getWriter();
     await writer.write(new TextEncoder().encode(request));
     writer.releaseLock();
-    const bytes = new Bytes(socket.readable.getReader());
+    const bytes = new Bytes(socket.readable.getReader(), signal);
     const status = Number(/^HTTP\/1\.[01] (\d{3})\b/.exec(await bytes.line())?.[1]);
     if (!(status >= 200 && status <= 599)) throw new Error("the site's answer could not be read");
     const answer = new Headers();

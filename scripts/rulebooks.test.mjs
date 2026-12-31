@@ -449,9 +449,32 @@ test("a page that is not rules, or only buttons and names, stays a link", () => 
   assert.equal(rulesOf(`<div id="root"></div><script src="/app.js"></script>`), null);
 });
 
+test("a page's own words are kept whatever its boxes are called", () => {
+  const { text } = rulesOf(`<div class="wrap"><div class="social-share"><a href="/x">Share</a></div><div class="banner"><p>Donate to keep this site alive.</p></div><div class="content"><h1>Rules</h1><p>${LONG}</p>
+    <h2 id="match-comments">Match comments</h2><p>${PROSE}</p><div class="alert"><p>Cheating means a ban.</p></div><p>See <a href="/a"">the map list</a>.</p><p>&sect;1 M&uuml;ssen &Auml;nderungen</p>
+    <h2>Game rulebooks</h2><ul><li><a href="https://a.example/1">Chess</a></li><li><a href="https://a.example/2">Go</a></li><li><a href="https://a.example/3">Shogi</a></li></ul>
+    <div class="product-promo"><p>Our drink</p><a href="/drink">Learn more</a></div></div><p>© 2026 Example. All rights reserved.</p></div>`);
+  for (const kept of [/^## Match comments$/m, /Cheating means a ban/, /the map list/, /§1 Müssen Änderungen/, /- \[Shogi\]/]) assert.match(text, kept);
+  assert.doesNotMatch(text, /Share|Donate|drink|2026/);
+});
+
+test("boxes are read in the order they are placed in, each under its tab's name", () => {
+  const page = `<html><head><title>Rules</title><style>[id="b"]{margin:0;grid-area:2 / 1 / 3 / 2;}[id="a"]{grid-area:1 / 1 / 2 / 2;}</style></head><body><div class="grid"><div id="b"><p>${LONG}</p></div><div id="a"><h2>Chess</h2></div></div>
+    <div role="tablist"><div role="tab" aria-controls="t1">Go</div><div role="tab" aria-controls="t2">Shogi</div></div><div id="t1"><p>Black starts.</p></div><div id="t2" hidden><p>${PROSE}</p><h2>Shogi</h2></div></body></html>`;
+  const { text } = load("@/lib/rulebooks/web-page").webPage(page, "https://example.org/rules");
+  assert.match(text, /^## Chess\n\nPlayers must/);
+  assert.match(text, /## Go\n\nBlack starts\.\n\n## Shogi\n\nPlayers must[^#]*$/);
+});
+
+test("a page of news with one part about rules, or with titles nowhere near their text, stays a link", () => {
+  const { webPage } = load("@/lib/rulebooks/web-page");
+  assert.equal(webPage(sitePage(`<h1>Our weekend</h1><p>${LONG}</p><h2>Tickets</h2><p>${PROSE}</p><h2>Hours</h2><p>${PROSE}</p><h2>House rules</h2><p>Be kind.</p>`, "Expo"), "https://example.org/expo"), null);
+  assert.equal(rulesOf(`<p>${LONG}</p>${"<h2>Game</h2>".repeat(12)}<p>${LONG}</p>`), null);
+});
+
 test("a hostile page ends quickly", () => {
   const { webPage } = load("@/lib/rulebooks/web-page");
-  for (const body of ["<div>".repeat(150_000), "<ul><li>".repeat(60_000), "<table><tr><td>".repeat(50_000), "<script>".repeat(200_000), "<a href='#'>x</a>".repeat(100_000), "<".repeat(1_000_000), "<b".repeat(400_000)]) {
+  for (const body of ["<div>".repeat(150_000), "<ul><li>".repeat(60_000), "<table><tr><td>".repeat(50_000), "<script>".repeat(200_000), "<a href='#'>x</a>".repeat(100_000), "<".repeat(1_000_000), "<b".repeat(400_000), `<table>${"<tr><td rowspan=9999 colspan=20>x</td></tr>".repeat(20_000)}</table>`, "<ul><li>x".repeat(60_000), "<a b=".repeat(300_000), "#a{".repeat(400_000)]) {
     const started = performance.now();
     try {
       webPage(sitePage(body + PROSE), "https://example.org/rules");
@@ -483,6 +506,15 @@ test("a direct connection reads counted, chunked and open-ended answers, and ref
   assert.equal((await ask("HTTP/1.1 302 Found\r\nLocation: /b\r\nContent-Length: 0\r\n\r\n")).headers.get("location"), "/b");
   await assert.rejects(ask("nonsense\r\n\r\n"));
   await assert.rejects(async () => (await ask("HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\nrules")).text());
+  await assert.rejects(ask("HTTP/1.1 200 OK\r\nContent-Length: many\r\n\r\nrules").then((answer) => answer.text()));
+  // Our time limit ends a page that stalls, and half a page is not a page.
+  const stalled = () => {
+    let end;
+    return { readable: new ReadableStream({ start(c) { end = c; c.enqueue(new TextEncoder().encode("HTTP/1.1 200 OK\r\n\r\nhalf of the rules")); } }), writable: new WritableStream(), close: async () => end.close() };
+  };
+  const limit = new AbortController();
+  setTimeout(() => limit.abort(), 100);
+  await assert.rejects(directFetch("https://example.org/", {}, limit.signal, stalled).then((answer) => answer.text()));
   await assert.rejects(directFetch("http://example.org/", {}, signal, socketFor("")));
 });
 

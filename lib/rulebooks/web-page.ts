@@ -10,7 +10,7 @@ import { runsToMarkdown, tableToMarkdown, tidy, type Run } from "@/lib/rulebooks
 // rest, or that is not about rules, gives nothing and stays a link: wrong
 // text under "Rules" is worse than a link.
 
-type Node = { name: string; attrs: string; kids: (Node | string)[]; words: number; linked: number };
+type Node = { name: string; attrs: string; kids: (Node | string)[]; words: number; linked: number; titled?: boolean };
 
 const DROPPED = /<(script|style|noscript|template|svg|iframe|select|textarea|object|canvas|audio|video)\b/gi;
 const VOID = new Set(["br", "img", "hr", "meta", "link", "input", "col", "wbr", "source", "area", "base", "embed", "param", "track"]);
@@ -92,6 +92,57 @@ function parse(source: string): Node {
   return root;
 }
 
+/** Which row of its box each element is placed in, by the page's own styling.
+    Page builders store boxes in the order they were made and place them with
+    a grid, so a title can come after the text it is drawn over. */
+function placedRows(page: string): Map<string, number> {
+  const rows = new Map<string, number>();
+  for (const rule of page.matchAll(/(?:\[id="([\w-]{1,80})"\]|#([\w-]{1,80}))\s?\{([^{}]{0,1000})\}/g)) {
+    const id = rule[1] ?? rule[2];
+    const row = /(?:^|;)\s*grid-(?:area|row|row-start)\s*:\s*(\d{1,4})\b/.exec(rule[3])?.[1];
+    if (row && !rows.has(id)) rows.set(id, Number(row));
+  }
+  return rows;
+}
+
+/** Puts placed elements in the order they are seen in. */
+function inOrder(node: Node, rows: Map<string, number>): void {
+  let last = 0;
+  const keyed = node.kids.map((kid) => {
+    if (typeof kid !== "string") {
+      inOrder(kid, rows);
+      last = rows.get(attribute(kid.attrs, "id") ?? "") ?? last;
+    }
+    return { kid, row: last };
+  });
+  node.kids = keyed.sort((a, b) => a.row - b.row).map(({ kid }) => kid);
+}
+
+/** Puts each tab's name over the part it opens: the row of tabs itself is a
+    menu and goes, and with it the only thing saying which game a part is for. */
+function nameTabs(body: Node): void {
+  const names = new Map<string, string>();
+  for (const tab of find(body, (node) => /^tab$/i.test(attribute(node.attrs, "role") ?? ""))) {
+    const opens = attribute(tab.attrs, "aria-controls");
+    const name = textOf(tab).replace(/\s+/g, " ").trim();
+    if (opens && name && name.length <= 80) names.set(opens, name);
+  }
+  if (!names.size) return;
+  const visit = (node: Node) => {
+    for (const kid of node.kids) if (typeof kid !== "string") visit(kid);
+    const name = names.get(attribute(node.attrs, "id") ?? "");
+    if (!name) return;
+    // Folded until its tab is opened, and as much the page's text as the rest.
+    node.attrs = node.attrs.replace(/(^|\s)hidden(?=\s|=|$)/i, "$1data-folded").replace(/display\s*:\s*none/i, "");
+    const same = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase() === name.toLowerCase();
+    if (textOf(node).replace(/\s+/g, " ").trim().toLowerCase().startsWith(name.toLowerCase())) return;
+    // The name again further down is a picture's caption, not a new part.
+    for (const heading of find(node, (inner) => /^h[1-6]$/.test(inner.name))) if (same(textOf(heading))) heading.kids = [];
+    node.kids.unshift({ name: "h2", attrs: "", kids: [name], words: 0, linked: 0 });
+  };
+  visit(body);
+}
+
 /** Letters and digits, so scripts written without spaces weigh the same. */
 const weight = (text: string) => text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
 
@@ -99,6 +150,7 @@ const weight = (text: string) => text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
 function measure(node: Node, inLink = false): void {
   node.words = 0;
   node.linked = 0;
+  node.titled = false;
   const link = inLink || node.name === "a" || node.name === "button";
   for (const kid of node.kids) {
     if (typeof kid === "string") {
@@ -109,6 +161,7 @@ function measure(node: Node, inLink = false): void {
       measure(kid, link);
       node.words += kid.words;
       node.linked += kid.linked;
+      if (kid.titled || (/^h[1-3]$/.test(kid.name) && kid.words > 0)) node.titled = true;
     }
   }
 }
@@ -119,14 +172,26 @@ const FURNITURE_ROLE = /^(?:navigation|banner|contentinfo|search|dialog|alertdia
 /** Class and id words that name page furniture. Whole words of a name only:
     "has-sidebar" on the page's own box would take everything with it, so the
     size of the element decides too (below). */
-const FURNITURE_NAME =
-  /(?:^|[\s_-])(?:nav|navbar|navigation|menu|breadcrumbs?|footer|sidebar|cookies?|consent|gdpr|newsletter|popup|modal|share|sharing|social|related|comments?|skip|toc|sr-only|visually-hidden|screen-reader-text|editsection|noprint|printfooter|catlinks|jump-link|jump-to-nav|siteSub|alert|announcement|banner|pagination|advert|ads)(?:$|[\s_-])/i;
+const named = (words: string) => new RegExp(`(?:^|[\\s_-])(?:${words})(?:$|[\\s_-])`, "i");
+const FURNITURE_NAME = named(
+  "nav|navbar|navigation|breadcrumbs?|footer|cookies?|consent|gdpr|newsletter|popup|modal|skip|toc|sr-only|visually-hidden|screen-reader-text|noprint|jump-link|pagination|advert|ads|promo|sponsored|siteSub",
+);
+/** Words that name furniture around the text and a part of it inside: a note
+    boxed as an "alert", a rule about "social" conduct or match "comments". */
+const MAYBE_NAME = named("menu|sidebar|share|sharing|social|related|comments?|alert|announcement|banner|editsection|printfooter|catlinks");
 
-/** Takes the page's furniture out. `page` is how much text the page has. */
-function clear(node: Node, page: number, inside: boolean): void {
+/** Takes the page's furniture out. `page` is how much text the page has;
+    `core` is
+    the smallest box that holds most of it. */
+function clear(node: Node, page: number, core: Node, inside = false, within = node === core): void {
   node.kids = node.kids.filter((kid) => {
     if (typeof kid === "string") return true;
     const { name, attrs } = kid;
+    // A heading's id is made of its own words ("match-comments").
+    if (/^h[1-6]$/.test(name)) {
+      clear(kid, page, core, inside, within);
+      return true;
+    }
     if (name === "nav" || name === "footer" || name === "dialog" || name === "label") return false;
     // An aside in the text is a box of it ("At a glance"); others are menus.
     if (name === "aside" && !(inside && own(kid) >= 60)) return false;
@@ -142,12 +207,14 @@ function clear(node: Node, page: number, inside: boolean): void {
     if (FURNITURE_ROLE.test(attribute(attrs, "role") ?? "")) return false;
     if (name === "form" && kid.words < page / 3) return false;
     const names = `${attribute(attrs, "class") ?? ""} ${attribute(attrs, "id") ?? ""}`;
-    if (kid.words < page / 3 && FURNITURE_NAME.test(names)) return false;
+    const speaks = within && own(kid) * 2 > kid.words;
+    if (kid.words < page / 3 && (FURNITURE_NAME.test(names) || (MAYBE_NAME.test(names) && !speaks))) return false;
     // What is folded away until a click is still the page's text, but only a
     // stretch of it: a hidden line or a hidden menu is not.
     const hidden = /(?:^|\s)hidden(?:\s|=|$)/i.test(attrs) || /display\s*:\s*none/i.test(attribute(attrs, "style") ?? "");
-    if (hidden && own(kid) < 200) return false;
-    clear(kid, page, inside || name === "main" || name === "article");
+    const parts = hidden && within && find(kid, (inner) => /^(?:p|li|h[1-6]|td)$/.test(inner.name)).length > 0;
+    if (hidden && own(kid) < (parts ? 25 : 200)) return false;
+    clear(kid, page, core, inside || name === "main" || name === "article", within || kid === core);
     return true;
   });
 }
@@ -161,6 +228,8 @@ function find(node: Node, test: (node: Node) => boolean, out: Node[] = []): Node
   return out;
 }
 
+const textOf = (node: Node): string => node.kids.map((kid) => (typeof kid === "string" ? kid : textOf(kid))).join("");
+
 const isMain = (node: Node) => node.name === "main" || /^main$/i.test(attribute(node.attrs, "role") ?? "");
 const isArticle = (node: Node) => node.name === "article" || /articleBody/i.test(attribute(node.attrs, "itemprop") ?? "");
 
@@ -168,6 +237,7 @@ const isArticle = (node: Node) => node.name === "article" || /articleBody/i.test
 function saysSomething(node: Node | string): boolean {
   if (typeof node === "string") return weight(node) >= 25;
   if (/^h[1-4]$/.test(node.name)) return node.words > 0;
+  if (node.titled) return true;
   return own(node) >= 25 && (node.kids.some(saysSomething) || !node.kids.some((kid) => typeof kid !== "string" && BLOCK.has(kid.name)));
 }
 
@@ -187,11 +257,14 @@ function mainPart(body: Node): Node {
 
 /** Takes out boxes that are nothing but links: a menu nobody marked as one. */
 function withoutMenus(node: Node): void {
-  node.kids = node.kids.filter((kid) => {
+  node.kids = node.kids.filter((kid, at) => {
     if (typeof kid === "string") return true;
     if (/^(?:ul|ol|div|section)$/.test(kid.name) && kid.words > 0 && own(kid) <= kid.words * 0.1) {
       const links = find(kid, (inner) => inner.name === "a").filter((link) => link.words > 0);
-      if (links.length >= 3 && kid.words / links.length < 25) return false;
+      const over = node.kids.slice(0, at).filter((other) => typeof other !== "string" || other.trim()).pop();
+      const listsRules = over && typeof over !== "string" && /^h[1-6]$/.test(over.name) && IS_RULES.test(textOf(over));
+      const toRules = links.filter((link) => IS_RULES.test(attribute(link.attrs, "href") ?? "")).length * 2 >= links.length;
+      if (links.length >= 3 && kid.words / links.length < 25 && !listsRules && !toRules) return false;
     }
     withoutMenus(kid);
     return true;
@@ -214,10 +287,22 @@ function marker(style: string | undefined, n: number): string {
   return `- ${/[AI]/.test(style) ? mark.toUpperCase() : mark}.`;
 }
 
+const whole = (text: string | null, otherwise: number): number => (text && /^\s*-?\d{1,6}\s*$/.test(text) ? Number(text) : otherwise);
+
+/** Lists deeper than this are drawn at this depth. */
+const MAX_LISTS = 8;
+/** Written text stops here; a page this long is a trick, not rules. */
+const MAX_WRITTEN = 1_500_000;
+
 type Written = { text: string; pictures: number };
 
 function write(part: Node, base: string): Written {
   const out: string[] = [];
+  /** How much is written, table cells counted each time they are repeated. */
+  let size = 0;
+  const grow = (by: number) => {
+    if ((size += by) > MAX_WRITTEN) throw new Error("too_large");
+  };
   let runs: Run[] = [];
   let heading = 0;
   /** The mark of the item being written, then spaces of its width. */
@@ -234,6 +319,7 @@ function write(part: Node, base: string): Written {
       .trim();
     runs = [];
     if (!line) return;
+    grow(line.length + (item?.length ?? 0) * line.split("\n").length);
     if (cell) cell.push(item?.trim() ? `• ${line}` : line);
     else if (item !== null) out.push(item + line.replace(/\n/g, `\n${" ".repeat(item.length)}`));
     else if (heading) out.push("", `${"#".repeat(heading)} ${line.replace(/\n/g, " ")}`, "");
@@ -298,7 +384,7 @@ function write(part: Node, base: string): Written {
         heading = before;
       } else if (name === "ul" || name === "ol") {
         const type = attribute(attrs, "type") ?? /list-style(?:-type)?:\s*([a-z-]+)/i.exec(css)?.[1] ?? "";
-        let n = Number(attribute(attrs, "start") ?? 1) - 1;
+        let n = whole(attribute(attrs, "start"), 1) - 1;
         const outer = item;
         for (const entry of kid.kids) {
           if (typeof entry === "string") continue;
@@ -306,8 +392,8 @@ function write(part: Node, base: string): Written {
             walk({ ...kid, kids: [entry] }, style, lists + 1);
             continue;
           }
-          n = attribute(entry.attrs, "value") ? Number(attribute(entry.attrs, "value")) : n + 1;
-          item = `${"    ".repeat(lists)}${name === "ol" ? marker(LETTERED[type], n) : "-"} `;
+          n = whole(attribute(entry.attrs, "value"), n + 1);
+          item = `${"    ".repeat(Math.min(lists, MAX_LISTS))}${name === "ol" ? marker(LETTERED[type], n) : "-"} `;
           walk(entry, style, lists + 1);
           flush();
         }
@@ -343,6 +429,7 @@ function write(part: Node, base: string): Written {
       const above = () => {
         for (let at = down[line.length]; at?.rows > 0; at = down[line.length]) {
           at.rows -= 1;
+          grow(at.text.length + 4);
           line.push(at.text);
         }
       };
@@ -355,6 +442,7 @@ function write(part: Node, base: string): Written {
         const text = cell.join(" ");
         const span = Math.min(Number(attribute(c.attrs, "colspan") ?? 1) || 1, 20);
         const deep = Math.min(Number(attribute(c.attrs, "rowspan") ?? 1) || 1, rows.length);
+        grow(span * 4);
         for (let i = 0; i < span; i += 1) {
           down[line.length] = { text: i ? "" : text, rows: deep - 1 };
           line.push(i ? "" : text);
@@ -374,11 +462,15 @@ function write(part: Node, base: string): Written {
   return { text: tidy(out.join("\n")), pictures };
 }
 
-/** The text without a "more from us" end: two or more lines in a row that are
-    each only a link to the same site, and the headings over them. */
+/** The text without a "more from us" end (two or more lines in a row that are
+    each only a link to the same site, and the headings over them), and without
+    the owner's line some pages carry at the top or the bottom. */
 function withoutMore(text: string, address: string): string {
   const host = new URL(address).host;
   const blocks = text.split("\n\n");
+  const owners = (block: string | undefined) => block !== undefined && block.length < 200 && /^\W*(?:©|\(c\)|copyright\b)/i.test(block);
+  while (owners(blocks[0])) blocks.shift();
+  while (owners(blocks[blocks.length - 1])) blocks.pop();
   let end = blocks.length;
   let links = 0;
   while (end > 0) {
@@ -387,8 +479,25 @@ function withoutMore(text: string, address: string): string {
     else if (!(links && /^#{1,6} [^\n]*$/.test(blocks[end - 1].trim()))) break;
     end -= 1;
   }
-  return links >= 2 ? blocks.slice(0, end).join("\n\n") : text;
+  if (links >= 2) blocks.length = end;
+  // A heading with nothing left under it says something is missing.
+  while (blocks.length > 1 && /^#{1,6} [^\n]*$/.test(blocks[blocks.length - 1].trim())) blocks.pop();
+  return blocks.join("\n\n");
 }
+
+/** Pages built by dragging boxes around keep them in any order, and only the
+    styling puts a title over its text. When many headings have nothing under
+    them, the text would be shown under the wrong titles. */
+function outOfOrder(text: string): boolean {
+  const blocks = text.split("\n\n");
+  const level = (block: string | undefined) => /^(#{1,6}) /.exec(block ?? "")?.[1].length ?? 0;
+  const headings = blocks.filter((block) => level(block)).length;
+  const bare = blocks.filter((block, i) => level(block) && level(blocks[i + 1]) && level(blocks[i + 1]) <= level(block)).length;
+  return bare >= 8 && bare * 3 >= headings;
+}
+
+/** The narrower words, for a list of links: "Terms" names a footer too. */
+const IS_RULES = /\brule|ruleset|rulebook|r[eè]gle|reglas|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|ルール|规则|規則|규정|규칙/iu;
 
 /** Words that name rules, in the languages organizers' pages are written in. */
 const NAMES_RULES =
@@ -403,8 +512,16 @@ export function webPage(page: string, address: string): { text: string; pictures
   const title = decode(/<title[^>]*>([^<]*)<\/title>/i.exec(page)?.[1] ?? "").replace(/\s+/g, " ").trim() || null;
   const from = /<body\b/i.exec(page)?.index ?? 0;
   const body = parse(withoutCode(page.slice(from)));
+  const rows = placedRows(page);
+  if (rows.size) inOrder(body, rows);
+  nameTabs(body);
   measure(body);
-  clear(body, body.words, false);
+  let core = body;
+  for (let next: Node | undefined = body; next; ) {
+    core = next;
+    next = core.kids.find((kid): kid is Node => typeof kid !== "string" && !/^(?:p|h[1-6]|ul|ol|li|dl|dd|blockquote|pre|a|span|b|strong|font)$/.test(kid.name) && own(kid) >= own(body) * 0.6);
+  }
+  clear(body, body.words, core);
   measure(body);
   const part = mainPart(body);
   if (!isMain(part) && !isArticle(part)) {
@@ -426,6 +543,10 @@ export function webPage(page: string, address: string): { text: string; pictures
     }
   })();
   const headings = text.match(/^#{1,6} .*$/gm) ?? [];
-  if (![title ?? "", path.replace(/[-_/]+/g, " "), ...headings].some((name) => NAMES_RULES.test(name))) return null;
+  // The page itself is named for rules, or most of its parts are. One such
+  // part on a page of news, tickets and schedules does not make it rules.
+  const parts = headings.filter((name) => NAMES_RULES.test(name)).length;
+  if (![title ?? "", path.replace(/[-_/]+/g, " "), headings[0] ?? ""].some((name) => NAMES_RULES.test(name)) && !(parts && parts * 2 >= headings.length)) return null;
+  if (!rows.size && outOfOrder(text)) return null;
   return { text, pictures, title };
 }

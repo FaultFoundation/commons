@@ -529,6 +529,18 @@ test("the text starts at its title, and a forum's own lines after a post go", ()
   assert.match(rulesOf(`<p>You must be 18 or older.</p><h1>League rules</h1><p>${LONG}</p><p>${LONG}</p>`).text, /^You must be 18/);
 });
 
+test("a site's own articles, partners and sign-in messages are not rules", () => {
+  const long = `<h1>League rules</h1><p>${LONG}</p><p>${LONG}</p>`;
+  const more = (n) => `<h3><a href="/a${n}">Rules of season ${n}</a></h3><p><a href="/a${n}">Read more</a></p>`;
+  assert.match(rulesOf(`${long}<h2>See also</h2>${more(1)}${more(2)}`).text, /other side\.$/);
+  assert.match(rulesOf(`${long}<h2>Our partners</h2><p>Acme, Bolt</p>`).text, /other side\.$/);
+  assert.match(rulesOf(`${long}<h2>Sponsors</h2><p>A team must not wear a betting logo.</p>`).text, /betting logo\.$/);
+  const said = (text) => `<div class="feedback error">${text}</div>`;
+  assert.match(rulesOf(`${long}<div>${said("You are now signed in with your account.")}${said("No account was found.")}${said("Admins cannot sign in here.")}</div>`).text, /other side\.$/);
+  // A list of each game's rules is a part of the page.
+  assert.match(rulesOf(`${long}<h2>Rules per game</h2><p><a href="/chess">Chess rules</a></p><p><a href="/go">Go rules</a></p>`).text, /Go rules\]\([^)]*\)$/);
+});
+
 test("a rules address that opens some other page stays a link", () => {
   const { webPage } = load("@/lib/rulebooks/web-page");
   const calm = "Our club has met every week since the spring of 2004 and welcomes new faces from all over the region. ".repeat(6);

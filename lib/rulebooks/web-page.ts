@@ -10,7 +10,9 @@ import { runsToMarkdown, tableToMarkdown, tidy, type Run } from "@/lib/rulebooks
 // rest, or that is not about rules, gives nothing and stays a link: wrong
 // text under "Rules" is worse than a link.
 
-type Node = { name: string; attrs: string; kids: (Node | string)[]; words: number; linked: number; titled?: boolean; tabled?: boolean; named?: boolean; links?: number; toRules?: number; listed?: boolean; accounts?: number };
+type Node = { name: string; attrs: string; kids: (Node | string)[]; words: number; linked: number; titled?: boolean; tabled?: boolean; named?: boolean; links?: number; toRules?: number; listed?: boolean; /** Boxes named as messages ("error", "feedback"), here and below. */
+  notices?: number;
+  accounts?: number };
 
 const DROPPED = /<(script|style|noscript|template|svg|iframe|select|textarea|object|canvas|audio|video)\b/gi;
 const VOID = new Set(["br", "img", "hr", "meta", "link", "input", "col", "wbr", "source", "area", "base", "embed", "param", "track"]);
@@ -245,6 +247,7 @@ function measure(node: Node, inLink = false): void {
   node.tabled = node.name === "table";
   node.named = false;
   node.links = node.toRules = node.accounts = 0;
+  node.notices = /(?:^|\s)(?:error|feedback|warning)(?:\s|$)/i.test(attribute(node.attrs, "class") ?? "") ? 1 : 0;
   node.listed = node.name === "li";
   const link = inLink || node.name === "a" || node.name === "button";
   for (const kid of node.kids) {
@@ -254,6 +257,7 @@ function measure(node: Node, inLink = false): void {
       if (link) node.linked += n;
     } else {
       measure(kid, link);
+      node.notices += kid.notices ?? 0;
       node.words += kid.words;
       node.linked += kid.linked;
       if (kid.titled || (/^h[1-3]$/.test(kid.name) && kid.words > 0)) node.titled = true;
@@ -327,6 +331,8 @@ function clear(node: Node, page: number, core: Node, inside = false, within = no
     // A column of the site's accounts and counters beside the text.
     if (!within && (kid.accounts ?? 0) >= 3 && own(kid) < page / 10 && !RULES_TOPIC.test(startOf(kid, 2000))) return false;
     if (name === "form" && kid.words < page / 3) return false;
+    // Every message a sign-in can end with, kept in the page unseen.
+    if (kid.notices! >= 3 && own(kid) < page / 2 && kid !== core && (startOf(kid, 3000).match(/\b(?:sign(?:ed)?|log(?:ged)?)[ -]?in\b|\baccounts?\b/gi)?.length ?? 0) >= 4) return false;
     const names = `${attribute(attrs, "class") ?? ""} ${attribute(attrs, "id") ?? ""}`;
     const speaks = within && own(kid) * 2 > kid.words;
     if (kid.words < page / 3 && (FURNITURE_NAME.test(names) || (MAYBE_NAME.test(names) && !speaks) || (NOTE_NAME.test(names) && !speaks && !(state.after && own(kid) >= 60 && own(kid) * 2 > kid.words)))) return false;
@@ -623,24 +629,30 @@ function withoutMore(text: string, address: string): string {
     else if (!(links && /^#{1,6} [^\n]*$/.test(blocks[end - 1].trim()))) break;
     end -= 1;
   }
-  // A list of the rules of each game is no menu.
-  if (links >= 2 && !blocks.slice(end).some((block) => IS_RULES.test(block))) blocks.length = end;
+  // A list of the rules of each game is no menu, unless it is the site's
+  // other articles, each with its "read more".
+  if (links >= 2 && (blocks.slice(end).some((block) => READ_MORE.test(block)) || !blocks.slice(end).some((block) => IS_RULES.test(block)))) blocks.length = end;
   postEnd(blocks);
   // A heading with nothing left under it says something is missing.
   while (blocks.length > 1 && /^#{1,6} [^\n]*$/.test(blocks[blocks.length - 1].trim())) blocks.pop();
   return blocks.join("\n\n");
 }
 
+const READ_MORE = /^\**\[(?:read (?:more|article|on)|continue reading|weiterlesen|mehr lesen|lire la suite|leer más|seguir leyendo|leia mais|leggi tutto|czytaj (?:więcej|dalej)|lees meer|læs mere|les mer|läs mer|читать далее)\W*\]\(/iu;
 /** A page's way to sign in or to answer a post. */
 const SIGN_IN = /^\**\[(?:[^\]\\]|\\.)*\]\(https?:\/\/[^\s)]*\/(?:login|log-in|signin|sign-in|posting|reply)\b[^\s)]*\)\**$/i;
-const MORE = /^\W*(?:similar topics|related (?:posts|articles)|you (?:may|might) also like|sujets similaires|articles similaires|temas similares|entradas relacionadas|artículos relacionados|ähnliche (?:themen|beiträge)|verwandte beiträge|tópicos semelhantes|posts relacionados|argomenti simili|articoli correlati|podobne tematy|powiązane|похожие темы)[\s*:]*$/iu;
+const MORE = /^\W*(?:similar topics|related (?:posts|articles)|you (?:may|might) also like|sujets similaires|articles similaires|temas similares|entradas relacionadas|artículos relacionados|ähnliche (?:themen|beiträge)|verwandte beiträge|tópicos semelhantes|posts relacionados|argomenti simili|articoli correlati|podobne tematy|powiązane|похожие темы|(?:our |nuestros |nossos |unsere |nos |i nostri )?(?:partners|partner|sponsors|sponsoren|patrocinadores|partenaires))[\s*:]*$/iu;
 
 /** What forums and blogs put under each post: "similar topics", more posts,
     what a visitor may do. */
 function postEnd(blocks: string[]): void {
   const from = Math.max(1, Math.floor(blocks.length * 0.4));
   let at = blocks.findIndex((block, i) => i >= from && MORE.test(block.trim().split("\n")[0]));
-  if (at < 1 || blocks.slice(at).join("").length >= blocks.join("").length * 0.3 || blocks.slice(at).some((block) => NUMBERED.test(block))) return;
+  if (at < 1) return;
+  const read = (part: string[]) => part.join("\n").replace(/\]\([^)\s]*\)/g, "]");
+  const tail = read(blocks.slice(at));
+  // "Sponsors" over something a rule would say is a part of the rules.
+  if (tail.length >= read(blocks).length * 0.3 || blocks.slice(at).some((block) => NUMBERED.test(block)) || (/sponsor|partner|partenaire|patrocin/i.test(blocks[at].split("\n")[0]) && RULES_TOPIC.test(tail.replace(/\[(?:[^\]\\]|\\.)*\]/g, "")))) return;
   while (at > 1 && SIGN_IN.test(blocks[at - 1].trim())) at -= 1;
   blocks.length = at;
 }
@@ -649,10 +661,12 @@ function postEnd(blocks: string[]): void {
     accounts, a menu. Any other words there may be a rule and stay. */
 function fromTitle(text: string, title: string): string {
   const blocks = text.split("\n\n");
-  const at = blocks.findIndex((block) => {
+  let at = blocks.findIndex((block) => {
     const name = /^#{1,2} (.*)$/.exec(block.trim())?.[1].replace(/\\(.)/g, "$1").trim();
     return name !== undefined && (NAMES_RULES.test(name) || (name.length >= 8 && plain(title).includes(plain(name))));
   });
+  // A page's one main heading is its title, whatever it says.
+  if (at < 0 && blocks.filter((block) => /^# /.test(block)).length === 1) at = blocks.findIndex((block) => /^# /.test(block));
   if (at < 1 || blocks.slice(0, at).join("").length * 4 > text.length) return text;
   const links = (block: string) => {
     const rest = weight(block.replace(/\[(?:[^\]\\]|\\.)*\]\([^)]*\)/g, ""));

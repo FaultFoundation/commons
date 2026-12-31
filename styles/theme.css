@@ -4448,7 +4448,7 @@ span.ff-pager__btn {
 .ff-tcard__count { flex: none; }
 
 /* Tile chrome: the banner carries the status pill (top-right), positioned
-   absolutely over the brand gradient / banner image. The source + game marks
+   absolutely over the default art / banner image. The source + game marks
    live in the bottom-right corner cluster (.ff-tcard__corner), not the banner. */
 .ff-tcard__banner {
   position: relative;

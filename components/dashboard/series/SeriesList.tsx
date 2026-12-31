@@ -404,7 +404,7 @@ export function SeriesList({
 }
 
 /** A series card: the tournament tile shell (first tournament's banner, else the
-    swatch), the platform/game marks in the usual corner, and a stage line +
+    default art), the platform/game marks in the usual corner, and a stage line +
     progress bar at the foot. */
 function SeriesCard({ group: g }: { group: SeriesGroup }) {
   const shownGames = g.games.slice(0, MAX_GAME_MARKS);

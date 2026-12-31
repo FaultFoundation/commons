@@ -102,14 +102,16 @@ scraper moved it, a public schedule entry's two links, and the session-less refr
 match rules in order with repeats left out, a rulebook, the read on a
 cen-sql from before the match rules column, each bubble's title, and which
 texts open folded; rules links and rules pictures from the page's own text:
-the pictures bubble, both through the outbound rules, a link the platform
+typed rules, the pictures bubble, both through the outbound rules, a link the platform
 already gives left out, "asked" by platform, and a tournament's first read,
 an organizer's edit and the links taken away), `rules-links` (the reader
 itself on the shapes stored About text has: a link by its own words or its
 line's, an address under a "Ruleset:" line, a picture by its caption, its
 box title or a lone row title, and what it must leave: forms, waivers,
 sign-ups, chat and video sites, "format" links, hidden HTML comments,
-uncaptioned pictures, and every rule written out as text), `markdown` (the Markdown renderer on the shapes stored
+uncaptioned pictures, and every rule written out as text), `rules-from-about` (the reader of typed rules: a titled
+box copied whole, which sections count as titled, a rules title over something
+else, stage lists, other languages, a FACEIT description), `markdown` (the Markdown renderer on the shapes stored
 rules text has: a list under the line that introduces it, lists nested by
 tabs and spaces, tables with a heading row or a heading column, a table
 pasted as HTML, stars that are not italics, a 76 KB rulebook's render
@@ -1841,8 +1843,8 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   platform's rules field, and that text is already stored (`about_layout`,
   else `description`). Nothing is written to the database and no AI is
   involved: it is plain matching, so a new tournament has it from its first
-  read and an organizer's edit shows after the next refresh. It takes two
-  things, each of which says what it is in its own words:
+  read and an organizer's edit shows after the next refresh. It takes three
+  things:
   - **a link whose own text, or whose own line, names rules** (rules,
     ruleset, rulebook, stage list, code of conduct, and the same in the
     pages' other languages), as a card in a "Linked Rules" bubble
@@ -1868,21 +1870,47 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     bubble, `RuleSection.kind` `page` ("Rules" when it is the only set,
     else "Rules Pictures"). An uncaptioned picture is left, even under a
     rules heading.
-  - **Rules written out as text on the page are NOT read, on purpose.**
-    Telling a rules passage from the text around it was built and measured
-    over nine hand-labeled rounds (2026-12-27): about 9 pages in 100 showed
-    something that is not rules, each from a new cause, which is under the
-    owner's bar ("We really shouldn't be pushing anything that isn't near
-    100%"). Links and captioned pictures were measured as a set on about 160
-    pages that showed something, with none clearly wrong. Do not widen this
-    reader to passages without a new measurement that meets the bar. The
-    About section still shows the whole page.
-  - What it shows on about 12 in 100 start.gg pages and 4 in 100 FACEIT
-    descriptions is what it finds; a miss shows nothing, which is the safe
-    side.
+  - **Rules typed out as text on the page** ([lib/rules-from-about.ts](lib/rules-from-about.ts),
+    pure and import-free; since 2026-12-30), under the organizer's own
+    headings in the same `page` bubble ("Rules" when it is the only set,
+    else "Rules on the Tournament Page"). **Only a section the organizer
+    titled as rules is shown** (`titled`: the box, row, heading or label
+    says rules in its own words), and it is **copied whole**, so prizes, fees
+    or times inside it show too (owner: "I'd copy it as a whole").
+    The sections right below it in the same box (its stage list, its
+    counterpicks) come with it. Checked 2026-12-30 on 300 random start.gg
+    pages it had not been tested on: 6 wrong, four of them a section that
+    lost its last lines.
+    **Not shown yet: rules with no title, and sections titled "Format",
+    "Stages" and the like.** The reader finds them, and `pageRules` leaves
+    out everything without `titled`. About 5 in 100 of them are wrong: half a
+    sentence, a list without its start, talk beside a rule. Counts by hand,
+    each round on start.gg pages whose text was unlike any used before:
+
+    | Version | Pages | Showed rules | Wrong |
+    | --- | --- | --- | --- |
+    | 62 | 616 | 273 | 9 |
+    | 63 | 400 | 172 | 9 |
+    | 64 | 526 | 213 | 7 |
+    | 66 | 500 | 223 | 7 |
+    | 67 | 559 | 236 | about 10 |
+    | 69 | 550 | 228 | 9 |
+    | 70 | 475 | 224 | 7 |
+
+    Each round's mistakes were fixed and the next round had new ones, so more
+    patterns alone have not brought it down. **The bar for showing more**
+    (owner: "We really shouldn't be pushing anything that isn't near 100%"):
+    a new sample of unseen pages at least 95% right at 95% confidence (0
+    wrong in 59, 1 in 93, 8 in 300), and nothing built for one organizer.
+    On FACEIT too few descriptions hold rules to prove a rate.
+    A passage the platform's rules field already holds is not shown twice.
+    Pictures inside a passage follow the caption rule above: one uncaptioned
+    picture under a "Ruleset" title in the test pages was an event banner.
+    The About section still shows the whole page.
+  - A miss shows nothing, which is the safe side.
 - **An empty Rules tab never says that no rules were posted.** The rules
   fields being empty does not mean the organizer has none: many write them
-  out on the page, which this site does not read as rules (above). A start.gg
+  out on the page in a way the reader above leaves. A start.gg
   or LeagueOS tournament that was asked (`rulesWereAsked`: `details_json` is
   stored, and the rules fields come in that same read) says "No rules to show
   here. Any the organizer posted are on the start.gg page", with the link. A

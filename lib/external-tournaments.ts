@@ -40,6 +40,7 @@ import {
   outboundLink,
 } from "@/lib/outbound-links";
 import { discordSupplement } from "@/lib/discord-tournaments";
+import { plainWords, rulesFromAbout } from "@/lib/rules-from-about";
 import { rulebooksVersion, savedRulebooks } from "@/lib/rulebooks/store";
 import { ruleDocuments, withSavedRules, type RuleDocument } from "@/lib/rulebooks/tournament-rules";
 import { documentAddress, ruleLinksFromAbout } from "@/lib/rules-links";
@@ -1620,18 +1621,20 @@ export type RuleSection = {
   title: string | null;
   text: string;
   /** Set when `text` is a linked document's (lib/rulebooks/): where the
-      document is, how many of its pictures are not here, and, only when the
-      last check could not read it, when the text last matched it. */
+      document is and how many of its pictures are not here. */
   document?: { url: string; pictures: number };
-  /** For `page`: the pictures the organizer captioned as rules on the
-      tournament's own page, each under its caption. `text` is then the
-      captions together (for search). */
+  /** For `page`: the rules the organizer wrote on the tournament's own page
+      and the pictures captioned as rules there, each under its heading.
+      `text` is then the headings and texts together (for search). */
   parts?: RulePart[];
 };
 
-/** One captioned rules picture from the tournament's own page. */
+/** One passage of typed rules, or one captioned rules picture, from the
+    tournament's own page. */
 export type RulePart = {
   heading: string | null;
+  /** The passage as the organizer wrote it (markdown). */
+  text?: string;
   pictures: { url: string; link: string | null }[];
 };
 
@@ -1639,14 +1642,27 @@ export type RulePart = {
     the other end: a Google Doc, a PDF, a Drive file or another page. */
 export type RuleLink = { url: string; label: string; kind: "gdoc" | "pdf" | "drive" | "page" };
 
+/** Heading marks inside a list item or a quote ("- ### Battlefield"): the
+    renderer has no headings there, so the marks would show as typed. */
+const NESTED_HEADING_MARKS = /^([ \t]*(?:>[ \t]*)*(?:(?:[-*+•]|\d+[.)])[ \t]+)?)(?<=[>\-*+•.)][ \t]*)#{1,6}[ \t]+(?=\S)/gm;
+
+/** A picture written inside a passage, linked or not. */
+const INLINE_PICTURE = /\[?!\[[^\]]*\]\([^)]*\)(?:\]\([^)]*\))?|<img\b[^>]*>/gi;
+
 /**
- * The rules links and rules pictures an organizer put on the tournament's
- * own page (start.gg's Details page, a FACEIT or LeagueOS description),
- * beside what the platform's rules fields hold: read from the stored page
- * text by `ruleLinksFromAbout`, with no request to anyone. Pictures become
- * one `page` section, each under its caption; links come back apart, for
- * cards. Rules written out as text on the page are not read (see
- * lib/rules-links.ts for why).
+ * The typed rules, rules links and rules pictures an organizer put on the
+ * tournament's own page (start.gg's Details page, a FACEIT or LeagueOS
+ * description), beside what the platform's rules fields hold: read from the
+ * stored page text by `rulesFromAbout` (text) and `ruleLinksFromAbout`
+ * (links and pictures), with no request to anyone. Text and pictures become
+ * one `page` section, each under its own heading; links come back apart, for
+ * cards.
+ *
+ * - Typed rules are shown only from a section the organizer titled as rules,
+ *   and that section is copied whole, with what follows it in the same box.
+ * - Typed rules the platform's rules fields already hold are left out.
+ * - A picture is shown only when its own caption names rules, whatever
+ *   heading it sits under.
  *
  * - A link the platform's rules field already is (a rules field that is only
  *   that address) is left out.
@@ -1663,11 +1679,28 @@ export function pageRules(
 ): { sections: RuleSection[]; links: RuleLink[] } {
   const found = ruleLinksFromAbout(layout, description);
   const heldAddresses = new Set(platform.filter((section) => /^https?:\/\/\S+$/.test(section.text.trim())).map((section) => documentAddress(section.text.trim())));
+  const shown = platform.map((section) => plainWords(section.text));
   const parts: RulePart[] = [];
+  const partOf = new Map<string, RulePart>();
+  for (const passage of rulesFromAbout(layout, description).sections) {
+    // Only what the organizer titled as rules (lib/rules-from-about.ts).
+    if (!passage.titled) continue;
+    // Pictures inside the passage follow the same rule as the rest: only a
+    // captioned one is shown, under the passage and once.
+    const text = passage.text.replace(INLINE_PICTURE, "").replace(NESTED_HEADING_MARKS, "$1").replace(/\n{3,}/g, "\n\n").trim();
+    const words = plainWords(text);
+    if (!words || shown.some((held) => held.includes(words))) continue;
+    const part: RulePart = { heading: passage.heading || null, text, pictures: [] };
+    parts.push(part);
+    for (const picture of found.pictures) if (passage.text.includes(picture.url)) partOf.set(picture.url, part);
+    for (const picture of passage.pictures) partOf.set(picture.url, part);
+  }
   for (const picture of found.pictures) {
     const url = outboundImage(picture.url);
     if (!url) continue;
-    parts.push({ heading: picture.label || null, pictures: [{ url, link: picture.link ? outboundLink(picture.link) : null }] });
+    const part = partOf.get(picture.url);
+    if (part) part.pictures.push({ url, link: picture.link ? outboundLink(picture.link) : null });
+    else parts.push({ heading: picture.label || null, pictures: [{ url, link: picture.link ? outboundLink(picture.link) : null }] });
   }
   const links: RuleLink[] = [];
   for (const link of found.links) {
@@ -1676,7 +1709,7 @@ export function pageRules(
     links.push({ url, label: link.label, kind: link.kind });
   }
   const sections: RuleSection[] = parts.length
-    ? [{ kind: "page", title: null, text: parts.map((part) => part.heading ?? "").filter(Boolean).join("\n\n"), parts }]
+    ? [{ kind: "page", title: null, text: parts.flatMap((part) => [part.heading, part.text]).filter(Boolean).join("\n\n"), parts }]
     : [];
   return { sections, links };
 }

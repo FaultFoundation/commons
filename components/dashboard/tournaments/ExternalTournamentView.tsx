@@ -1171,7 +1171,7 @@ export function ExternalTournamentView({
   const rules =
     ruleSections.length > 0 ? (
       // A bubble for each set: the tournament's, an event's, an event's match
-      // rules, a rulebook, then the pictures the organizer captioned as rules
+      // rules, a rulebook, then what the organizer wrote or captioned as rules
       // on the tournament's own page. A long one opens folded
       // (RulesFold), so every set is on the first screen. A set that is only
       // an address is shown as a link, like a description that is one.
@@ -1188,12 +1188,13 @@ export function ExternalTournamentView({
               style={{ "--ff-fit": fitScale(title) } as CSSProperties}
             >
               {parts ? (
-                <RulesFold long={parts.length > 1} source={rulesSource}>
+                <RulesFold long={parts.some((part) => part.text) ? rulesTextIsLong(section.text) || parts.some((part) => part.pictures.length > 0) : parts.length > 1} source={rulesSource}>
                   {parts.map((part, partIndex) => (
                     <section key={partIndex} className="ff-rules__part">
                       {part.heading && !(parts.length === 1 && part.heading.toLowerCase() === title.toLowerCase()) ? (
                         <h3 className="ff-rules__parttitle" title={part.heading}>{part.heading}</h3>
                       ) : null}
+                      {part.text ? <Markdown source={part.text} /> : null}
                       {part.pictures.map((picture) => (
                         <a
                           key={picture.url}
@@ -1250,8 +1251,8 @@ export function ExternalTournamentView({
           </p>
         ) : tournament.rulesAsked ? (
           // Asked, and nothing came back (rulesWereAsked). Never "no rules
-          // posted": the organizer may have written them out on the page, and
-          // only links and captioned pictures are read from there.
+          // posted": the organizer may have written them out on the page in a
+          // way the readers leave (pageRules).
           <p className="ff-auth__hint">
             No rules to show here.
             {tournament.url ? (

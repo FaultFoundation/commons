@@ -230,6 +230,7 @@ export type RuleSectionView = {
   kind: "tournament" | "event" | "match" | "rulebook" | "page" | "document";
   title: string | null;
   text: string;
+  parts?: readonly { text?: string }[];
 };
 
 /**
@@ -240,9 +241,12 @@ export type RuleSectionView = {
  * keeps the name its league gave it.
  */
 export function ruleSectionTitle(section: RuleSectionView, all: readonly RuleSectionView[]): string {
-  // Pictures the organizer captioned as rules on the tournament's own page,
+  // Rules the organizer wrote or pictured on the tournament's own page,
   // beside the platform's rules fields: alone they are simply the rules.
-  if (section.kind === "page") return all.length === 1 ? "Rules" : "Rules Pictures";
+  if (section.kind === "page") {
+    if (all.length === 1) return "Rules";
+    return section.parts?.some((part) => part.text) ? "Rules on the Tournament Page" : "Rules Pictures";
+  }
   // A linked document goes by the words of its link.
   if (section.kind === "document") return section.title ?? "Rules";
   if (section.kind === "rulebook") return section.title ?? (all.length === 1 ? "Rules" : "Rulebook");

@@ -763,9 +763,12 @@ test("rules pictures from the page have their own title, and alone they are simp
   const titles = (all) => all.map((section) => ruleSectionTitle(section, all));
   eq(titles([page]), ["Rules"]);
   eq(titles([own, page]), ["Tournament Rules", "Rules Pictures"]);
+  const typed = { ...page, parts: [{ heading: "Ruleset", text: "3 stocks", pictures: [] }] };
+  eq(titles([typed]), ["Rules"]);
+  eq(titles([own, typed]), ["Tournament Rules", "Rules on the Tournament Page"]);
 });
 
-test("rules links and rules pictures from the tournament's own page: through the outbound rules, a link the platform already gives left out, text never taken", () => {
+test("rules links and rules pictures from the tournament's own page: through the outbound rules, a link the platform already gives left out, typed rules beside them", () => {
   const { pageRules } = pureLib;
   const layout = [
     {
@@ -779,16 +782,33 @@ test("rules links and rules pictures from the tournament's own page: through the
     },
   ];
   const { sections, links } = pageRules(layout, null, []);
-  // One bubble of pictures, each under its caption; the passages of text are not read.
-  eq(sections.map((section) => [section.kind, section.parts.map((part) => part.heading)]), [["page", ["Stage List", "Stage list for Melee"]]]);
-  eq(sections[0].parts[1].pictures, [{ url: "https://images.start.gg/images/x.png", link: null }]);
-  assert.doesNotMatch(sections[0].text, /3 stock|respectful/);
+  // One bubble: the typed rules under their own headings, then the pictures
+  // captioned as rules. The sponsors' picture is not one.
+  const [page] = sections;
+  assert.equal(sections.length, 1);
+  assert.equal(page.kind, "page");
+  const ruleset = page.parts.find((part) => part.heading === "Ruleset");
+  assert.match(ruleset.text, /3 stock, 7 minutes, hazards off/);
+  const pictures = page.parts.flatMap((part) => part.pictures.map((picture) => picture.url));
+  eq([...pictures].sort(), ["https://i.imgur.com/stages.png", "https://images.start.gg/images/x.png"]);
+  assert.match(page.text, /3 stock/);
+  // A picture inside the typed rules is drawn once, under them.
+  assert.doesNotMatch(ruleset.text, /!\[/);
+  // Rules the platform's own field already holds are not shown a second time.
+  const twice = pageRules(layout, null, [{ kind: "tournament", title: null, text: "Ruleset: 3 stock, 7 minutes, hazards off. Have fun." }]);
+  assert.ok(!twice.sections[0].parts.some((part) => /3 stock/.test(part.text ?? "")));
+  // Heading marks inside a list are not printed; a real heading keeps its own.
+  const marked = pageRules([{ title: null, columns: [[{ type: "md", content: "# Ruleset\n3 stocks, 7 minutes\n\n## Starters\n- ### Battlefield\n1. ## Smashville\n> ### No items" }]] }], null, []);
+  const markedText = marked.sections[0].text;
+  assert.match(markedText, /^- Battlefield\n1\. Smashville$/m);
+  // An uncaptioned picture under a rules title is not shown: it can be a banner.
+  eq(pageRules([{ title: null, columns: [[{ type: "md", content: "# Ruleset" }, { type: "img", url: "https://images.start.gg/images/z.png", caption: null, link: null }]] }], null, []).sections, []);
   // The blocked site's link is not a card; the Google Doc is.
   eq(links, [{ url: "https://docs.google.com/document/d/1abc/edit", label: "rulebook", kind: "gdoc" }]);
   // The platform's rules field is that same document: not shown twice.
   eq(pageRules(layout, null, [{ kind: "tournament", title: null, text: "https://docs.google.com/document/d/1abc/edit?usp=sharing" }]).links, []);
   // Nothing on the page: nothing added.
-  eq(pageRules([{ title: null, columns: [[{ type: "md", content: "See you Friday!\n\n# Format\nDouble elimination." }]] }], null, []), { sections: [], links: [] });
+  eq(pageRules([{ title: null, columns: [[{ type: "md", content: "See you Friday!\n\n# Venue\nDoors open at 5pm." }]] }], null, []), { sections: [], links: [] });
   // A FACEIT or LeagueOS description is the page.
   eq(pageRules([], "Rulebook: https://docs.google.com/document/d/1xyz/edit", []).links, [{ url: "https://docs.google.com/document/d/1xyz/edit", label: "Rulebook", kind: "gdoc" }]);
 });
@@ -825,7 +845,7 @@ test("a new tournament's rules links and pictures show on its first read, follow
       layout("# Ruleset\n4 stocks, 8 minutes, items off.\n\n![Stagelist](https://i.imgur.com/week1.png)\n\n# Rules doc\n[Full ruleset](https://docs.google.com/document/d/1abc/edit)"),
     );
     detail = await f.readExternalTournament("startgg:9:g1");
-    eq(detail.rules.map((section) => [section.kind, section.parts.map((part) => [part.heading, part.pictures.map((picture) => picture.url)])]), [["page", [["Stagelist", ["https://i.imgur.com/week1.png"]]]]]);
+    eq(detail.rules.map((section) => [section.kind, section.parts.map((part) => [part.heading, part.pictures.map((picture) => picture.url)])]), [["page", [["Ruleset", ["https://i.imgur.com/week1.png"]]]]]);
     eq(plain(detail.ruleLinks), [{ url: "https://docs.google.com/document/d/1abc/edit", label: "Full ruleset", kind: "gdoc" }]);
     assert.equal(detail.rulesAsked, true);
     // The organizer edits the page; the next refresh stores the new text and
@@ -846,10 +866,11 @@ test("a new tournament's rules links and pictures show on its first read, follow
     detail = await f.readExternalTournament("startgg:9:g1");
     eq(plain(detail.aboutLayout), [{ title: "Welcome", titleFrom: "box", columns: [[{ type: "md", content: "Come play every Friday.", title: "Welcome" }, { type: "img", url: "https://images.start.gg/images/s.png", caption: null, link: null, title: "Ruleset" }]] }]);
     eq(detail.rules.map((section) => section.parts.map((part) => part.heading)), [["Ruleset"]]);
-    // FACEIT: its description is read, and it is never "asked".
-    sqlite.prepare("UPDATE ext_tournaments SET details_json = ?, description = ? WHERE id = 'faceit:f'").run(JSON.stringify({ id: "f" }), "**Format**\n\n* Single Elimination\n\n[Rulebook](https://docs.google.com/document/d/1fff/edit)");
+    // FACEIT: its description is read, only what is titled as rules, and it
+    // is never "asked".
+    sqlite.prepare("UPDATE ext_tournaments SET details_json = ?, description = ? WHERE id = 'faceit:f'").run(JSON.stringify({ id: "f" }), "**Format**\n\n* 32 teams\n\n**Rules**\n\n* Single Elimination, best of 3\n* Late teams are disqualified\n\n[Rulebook](https://docs.google.com/document/d/1fff/edit)");
     detail = await f.readExternalTournament("faceit:f");
-    eq([plain(detail.rules), detail.ruleLinks.map((link) => link.label), detail.rulesAsked], [[], ["Rulebook"], false]);
+    eq([detail.rules.map((section) => section.text), detail.ruleLinks.map((link) => link.label), detail.rulesAsked], [["Rules\n\n* Single Elimination, best of 3\n* Late teams are disqualified"], ["Rulebook"], false]);
   } finally {
     sqlite.close();
   }

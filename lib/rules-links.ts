@@ -19,9 +19,7 @@
 //     in "[Rules](a) | [Schedule](b)" only the first is rules;
 //   - a picture whose own caption (or, alone in its box, the box's title)
 //     names rules, a ruleset or a stage or map list.
-// Rules written out as text on the page are NOT read here: telling a rules
-// passage from the text around it was measured at about 9 pages in 100 with
-// something that is not rules, which is under the bar.
+// Rules written out as text are lib/rules-from-about.ts's.
 //
 // Pure and import-free (like lib/outbound-links.ts): the page and
 // scripts/rules-links.test.mjs both run it. The caller checks every address

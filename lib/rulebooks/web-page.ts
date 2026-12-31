@@ -644,7 +644,7 @@ function fromTitle(text: string, title: string): string {
   });
   if (at < 1) return text;
   const above = blocks.slice(0, at);
-  if (above.join("").length * 4 > text.length || above.some((block) => NAMES_RULES.test(block) || RULES_TOPIC.test(block) || weight(block.replace(/\[(?:[^\]\\]|\\.)*\]\([^)]*\)/g, "")) >= 150)) return text;
+  if (above.join("").length * 4 > text.length || above.some((block) => NUMBERED.test(block) || NAMES_RULES.test(block) || RULES_TOPIC.test(block) || weight(block.replace(/\[(?:[^\]\\]|\\.)*\]\([^)]*\)/g, "")) >= 150)) return text;
   return blocks.slice(at).join("\n\n");
 }
 
@@ -749,14 +749,14 @@ export function webPage(page: string, address: string): { text: string; pictures
   withoutMenus(part, isMain(part) || isArticle(part));
   measure(part);
   const { text: all, pictures } = write(part, address);
-  const whole = fromTitle(withoutMore(all, address), title ?? "");
+  const whole = withoutMore(all, address);
   const headings = whole.match(/^#{1,6} .*$/gm) ?? [];
   // The page itself is named for rules, or at least half its parts are. Of a
   // page about more than that (news, tickets, schedules), only the parts that
   // say they are rules are taken, and only when no others look like rules.
   const parts = headings.filter((name) => NAMES_RULES.test(name)).length;
   const named = [title ?? "", pathOf(page, address), headings[0] ?? ""].some((name) => NAMES_RULES.test(name)) || (parts > 0 && parts * 2 >= headings.length);
-  const text = named ? whole : rulesParts(whole);
+  const text = named ? fromTitle(whole, title ?? "") : rulesParts(whole);
   // An address that says "rules" can open the site's front page.
   if (named && ![title ?? "", ...headings].some((name) => NAMES_RULES.test(name)) && (text.match(TOPICS)?.length ?? 0) * 400 < Math.min(text.length, 4000)) return null;
   // Marks typed for another program, never drawn as headings by this page.

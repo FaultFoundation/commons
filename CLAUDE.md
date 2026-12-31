@@ -2013,9 +2013,11 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     site will not give is left out; one past the size limits loads from its own
     address through `outboundImage`. **Pictures of the site and not of the
     rules are left out** (`isFurniture`, web-page.ts): adverts, buttons,
-    avatars, icons by their real size, and logos unless they are among a row of
-    game titles. Google's markdown lacks some of a document's pictures, so
-    those are taken from its web page and put in after the same words.
+    avatars, backdrops, icons by their real size unless they are named or stand
+    beside a rule (a penalty's sign, a flag), and logos unless they are among a
+    row of game titles. Google's markdown lacks some of a document's pictures, so
+    those are taken from its web page and put in after the same words, at about
+    the same place. When Google is too slow for that, the next visit reads again.
     While a page is read a picture is one mark in the text, so the trimming
     rules see words only. A link straight to a picture shows the picture.
     A PDF's pictures are not read.

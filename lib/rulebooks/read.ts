@@ -26,7 +26,8 @@ const TIMEOUT_MS = 12_000;
 const PICTURES_MS = 10_000;
 /** How long Google may take over a document's web page: only the pictures its
     markdown lacks come from there. */
-const PAGE_MS = 8_000;
+const PAGE_MS = 14_000;
+const MAX_DOC_PAGE = 24_000_000;
 const MAX_BYTES = 10 * 1024 * 1024;
 /** A Google Doc with its pictures written out in letters. Largest seen: 7.9 MB. */
 const MAX_DOC = 16 * 1024 * 1024;
@@ -111,7 +112,7 @@ async function pictureAt(address: string, most: number, signal: AbortSignal): Pr
   let url = address;
   for (let hop = 0; hop <= 3; hop += 1) {
     if (!outboundHost(url) || !outboundLink(url) || INSIDE.test(new URL(url).hostname)) return null;
-    const headers = { "User-Agent": "Mozilla/5.0 (compatible; RulesReader/1.0)", Accept: "image/png,image/jpeg,image/webp,image/gif" };
+    const headers = { "User-Agent": "Mozilla/5.0 (compatible; RulesReader/1.0)", Accept: "image/png,image/jpeg,image/webp,image/gif,*/*;q=0.1" };
     let response: Response;
     try {
       response = await fetch(url, { redirect: "manual", signal, headers });
@@ -255,6 +256,7 @@ export async function readRulebook(
     let title = fileName(response);
     let made: { text: string; pictures: Pictures } | null = null;
     const alone = new Pictures();
+    let partial = false;
     // A link straight to a picture: the picture is the rules.
     const only = alone.inside(bytes) || (kind === "file" && /^image\//i.test(type) ? alone.at(url, url) : "");
     if (only) {
@@ -273,11 +275,16 @@ export async function readRulebook(
     } else if (kind === "gdoc" && !/^\s*<(?:!doctype|html)/i.test(head)) {
       made = googleMarkdown(new TextDecoder().decode(bytes).replace(/[\ufdd0-\ufdef]/g, ""));
       try {
-        const page = await fetch(url.replace("format=md", "format=html"), { signal: AbortSignal.any([signal, AbortSignal.timeout(PAGE_MS)]) });
-        if (page.ok) made.text = withMissingPictures(made.text, made.pictures, new TextDecoder().decode(await bytesOf(page, MAX_DOC, true)));
-        else await page.body?.cancel();
-      } catch {
-        // The text and the pictures it came with, then.
+        const page = await fetch(url.replace("format=md", "format=html"), { signal: AbortSignal.timeout(PAGE_MS) });
+        if (page.ok) made.text = withMissingPictures(made.text, made.pictures, new TextDecoder().decode(await bytesOf(page, MAX_DOC_PAGE)));
+        else {
+          await page.body?.cancel();
+          partial = page.status !== 404;
+        }
+      } catch (error) {
+        // The text and the pictures it came with, then; the next visit asks
+        // again, unless the page is simply too large.
+        partial = !(error instanceof Error && /too_large/.test(`${error.message} ${(error as { reason?: string }).reason ?? ""}`));
       }
     } else if (kind === "gpub") {
       const page = publishedDoc(new TextDecoder().decode(bytes));
@@ -309,7 +316,7 @@ export async function readRulebook(
     if (made.text !== before && untold(made.text)) throw new ReadFailure("not_document");
     if (!/[\p{L}\ufdd0]/u.test(made.text)) throw new ReadFailure("no_text");
     const { text, files } = await made.pictures.kept(made.text);
-    return { status: "text", title, text, files, pictures: made.pictures.count, fingerprint, etag: response.headers.get("etag") };
+    return { status: "text", title, text, files, pictures: made.pictures.count, fingerprint: partial ? `${fingerprint}?` : fingerprint, etag: partial ? null : response.headers.get("etag") };
   } catch (error) {
     if (error instanceof ReadFailure) return { status: "failed", reason: error.reason };
     if (error instanceof Error && error.message === "too_large") return { status: "failed", reason: "too_large" };

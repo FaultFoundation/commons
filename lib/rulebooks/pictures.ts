@@ -21,7 +21,7 @@ const EDGE = "\ufdd0";
 const DIGIT = 0xfdd1;
 const MARK = /\ufdd0([\ufdd1-\ufde0]+)\ufdd0/g;
 
-const MAX_PICTURES = 300;
+export const MAX_PICTURES = 300;
 const MAX_PICTURE = 6 * 1024 * 1024;
 const MAX_ALL = 24 * 1024 * 1024;
 /** Copies made at the same time, and in all for one document. */
@@ -32,7 +32,7 @@ const FULL_WIDTH = 640;
 
 export type PictureFile = { key: string; type: string; bytes: Uint8Array<ArrayBuffer> };
 
-type Picture = { alt: string; width: number | null; address: string | null; bytes: Uint8Array<ArrayBuffer> | null; gone?: boolean };
+type Picture = { alt: string; width: number | null; address: string | null; bytes: Uint8Array<ArrayBuffer> | null; gone?: boolean; small?: boolean; named?: boolean };
 
 /** The kind of picture the bytes themselves say they are. Only these are
     ever kept: they are served from our own address, and a drawing file (SVG)
@@ -84,14 +84,15 @@ export class Pictures {
   }
 
   /** A picture on the web, by its address. Answers with its mark, or nothing
-      for one that cannot be shown. `width` is how wide the page draws it. */
-  at(address: string | null | undefined, base: string, alt = "", width: number | null = null): string {
+      for one that cannot be shown. `width` is how wide the page draws it, and
+      `small` that it says something at any size (a flag beside its meaning). */
+  at(address: string | null | undefined, base: string, alt = "", width: number | null = null, small = false): string {
     if (!address?.trim()) return "";
     try {
       const url = new URL(address.trim(), base);
       if (url.protocol !== "https:" && url.protocol !== "http:") return "";
       url.hash = "";
-      return this.add({ alt, width, address: url.href.replace(/[()|\s]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`), bytes: null });
+      return this.add({ alt, width, address: url.href.replace(/[()|\s]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`), bytes: null, small });
     } catch {
       return "";
     }
@@ -99,6 +100,9 @@ export class Pictures {
 
   /** A picture that is inside the document. */
   inside(bytes: Uint8Array<ArrayBuffer> | null | undefined, alt = "", width: number | null = null): string {
+    // A picture a few dots high is a drawn line.
+    const size = bytes && sizeOf(bytes);
+    if (size && Math.min(...size) < 6) return "";
     if (!bytes || bytes.length > MAX_PICTURE || this.size + bytes.length > MAX_ALL || !pictureType(bytes)) return "";
     this.size += bytes.length;
     return this.add({ alt, width, address: null, bytes });
@@ -116,6 +120,13 @@ export class Pictures {
   private markOf(index: number): string {
     const digits = index.toString(16);
     return `${EDGE}${[...digits].map((digit) => String.fromCharCode(DIGIT + parseInt(digit, 16))).join("")}${EDGE}`;
+  }
+
+  /** Width over height of the picture behind a mark, when it is known. */
+  shapeOf(mark: string): number | null {
+    const bytes = this.all.find((_, i) => this.markOf(i) === mark)?.bytes;
+    const size = bytes ? sizeOf(bytes) : null;
+    return size && size[1] ? size[0] / size[1] : null;
   }
 
   private write(text: string, addressOf: (picture: Picture) => string | null): string {
@@ -144,7 +155,8 @@ export class Pictures {
         const bytes = await read(picture.address!, MAX_PICTURE).catch(() => null);
         if (bytes === "later") continue;
         const size = bytes && sizeOf(bytes);
-        if (!bytes || !pictureType(bytes) || (size && isIcon(...size))) {
+        if (!bytes || !pictureType(bytes) || (size && (picture.small ? Math.min(...size) < 12 : isIcon(...size)))) {
+          picture.named = bytes !== null && !size;
           picture.gone = true;
           continue;
         }
@@ -154,7 +166,9 @@ export class Pictures {
       }
     };
     await Promise.all(Array.from({ length: AT_ONCE }, next));
-    const left = text.replace(MARK, (mark) => (this.all.some((picture, i) => picture.gone && this.markOf(i) === mark) ? "" : mark));
+    // In place of a small one of a kind not kept here stands what it is called.
+    const gone = new Map(this.all.flatMap((picture, i) => (picture.gone ? [[this.markOf(i), picture.named && picture.small && /\p{L}{3}/u.test(picture.alt) && picture.alt.length <= 40 && !/\.\w{3,4}$/.test(picture.alt) ? ` ${picture.alt.replace(/[[\]()|\\*_`<>\s]+/g, " ").trim()} ` : ""] as const] : [])));
+    const left = text.replace(MARK, (mark) => gone.get(mark) ?? mark);
     return left === text ? text : tidy(left.replace(/^#{1,6} *$/gm, ""));
   }
 

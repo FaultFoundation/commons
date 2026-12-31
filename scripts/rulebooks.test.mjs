@@ -445,7 +445,8 @@ test("a Google Doc shared by a Drive link is read as a Doc", async () => {
   assert.equal(asked.length, 3);
 });
 
-test("a Google Doc's pictures its markdown lacks are put in after the same words; drawings over the page are not", () => {
+const LIT = "\ufdd0\ufdd1\ufdd0";
+test("a Google Doc's pictures its markdown lacks are put in after the same words; arrows drawn over the page are not", () => {
   const { googleMarkdown, withMissingPictures } = load("@/lib/rulebooks/google-markdown");
   const data = (n) => `data:image/png;base64,${Buffer.concat([PNG, Buffer.from([n])]).toString("base64")}`;
   const img = (n) => `<img src="${data(n)}" style="width: 300.00px; height: 200.00px">`;
@@ -454,9 +455,13 @@ test("a Google Doc's pictures its markdown lacks are put in after the same words
   const text = withMissingPictures(made.text, made.pictures, page);
   assert.equal(made.pictures.count, 2);
   assert.match(text, /stage list\.\n\n\ufdd0[^\n]*\ufdd0\n\nPlay the match/);
-  // The same words twice do not say where a picture stands.
+  // The same words twice: its place in the document says which.
   const twice = googleMarkdown("Pick the tournament stage list.\n\nPick the tournament stage list.");
-  assert.equal(withMissingPictures(twice.text, twice.pictures, `<p>Pick the tournament stage list.</p>${img(3)}<p>Pick the tournament stage list.</p>`), twice.text);
+  assert.equal(withMissingPictures(twice.text, twice.pictures, `<p>Pick the tournament stage list.</p>${img(3)}<p>Pick the tournament stage list.</p>`), `Pick the tournament stage list.\n\n${LIT}\n\nPick the tournament stage list.`);
+  // A drawing as wide as the page is a screenshot with marks on it.
+  const drawn = googleMarkdown("Then open the match page.\n\nReport the score.");
+  const wide = '<p>Then open the match page.</p><img src="https://docs.google.com/drawings/d/x/image?w=624" style="width: 624.00px; height: 321.00px"><p>Report the score.</p>';
+  assert.equal(withMissingPictures(drawn.text, drawn.pictures, wide), `Then open the match page.\n\n${LIT}\n\nReport the score.`);
 });
 
 test("a page's adverts, logos, buttons and icons are no rules pictures; its screenshots and game titles are", () => {
@@ -465,9 +470,11 @@ test("a page's adverts, logos, buttons and icons are no rules pictures; its scre
   for (const html of [
     '<a href="https://shop.example/"><img src="/x.png"></a>', '<img src="/team-logo.png">', '<img src="/images/partners/x.png">',
     '<img class="author-avatar" src="/x.png">', '<img src="/arrow.png" width="24">', '<img src="/loading.gif">', '<img src="/v1/fill/w_160,blur_2/x.jpg">',
+    '<img src="/bg-dots.png" alt="">', '<img class="absolute object-cover" alt="" src="/x.png">', '<div aria-hidden="true"><img src="/x.png"></div>', '<img src="/Powerd-byX.png">',
   ]) eq(pictures(html), []);
   for (const html of [
     '<img src="/settings.png">', '<a href="/big/settings.png"><img src="/settings.png"></a>', '<a href="https://example.org/files/7/"><img src="/files/7/"></a>', '<img src="/rules-banner.png">',
+    '<img src="/game_banner.jpg">', '<img alt="Rainmaker" width="33" src="/RM.avif">', '<table><tr><td><img width="40" src="/pits.gif"></td><td>Start from the pit lane.</td></tr></table>',
   ]) assert.equal(pictures(html).length, 1, html);
   assert.equal(pictures(["a", "b", "c", "d", "e"].map((name) => `<img class="game" src="/${name}.png">`).join("") + '<img class="game" src="/kof-logo.png">').length, 6);
 });

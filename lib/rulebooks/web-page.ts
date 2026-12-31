@@ -475,8 +475,16 @@ function write(part: Node, base: string): Written {
   };
 
   let asTyped = false;
+  /** Inside a part only drawn, which a page hides from who listens to it. */
+  let backdrop = 0;
 
   const walk = (node: Node, style: Run, lists: number) => {
+    const drawn = /(?:^|[\s"'])pointer-events-none(?:$|[\s"'])/i.test(node.attrs) || (node.name !== "picture" && attribute(node.attrs, "aria-hidden") === "true");
+    if (drawn) backdrop += 1;
+    walkIn(node, style, lists);
+    if (drawn) backdrop -= 1;
+  };
+  const walkIn = (node: Node, style: Run, lists: number) => {
     for (const kid of node.kids) {
       if (typeof kid === "string") {
         runs.push({ ...style, text: asTyped ? kid : kid.replace(/\s+/g, " ") });
@@ -491,7 +499,11 @@ function write(part: Node, base: string): Written {
         const alt = attribute(attrs, "alt")?.trim() ?? "";
         // An emoji drawn as a picture is the emoji.
         if (alt && alt.length <= 8 && /^\p{Extended_Pictographic}/u.test(alt)) runs.push({ ...style, text: alt });
-        else if (!isFurniture(attrs, alt, style.href ?? null, series)) runs.push({ text: pictures.at(sourceOf(node, attrs), base, alt, widthOf(attribute(attrs, "width"), attribute(attrs, "style"))) });
+        else if (!backdrop) {
+          const small = !style.href && (/\p{L}{3}/u.test(alt) || cell !== null || (/^(?:p|li|dd|dt)$/.test(node.name) && node.words > 0));
+          if (!isFurniture(attrs, alt, style.href ?? null, series, small))
+            runs.push({ text: pictures.at(sourceOf(node, attrs), base, alt, widthOf(attribute(attrs, "width"), attribute(attrs, "style")), small) });
+        }
         continue;
       }
       if (name === "hr") {
@@ -613,7 +625,7 @@ function write(part: Node, base: string): Written {
 }
 
 const LOGO = /\b(?:logos?|logotipo)\b/iu;
-const FURNITURE = /\b(?:sponsors?|partners?|patrocinador(?:es)?|adverts?|advertisement|banner|avatars?|author|gravatar|icons?|favicon|spacer|loader|loading|smil(?:ey|ies?)|emoji|buttons?|badges?|background|placeholder)\b/iu;
+const FURNITURE = /\b(?:sponsors?|partners?|patrocinador(?:es)?|adverts?|advertisement|banner|avatars?|author|gravatar|icons?|favicon|spacer|loader|loading|smil(?:ey|ies?)|emoji|buttons?|badges?|background|backdrop|fallback|placeholder|arrows?|creative commons|powere?d[ -]?by)\b/iu;
 /** Short words that the random letters of a file's name hold too. */
 const IN_CLASS = /\b(?:ads?|btn|bg|header|footer)\b/iu;
 
@@ -622,19 +634,26 @@ const IN_CLASS = /\b(?:ads?|btn|bg|header|footer)\b/iu;
     to anything but a larger copy of a picture (an advert, a menu, another
     article). A logo among many pictures of its kind (`series`) stays: it is
     one of the games the page goes through. */
-function isFurniture(attrs: string, alt: string, href: string | null, series: (kind: string) => number): boolean {
+function isFurniture(attrs: string, alt: string, href: string | null, series: (kind: string) => number, small: boolean): boolean {
   const spread = (text: string) => text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[^\p{L}]+/gu, " ");
-  const path = (attribute(attrs, "src") ?? "").split(/[?#]/)[0].replace(/^\w*:?\/\/[^/]*/, "");
+  // "/_next/image?url=…" is a service that sends the picture named in it.
+  const address = attribute(attrs, "src") ?? "";
+  const path = (/[?&]url=([^&]+)/.exec(address)?.[1].replace(/%2f/gi, "/") ?? address).split(/[?#]/)[0].replace(/^\w*:?\/\/[^/]*/, "");
   const file = path.split("/").pop() ?? "";
-  if (IS_RULES.test(`${spread(alt)} ${spread(file)}`)) return false;
   const css = `${attribute(attrs, "class") ?? ""} ${attribute(attrs, "id") ?? ""}`;
   const width = widthOf(attribute(attrs, "width"), attribute(attrs, "style"));
-  if (width !== null && width < 50) return true;
+  if (attribute(attrs, "role") === "presentation") return true;
+  // Laid under the page's words: a backdrop.
+  if (!alt && (/(?:^|\s)(?:absolute|fixed)(?:\s|$)/.test(css) || /position\s*:\s*(?:absolute|fixed)/i.test(attribute(attrs, "style") ?? "") || /(?:^|[-_])(?:bg|background)[-_.]/i.test(file))) return true;
+  if (FURNITURE.test(spread(css)) || IN_CLASS.test(spread(css))) return true;
+  if (IS_RULES.test(`${spread(alt)} ${spread(file)}`)) return false;
+  if (width !== null && width < 50 && !small) return true;
   // "blur_2": the first, unreadable copy a page shows while it loads.
-  if (/\/(?:avatars?|sponsors?|partners?|patrocinadores)\/|\bblur_\d/i.test(path)) return true;
-  const names = spread(`${alt} ${css} ${file}`);
-  if (FURNITURE.test(names) || IN_CLASS.test(spread(css))) return true;
-  if (LOGO.test(names) && series(kindOf(attrs)) < 5) return true;
+  if (/\/(?:avatars?|favicons?|sponsors?|partners?|partenaires|patrocinadores)\/|\bblur_\d/i.test(path) || /\/(?:our-|nos-)?(?:sponsors|partners|partenaires)\//i.test(attribute(attrs, "data-permalink") ?? "") || /[?&=](?:author|avatar)[_-]/i.test(address)) return true;
+  // One of many of its kind is named for what it shows: "avatar.jpg" is a game.
+  const many = series(kindOf(attrs)) >= 5;
+  if (FURNITURE.test(spread(alt)) || (!many && FURNITURE.test(spread(file).replace(/banner/gi, "")))) return true;
+  if (LOGO.test(spread(`${alt} ${css} ${file}`)) && !many) return true;
   // A small copy that opens the same address in full.
   if (href && path.length > 1 && href.split(/[?#]/)[0].endsWith(path)) return false;
   return href !== null && /^https?:/i.test(href) && !/\.(?:png|jpe?g|gif|webp|avif)(?:[?#].*)?$/i.test(href);

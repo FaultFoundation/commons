@@ -4,6 +4,7 @@ import { cache } from "react";
 
 import { JsonLd } from "@/components/JsonLd";
 import { DashboardDataRefresh } from "@/components/dashboard/DashboardDataRefresh";
+import { MainPageRedraw } from "@/components/dashboard/MainPageRedraw";
 import { TournamentsPanel } from "@/components/dashboard/tournaments/TournamentsPanel";
 import { discoveryFollowIds } from "@/lib/discovery";
 import { breadcrumbJsonLd } from "@/lib/seo";
@@ -169,6 +170,7 @@ export default async function TournamentsPage({
       {preset.unmatched ? null : <JsonLd data={breadcrumbJsonLd(listCrumbs(preset))} />}
       <h1 className="screen-reader-text">{seo.heading}</h1>
       {userId ? <DashboardDataRefresh tournaments /> : null}
+      <MainPageRedraw page="tournaments" drawn={Date.now()} />
       <div className="ff-bubble-grid">
         <TournamentsPanel
           initial={initial}

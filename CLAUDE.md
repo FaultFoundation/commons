@@ -2627,12 +2627,15 @@ about names (the tests' `node:sqlite`, or D1 if it ever tightens).
     the page with itself, which fetches only that page, and does nothing once a
     link out has been clicked (a newer navigation would cancel that click).
     `RulebookCheck` and `OrganizerRefresh` use it too. The owner asked for a
-    limit on the main pages only, not on individual tournaments.
+    limit on the main pages only, not on individual tournaments. Tournaments
+    and Schedule therefore stay as they were left for 5 minutes; a visitor who
+    goes back to one later sees it at once and it is redrawn in place behind
+    that ([MainPageRedraw](components/dashboard/MainPageRedraw.tsx)).
   - **The loading message is never in the server's HTML.** The bubble under the
     site header (`PageLoading`) appears in the component's effect. The page is indexed, and
     rendered on the server the words would be part of every external tournament's indexed text.
   - The LIST's after-paint refresh (`/api/dashboard/refresh`) is asked for at
-    most once in 5 minutes per browser, and is still member-only: it starts the org-wide Challonge reconciliation and a
+    most once in 5 minutes per loaded page, and is still member-only: it starts the org-wide Challonge reconciliation and a
     member's own schedule sync, neither of which has a per-item lease like
     this one.
 - **Reload consistency (the framework for when this data becomes writable).**

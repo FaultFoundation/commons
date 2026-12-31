@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-/** How often one browser asks about the tournaments source: going back to the
+/** How often one loaded document asks about the tournaments source: going back to the
     list mounts this again, and must not ask every time (owner, 2026-12-31). */
 const TOURNAMENTS_EVERY_MS = 5 * 60 * 1000;
 /** When it last answered; kept until the document is reloaded. */

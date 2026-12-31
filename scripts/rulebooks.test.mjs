@@ -463,25 +463,43 @@ test("boxes are read in the order they are placed in, each under its tab's name"
     <div role="tablist"><div role="tab" aria-controls="t1">Go</div><div role="tab" aria-controls="t2">Shogi</div></div><div id="t1"><p>Black starts.</p></div><div id="t2" hidden><p>${PROSE}</p><h2>Shogi</h2></div></body></html>`;
   const { text } = load("@/lib/rulebooks/web-page").webPage(page, "https://example.org/rules");
   assert.match(text, /^## Chess\n\nPlayers must/);
-  assert.match(text, /## Go\n\nBlack starts\.\n\n## Shogi\n\nPlayers must[^#]*$/);
+  assert.match(text, /### Go\n\nBlack starts\.\n\n### Shogi\n\nPlayers must[^#]*$/);
 });
 
-test("a page of news with one part about rules, or with titles nowhere near their text, stays a link", () => {
+test("a part that folds keeps its name, tied by id, by a tab's value or by coming next", () => {
+  const { text } = rulesOf(`<h1>Rules</h1><p>${LONG}</p><ul><li><button aria-expanded="false" aria-controls="c1">Go</button><div id="c1" role="region"><p>${PROSE}</p></div></li></ul>
+    <div><button aria-expanded="false"><span>Shogi</span> <span>+</span></button><div><p>${PROSE}</p></div></div>
+    <div><a data-w-tab="T1">Day one</a><a data-w-tab="T2">Day two</a></div><div data-w-tab="T1"><p>${PROSE}</p></div><div data-w-tab="T2"><p>${PROSE}</p></div>`);
+  assert.deepEqual(text.match(/^#+ .*$/gm), ["# Rules", "### Go", "### Shogi", "### Day one", "### Day two"]);
+});
+
+test("only the rules parts of a page about more than rules are taken", () => {
   const { webPage } = load("@/lib/rulebooks/web-page");
-  assert.equal(webPage(sitePage(`<h1>Our weekend</h1><p>${LONG}</p><h2>Tickets</h2><p>${PROSE}</p><h2>Hours</h2><p>${PROSE}</p><h2>House rules</h2><p>Be kind.</p>`, "Expo"), "https://example.org/expo"), null);
-  assert.equal(rulesOf(`<p>${LONG}</p>${"<h2>Game</h2>".repeat(12)}<p>${LONG}</p>`), null);
+  const expo = (rules) => webPage(sitePage(`<h1>Our weekend</h1><p>${LONG}</p><h2>Tickets</h2><p>Buy a ticket. ${PROSE}</p><h2>House rules</h2>${rules}<h3>Chess</h3><p>Touch move.</p><h2>Hours</h2><p>Open late. ${PROSE}</p>`, "Expo"), "https://example.org/expo");
+  assert.match(expo(`<p>${LONG}</p>`).text, /^## House rules\n\nPlayers must[^]*### Chess\n\nTouch move\.$/);
+  assert.equal(expo("<p>Be kind.</p>"), null);
+  // An old rules address that now opens the front page.
+  assert.equal(webPage(sitePage(`<h1>Welcome</h1><p>${LONG}</p>`, "Home").replace("<head>", '<head><link rel="canonical" href="https://example.org/">'), "https://example.org/rules"), null);
+  assert.equal(rulesOf(`<p>${LONG}</p>${"<h2>Game</h2><h2>Other</h2>".repeat(6)}<p>${LONG}</p>`), null);
+});
+
+test("a list of links the rules give is kept, and a menu is not", () => {
+  const list = (names) => `<ul>${names.map((name) => `<li><a href="/${name}">${name}</a></li>`).join("")}</ul>`;
+  const { text } = rulesOf(`<h1>Rules</h1><p>${LONG}</p><h2>Starter stages</h2>${list(["Battlefield", "Smashville", "Yoshi"])}<h2>Bans</h2><p>${PROSE}</p><div>${list(["News", "Shop", "About"])}</div>`);
+  assert.match(text, /## Starter stages\n\n- \[Battlefield\]/);
+  assert.doesNotMatch(text, /Shop/);
 });
 
 test("a hostile page ends quickly", () => {
   const { webPage } = load("@/lib/rulebooks/web-page");
-  for (const body of ["<div>".repeat(150_000), "<ul><li>".repeat(60_000), "<table><tr><td>".repeat(50_000), "<script>".repeat(200_000), "<a href='#'>x</a>".repeat(100_000), "<".repeat(1_000_000), "<b".repeat(400_000), `<table>${"<tr><td rowspan=9999 colspan=20>x</td></tr>".repeat(20_000)}</table>`, "<ul><li>x".repeat(60_000), "<a b=".repeat(300_000), "#a{".repeat(400_000)]) {
+  for (const body of ["<div>".repeat(150_000), "<ul><li>".repeat(60_000), "<table><tr><td>".repeat(50_000), "<script>".repeat(200_000), "<a href='#'>x</a>".repeat(100_000), "<".repeat(1_000_000), "<b".repeat(400_000), `<table>${"<tr><td rowspan=9999 colspan=20>x</td></tr>".repeat(20_000)}</table>`, "<ul><li>x".repeat(60_000), "<a b=".repeat(300_000), "#a{".repeat(400_000), "@media{".repeat(400_000), `${"<div>".repeat(240)}${"rules ".repeat(170_000)}`, Array.from({ length: 200 }, (_, i) => `<button role=tab aria-controls=t${i}>Tab ${i}</button>`).join("") + Array.from({ length: 200 }, (_, i) => `<div id=t${i}>`).join("") + "rules ".repeat(170_000)]) {
     const started = performance.now();
     try {
       webPage(sitePage(body + PROSE), "https://example.org/rules");
     } catch (error) {
       assert.equal(error.message, "too_large");
     }
-    assert.ok(performance.now() - started < 3000, `${body.slice(0, 12)} took ${Math.round(performance.now() - started)} ms`);
+    assert.ok(performance.now() - started < 3000, `${body.slice(0, 12)} (${body.length}) took ${Math.round(performance.now() - started)} ms`);
   }
 });
 

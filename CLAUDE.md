@@ -1988,8 +1988,9 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     heading is never dropped for its id, because rules were lost that way. The
     page's own CSS grid decides the order of its boxes, and a tab's name goes
     over the part it opens (page builders store both apart from the text).
-    **When unsure it gives nothing and the link stays**: the page or most of
-    its headings must name rules, and there must be real sentences. A page's
+    **When unsure it gives nothing and the link stays**: the page must be
+    named for rules, else only its parts headed as rules are taken, and there
+    must be real sentences. A page's
     saved copy is compared by its text, since its bytes differ every visit.
   - **Some sites answer our domain's `fetch` with 525** (github.com,
     imgur.com and about one linked site in ten; not on workers.dev). The

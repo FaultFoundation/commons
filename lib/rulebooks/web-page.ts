@@ -10,7 +10,7 @@ import { runsToMarkdown, tableToMarkdown, tidy, type Run } from "@/lib/rulebooks
 // rest, or that is not about rules, gives nothing and stays a link: wrong
 // text under "Rules" is worse than a link.
 
-type Node = { name: string; attrs: string; kids: (Node | string)[]; words: number; linked: number; titled?: boolean };
+type Node = { name: string; attrs: string; kids: (Node | string)[]; words: number; linked: number; titled?: boolean; tabled?: boolean };
 
 const DROPPED = /<(script|style|noscript|template|svg|iframe|select|textarea|object|canvas|audio|video)\b/gi;
 const VOID = new Set(["br", "img", "hr", "meta", "link", "input", "col", "wbr", "source", "area", "base", "embed", "param", "track"]);
@@ -92,12 +92,34 @@ function parse(source: string): Node {
   return root;
 }
 
+/** The page without its `@media { … }` styling. */
+function withoutMedia(page: string): string {
+  const out: string[] = [];
+  let at = 0;
+  for (let from = page.indexOf("@media"); from >= 0; from = page.indexOf("@media", at)) {
+    out.push(page.slice(at, from));
+    const brace = /[{};<]/g;
+    brace.lastIndex = from;
+    let depth = 0;
+    at = from + 6;
+    for (let mark = brace.exec(page); mark; mark = brace.exec(page)) {
+      at = brace.lastIndex;
+      if (mark[0] === "{") depth += 1;
+      else if (mark[0] === "}") depth -= 1;
+      if (mark[0] === "<" || depth <= 0) break;
+    }
+  }
+  out.push(page.slice(at));
+  return out.join("");
+}
+
 /** Which row of its box each element is placed in, by the page's own styling.
     Page builders store boxes in the order they were made and place them with
     a grid, so a title can come after the text it is drawn over. */
 function placedRows(page: string): Map<string, number> {
   const rows = new Map<string, number>();
-  for (const rule of page.matchAll(/(?:\[id="([\w-]{1,80})"\]|#([\w-]{1,80}))\s?\{([^{}]{0,1000})\}/g)) {
+  // What a phone sees is not the order everyone else does.
+  for (const rule of withoutMedia(page).matchAll(/(?:\[id="([\w-]{1,80})"\]|#([\w-]{1,80}))\s?\{([^{}]{0,1000})\}/g)) {
     const id = rule[1] ?? rule[2];
     const row = /(?:^|;)\s*grid-(?:area|row|row-start)\s*:\s*(\d{1,4})\b/.exec(rule[3])?.[1];
     if (row && !rows.has(id)) rows.set(id, Number(row));
@@ -105,40 +127,78 @@ function placedRows(page: string): Map<string, number> {
   return rows;
 }
 
-/** Puts placed elements in the order they are seen in. */
-function inOrder(node: Node, rows: Map<string, number>): void {
+/** Puts placed elements in the order they are seen in, and says how many. */
+function inOrder(node: Node, rows: Map<string, number>): number {
   let last = 0;
+  let placed = 0;
   const keyed = node.kids.map((kid) => {
     if (typeof kid !== "string") {
-      inOrder(kid, rows);
-      last = rows.get(attribute(kid.attrs, "id") ?? "") ?? last;
+      placed += inOrder(kid, rows);
+      const row = rows.get(attribute(kid.attrs, "id") ?? "");
+      if (row !== undefined) placed += 1;
+      last = row ?? last;
     }
     return { kid, row: last };
   });
   node.kids = keyed.sort((a, b) => a.row - b.row).map(({ kid }) => kid);
+  return placed;
 }
 
-/** Puts each tab's name over the part it opens: the row of tabs itself is a
-    menu and goes, and with it the only thing saying which game a part is for. */
-function nameTabs(body: Node): void {
-  const names = new Map<string, string>();
-  for (const tab of find(body, (node) => /^tab$/i.test(attribute(node.attrs, "role") ?? ""))) {
-    const opens = attribute(tab.attrs, "aria-controls");
-    const name = textOf(tab).replace(/\s+/g, " ").trim();
-    if (opens && name && name.length <= 80) names.set(opens, name);
+/** The start of a node's text, without reading all of it. */
+function startOf(node: Node, most = 200, left = { nodes: 2000 }): string {
+  let text = "";
+  for (const kid of node.kids) {
+    if (text.length >= most || (left.nodes -= 1) < 0) break;
+    text += typeof kid === "string" ? kid.slice(0, most * 5).replace(/\s+/g, " ") : startOf(kid, most - text.length, left);
   }
-  if (!names.size) return;
+  return text.slice(0, most);
+}
+
+const plain = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+/** `data-tab="2"`, `data-w-tab="Day 2"`: how pages tie a tab to its part. */
+const TIED = /(?:^|\s)data-[\w-]*tab\s*=\s*"([^"]{1,80})"/i;
+const MAX_TABS = 200;
+
+/** Puts the name of a tab, or of a part that folds, over the part it opens.
+    The tabs themselves are a menu and go, and the button of a fold goes with
+    the page's other buttons: without this nothing would say which game a part
+    is about, and its rules would read as the last game's. */
+function nameParts(body: Node): void {
+  const names = new Map<string, string>();
+  const tied = new Map<string, string>();
+  const collect = (node: Node, titled: boolean) => {
+    for (const [at, kid] of node.kids.entries()) {
+      if (typeof kid === "string" || names.size + tied.size >= MAX_TABS) continue;
+      const opens = attribute(kid.attrs, "aria-controls");
+      const heading = titled || /^h[1-6]$/.test(kid.name);
+      const name = opens || /^(?:a|button|li)$/.test(kid.name) ? startOf(kid, 121).trim() : "";
+      if (name && name.length <= 120 && !heading) {
+        if (opens && (/^tab$/i.test(attribute(kid.attrs, "role") ?? "") || /aria-expanded/i.test(kid.attrs))) names.set(opens, name);
+        const tie = /^(?:a|button|li)$/.test(kid.name) ? TIED.exec(kid.attrs)?.[1] : undefined;
+        if (tie && !tied.has(tie)) tied.set(tie, name);
+        // A fold that does not say what it opens opens what comes next.
+        const next = node.kids.slice(at + 1, at + 4).find((other): other is Node => typeof other !== "string");
+        if (!opens && kid.name === "button" && /aria-expanded/i.test(kid.attrs) && next && BLOCK.has(next.name) && weight(startOf(next)) >= 25) {
+          node.kids[at] = { name: "h3", attrs: "", kids: [name.replace(/\s*[+\u2212\u25bc\u25be\u203a-]$/, "")], words: 0, linked: 0 };
+          continue;
+        }
+      }
+      if (!/^(?:nav|footer)$/.test(kid.name)) collect(kid, heading);
+    }
+  };
+  collect(body, false);
+  if (!names.size && !tied.size) return;
   const visit = (node: Node) => {
     for (const kid of node.kids) if (typeof kid !== "string") visit(kid);
-    const name = names.get(attribute(node.attrs, "id") ?? "");
-    if (!name) return;
-    // Folded until its tab is opened, and as much the page's text as the rest.
+    const tie = /^(?:div|section|article)$/.test(node.name) ? TIED.exec(node.attrs)?.[1] : undefined;
+    const name = names.get(attribute(node.attrs, "id") ?? "") ?? (tie ? tied.get(tie) : undefined);
+    if (!name || startOf(node, 25).trim().length < 2) return;
+    // Folded until it is opened, and as much the page's text as the rest.
     node.attrs = node.attrs.replace(/(^|\s)hidden(?=\s|=|$)/i, "$1data-folded").replace(/display\s*:\s*none/i, "");
-    const same = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase() === name.toLowerCase();
-    if (textOf(node).replace(/\s+/g, " ").trim().toLowerCase().startsWith(name.toLowerCase())) return;
+    if (plain(startOf(node)).startsWith(plain(name))) return;
     // The name again further down is a picture's caption, not a new part.
-    for (const heading of find(node, (inner) => /^h[1-6]$/.test(inner.name))) if (same(textOf(heading))) heading.kids = [];
-    node.kids.unshift({ name: "h2", attrs: "", kids: [name], words: 0, linked: 0 });
+    for (const heading of find(node, (inner) => /^h[1-6]$/.test(inner.name))) if (plain(startOf(heading)) === plain(name)) heading.kids = [];
+    node.kids.unshift({ name: "h3", attrs: "", kids: [name], words: 0, linked: 0 });
   };
   visit(body);
 }
@@ -151,6 +211,7 @@ function measure(node: Node, inLink = false): void {
   node.words = 0;
   node.linked = 0;
   node.titled = false;
+  node.tabled = node.name === "table";
   const link = inLink || node.name === "a" || node.name === "button";
   for (const kid of node.kids) {
     if (typeof kid === "string") {
@@ -162,6 +223,7 @@ function measure(node: Node, inLink = false): void {
       node.words += kid.words;
       node.linked += kid.linked;
       if (kid.titled || (/^h[1-3]$/.test(kid.name) && kid.words > 0)) node.titled = true;
+      if (kid.tabled) node.tabled = true;
     }
   }
 }
@@ -178,26 +240,30 @@ const FURNITURE_NAME = named(
 );
 /** Words that name furniture around the text and a part of it inside: a note
     boxed as an "alert", a rule about "social" conduct or match "comments". */
-const MAYBE_NAME = named("menu|sidebar|share|sharing|social|related|comments?|alert|announcement|banner|editsection|printfooter|catlinks");
+const MAYBE_NAME = named("menu|sidebar|share|sharing|social|related|comments?|editsection|printfooter|catlinks");
+/** A boxed note is furniture above the text (a cookie line, an appeal) and a
+    part of the text in it or after it. */
+const NOTE_NAME = named("alert|announcement|banner");
 
 /** Takes the page's furniture out. `page` is how much text the page has;
     `core` is
     the smallest box that holds most of it. */
-function clear(node: Node, page: number, core: Node, inside = false, within = node === core): void {
+function clear(node: Node, page: number, core: Node, inside = false, within = node === core, state = { after: false }): void {
   node.kids = node.kids.filter((kid) => {
     if (typeof kid === "string") return true;
     const { name, attrs } = kid;
     // A heading's id is made of its own words ("match-comments").
     if (/^h[1-6]$/.test(name)) {
-      clear(kid, page, core, inside, within);
+      clear(kid, page, core, inside, within, state);
       return true;
     }
     if (name === "nav" || name === "footer" || name === "dialog" || name === "label") return false;
     // An aside in the text is a box of it ("At a glance"); others are menus.
     if (name === "aside" && !(inside && own(kid) >= 60)) return false;
     if (name === "button") {
-      // The title of a part that folds is a button too; every other one goes.
-      if (!/^h[1-6]$/.test(node.name) && !(inside && /aria-controls/i.test(attrs) && kid.words >= 12)) return false;
+      // The title of a part that folds is a button too; every other one goes
+      // (a fold with no heading was given its name above).
+      if (!/^h[1-6]$/.test(node.name)) return false;
       kid.name = "strong";
       return true;
     }
@@ -208,13 +274,14 @@ function clear(node: Node, page: number, core: Node, inside = false, within = no
     if (name === "form" && kid.words < page / 3) return false;
     const names = `${attribute(attrs, "class") ?? ""} ${attribute(attrs, "id") ?? ""}`;
     const speaks = within && own(kid) * 2 > kid.words;
-    if (kid.words < page / 3 && (FURNITURE_NAME.test(names) || (MAYBE_NAME.test(names) && !speaks))) return false;
+    if (kid.words < page / 3 && (FURNITURE_NAME.test(names) || (MAYBE_NAME.test(names) && !speaks) || (NOTE_NAME.test(names) && !speaks && !(state.after && own(kid) >= 60 && own(kid) * 2 > kid.words)))) return false;
     // What is folded away until a click is still the page's text, but only a
     // stretch of it: a hidden line or a hidden menu is not.
     const hidden = /(?:^|\s)hidden(?:\s|=|$)/i.test(attrs) || /display\s*:\s*none/i.test(attribute(attrs, "style") ?? "");
     const parts = hidden && within && find(kid, (inner) => /^(?:p|li|h[1-6]|td)$/.test(inner.name)).length > 0;
     if (hidden && own(kid) < (parts ? 25 : 200)) return false;
-    clear(kid, page, core, inside || name === "main" || name === "article", within || kid === core);
+    clear(kid, page, core, inside || name === "main" || name === "article", within || kid === core, state);
+    if (kid === core) state.after = true;
     return true;
   });
 }
@@ -235,9 +302,9 @@ const isArticle = (node: Node) => node.name === "article" || /articleBody/i.test
 
 /** A heading or a line of text, not a stray label ("Report abuse"). */
 function saysSomething(node: Node | string): boolean {
-  if (typeof node === "string") return weight(node) >= 25;
+  if (typeof node === "string") return weight(node.trim().slice(0, 1000)) >= 25;
   if (/^h[1-4]$/.test(node.name)) return node.words > 0;
-  if (node.titled) return true;
+  if (node.titled || (node.tabled && own(node) >= 25)) return true;
   return own(node) >= 25 && (node.kids.some(saysSomething) || !node.kids.some((kid) => typeof kid !== "string" && BLOCK.has(kid.name)));
 }
 
@@ -256,17 +323,21 @@ function mainPart(body: Node): Node {
 }
 
 /** Takes out boxes that are nothing but links: a menu nobody marked as one. */
-function withoutMenus(node: Node): void {
+function withoutMenus(node: Node, marked: boolean): void {
   node.kids = node.kids.filter((kid, at) => {
     if (typeof kid === "string") return true;
-    if (/^(?:ul|ol|div|section)$/.test(kid.name) && kid.words > 0 && own(kid) <= kid.words * 0.1) {
+    if (/^(?:ul|ol|div|section|td)$/.test(kid.name) && kid.words > 0 && own(kid) <= kid.words * 0.1) {
       const links = find(kid, (inner) => inner.name === "a").filter((link) => link.words > 0);
       const over = node.kids.slice(0, at).filter((other) => typeof other !== "string" || other.trim()).pop();
       const listsRules = over && typeof over !== "string" && /^h[1-6]$/.test(over.name) && IS_RULES.test(textOf(over));
+      // A list under its own heading with more of the text after it is a list
+      // the rules give ("Starter stages"), and so is one in a marked article.
+      const isList = /^(?:ul|ol)$/.test(kid.name) || find(kid, (inner) => inner.name === "li").length > 0;
+      const inText = isList && (marked || (over !== undefined && typeof over !== "string" && /^(?:h[1-6]|p)$/.test(over.name) && node.kids.slice(at + 1).some(saysSomething)));
       const toRules = links.filter((link) => IS_RULES.test(attribute(link.attrs, "href") ?? "")).length * 2 >= links.length;
-      if (links.length >= 3 && kid.words / links.length < 25 && !listsRules && !toRules) return false;
+      if (links.length >= (kid.name === "td" ? 5 : 3) && kid.words / links.length < 25 && !listsRules && !toRules && !inText) return false;
     }
-    withoutMenus(kid);
+    withoutMenus(kid, marked);
     return true;
   });
 }
@@ -393,6 +464,13 @@ function write(part: Node, base: string): Written {
             continue;
           }
           n = whole(attribute(entry.attrs, "value"), n + 1);
+          // Folding parts are often items of a list; they are still parts.
+          if (!cell && !lists && entry.words >= 40 && find(entry, (inner) => /^h[1-4]$/.test(inner.name)).length) {
+            item = null;
+            walk(entry, style, 0);
+            flush();
+            continue;
+          }
           item = `${"    ".repeat(Math.min(lists, MAX_LISTS))}${name === "ol" ? marker(LETTERED[type], n) : "-"} `;
           walk(entry, style, lists + 1);
           flush();
@@ -467,7 +545,8 @@ function write(part: Node, base: string): Written {
     the owner's line some pages carry at the top or the bottom. */
 function withoutMore(text: string, address: string): string {
   const host = new URL(address).host;
-  const blocks = text.split("\n\n");
+  // The same line again and again is a moving banner.
+  const blocks = text.split("\n\n").filter((block, i, all) => !block.trim() || block !== all[i - 1]);
   const owners = (block: string | undefined) => block !== undefined && block.length < 200 && /^\W*(?:©|\(c\)|copyright\b)/i.test(block);
   while (owners(blocks[0])) blocks.shift();
   while (owners(blocks[blocks.length - 1])) blocks.pop();
@@ -497,24 +576,49 @@ function outOfOrder(text: string): boolean {
 }
 
 /** The narrower words, for a list of links: "Terms" names a footer too. */
-const IS_RULES = /\brule|ruleset|rulebook|r[eè]gle|reglas|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|ルール|规则|規則|규정|규칙/iu;
+const IS_RULES = /\brule|ruleset|rulebook|r[eè]gle|reglas|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regler\b|regels[æe]t|regelverk|pravidla|правила|ルール|规则|規則|규정|규칙/iu;
 
 /** Words that name rules, in the languages organizers' pages are written in. */
 const NAMES_RULES =
-  /\brule(?:s|set|sets|book|books)?\b|ruleset|rulebook|code[\s_-]*of[\s_-]*conduct|\bconduct\b|polic(?:y|ies)|regulations?\b|terms|guidelines|handbook|by-?laws|settings|r[eè]glement|r[eè]gles|reglas|normativa|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regulamento|ルール|規約|規則|规则|規則|규정|규칙/iu;
+  /\brule(?:s|set|sets|book|books)?\b|ruleset|rulebook|code[\s_-]*of[\s_-]*conduct|\bconduct\b|polic(?:y|ies)|regulations?\b|terms|guidelines|handbook|by-?laws|settings|r[eè]glement|r[eè]gles|reglas|normativa|reglamento|regeln|regelwerk|regole|regolamento|regulamin|regras|regulamento|regler\b|reglerne|regels[æe]t|regelverk|regelbok|regels\b|s[äa]{1,2}nn[öo]t|zasady|pravidla|pravil[ao]|правила|регламент|regulament|kurallar|noteikumi|szab[áa]lyzat|taisykl[ėe]s|reeglid|κανον|κανόν|ルール|規約|規則|规则|規則|규정|규칙/iu;
 
 /** A page needs this much text in lines long enough to say something: a tool
     for picking stages is only names and buttons. */
 const MIN_PROSE = 300;
 const LONG_LINE = 30;
 
+/** The words of the page's address. A page that says it is really the site's
+    front page ("canonical") has none: an old rules link often ends there. */
+function pathOf(page: string, address: string): string {
+  try {
+    const link = /<link\b[^>]{0,300}\brel\s*=\s*["']?canonical\b[^>]{0,500}>/i.exec(page)?.[0];
+    const own = new URL((link && attribute(link.slice(5), "href")) || address, address);
+    return own.pathname === "/" ? "" : decodeURIComponent(new URL(address).pathname).replace(/[-_/]+/g, " ");
+  } catch {
+    return "";
+  }
+}
+
+/** Only the parts under a heading that names rules, each to the next heading
+    of its own level. */
+function rulesParts(text: string): string {
+  const out: string[] = [];
+  let level = 0;
+  for (const block of text.split("\n\n")) {
+    const heading = /^(#{1,6}) (.*)$/.exec(block);
+    if (heading && (!level || heading[1].length <= level)) level = IS_RULES.test(heading[2]) ? heading[1].length : 0;
+    if (level) out.push(block);
+  }
+  return out.join("\n\n");
+}
+
 export function webPage(page: string, address: string): { text: string; pictures: number; title: string | null } | null {
   const title = decode(/<title[^>]*>([^<]*)<\/title>/i.exec(page)?.[1] ?? "").replace(/\s+/g, " ").trim() || null;
   const from = /<body\b/i.exec(page)?.index ?? 0;
   const body = parse(withoutCode(page.slice(from)));
   const rows = placedRows(page);
-  if (rows.size) inOrder(body, rows);
-  nameTabs(body);
+  const placed = rows.size ? inOrder(body, rows) : 0;
+  nameParts(body);
   measure(body);
   let core = body;
   for (let next: Node | undefined = body; next; ) {
@@ -524,29 +628,22 @@ export function webPage(page: string, address: string): { text: string; pictures
   clear(body, body.words, core);
   measure(body);
   const part = mainPart(body);
-  if (!isMain(part) && !isArticle(part)) {
-    withoutMenus(part);
-    measure(part);
-  }
+  withoutMenus(part, isMain(part) || isArticle(part));
+  measure(part);
   const { text: all, pictures } = write(part, address);
-  const text = withoutMore(all, address);
+  const whole = withoutMore(all, address);
+  const headings = whole.match(/^#{1,6} .*$/gm) ?? [];
+  // The page itself is named for rules, or most of its parts are. Of a page
+  // about more than that (news, tickets, schedules), only the parts that say
+  // they are rules are taken.
+  const parts = headings.filter((name) => NAMES_RULES.test(name)).length;
+  const named = [title ?? "", pathOf(page, address), headings[0] ?? ""].some((name) => NAMES_RULES.test(name)) || (parts > 0 && parts * 2 >= headings.length);
+  const text = named ? whole : rulesParts(whole);
   const prose = text.split("\n").reduce((sum, line) => {
     const n = weight(line.replace(/\]\([^)]*\)/g, ""));
     return n >= LONG_LINE || (n >= 12 && /[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(line)) ? sum + n : sum;
   }, 0);
   if (prose < MIN_PROSE) return null;
-  const path = (() => {
-    try {
-      return decodeURIComponent(new URL(address).pathname);
-    } catch {
-      return "";
-    }
-  })();
-  const headings = text.match(/^#{1,6} .*$/gm) ?? [];
-  // The page itself is named for rules, or most of its parts are. One such
-  // part on a page of news, tickets and schedules does not make it rules.
-  const parts = headings.filter((name) => NAMES_RULES.test(name)).length;
-  if (![title ?? "", path.replace(/[-_/]+/g, " "), headings[0] ?? ""].some((name) => NAMES_RULES.test(name)) && !(parts && parts * 2 >= headings.length)) return null;
-  if (!rows.size && outOfOrder(text)) return null;
+  if (placed < headings.length && outOfOrder(text)) return null;
   return { text, pictures, title };
 }

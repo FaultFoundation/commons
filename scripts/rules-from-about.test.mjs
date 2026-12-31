@@ -265,3 +265,20 @@ test("a perk for the winner and a potluck are not rules", () => {
   assert.equal(read(md("**What do I get out of it?**\n-The winner will be able to choose their pool at NANG 5.")).length, 0);
   assert.equal(read(md("# If you are able to, please bring a Drink or Food item for a Potluck! Cutlery, Napkins, Cups, and Plates will be provided.")).length, 0);
 });
+
+test("one line with no title over it has to say a whole rule", () => {
+  assert.equal(read(md("Prueba que eres el mejor de la ciudad compitiendo en el formato 1v1 donde se medirá tu habilidad como jugador.")).length, 0);
+  assert.equal(read(md("Please make sure you respect the Venue!\nFailure to comply could result in a DQ or ban")).length, 0);
+  assert.equal(read(md("<ul>\n<li><b>Tournament Starts :</b> 13h10</li>\n<li><b>Top 8 (BO5) :</b> 16h</li>\n</ul>")).length, 0);
+  assert.match(all(read(md("Come play with us!\nAll sets are best of 5."))), /best of 5/);
+});
+
+test("a sentence that leans on the one before it brings it along", () => {
+  assert.match(all(read(md("Masks are MANDATORY! From now on you may be asked to leave if you are not wearing one."))), /MANDATORY! From now on/);
+});
+
+test("what is prohibited is shown with its list", () => {
+  const text = all(read(md("# Refund Policy\n* Refunds will be processed up until 11:59PM EST on 3/15\n# Prohibited items for this event\n* Weapons of any kind, including firearms, knives, and other sharp objects\n* Explosives, fireworks, and other hazardous materials\n* Outside food and drinks (empty water bottles are permitted)")));
+  assert.match(text, /Weapons[\s\S]*Outside food/);
+  assert.doesNotMatch(text, /refunds/i);
+});

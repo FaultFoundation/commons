@@ -870,7 +870,7 @@ export const tournamentListCache = sqliteTable("tournament_list_cache", {
 });
 
 // The text of the rules documents tournaments link to (a Google Doc, a PDF, a
-// Word file, a FACEIT rules document), so the Rules tab can show them. One row
+// Word file, a FACEIT rules document, a web page), so the Rules tab can show them. One row
 // per DOCUMENT, not per tournament: many tournaments link the same one, and it
 // is saved and checked once for all of them. Which tournament links which
 // document is not stored here: that is read from the tournament's own rules
@@ -879,7 +879,7 @@ export const tournamentListCache = sqliteTable("tournament_list_cache", {
 // Written only by lib/rulebooks/store.ts, when someone opens a tournament
 // page. A failed read leaves `body` and `read_at` as they were and only fills
 // `last_error`, so the last good text stays. `body` null = never read, or not
-// a document (an ordinary web page), which is remembered so it is not asked
+// rules we can read (a picture, a home page), which is remembered so it is not asked
 // for on every visit.
 export const linkedRulebooks = sqliteTable("linked_rulebooks", {
   /** What names the document (lib/rulebooks/address.ts): `gdoc:<id>`,

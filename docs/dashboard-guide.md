@@ -1784,9 +1784,9 @@ several screens long, so the Rules tab of a tournament is the pattern for it:
   each saying what it opens; pictures the organizer captioned as rules sit
   in one bubble ("Rules Pictures", or "Rules" alone), each under its
   caption at the column's width.
-- **A linked document (Google Doc, PDF, Word file) shows its text in its own
-  bubble** in place of its link card, headed by the link's words, with "Open
-  the original ↗" where the others say "Posted on {platform} ↗". Above the
+- **A linked document or web page shows its text in its own bubble** in place
+  of its link card, headed by the link's words, with "Open the original on
+  {site} ↗" where the others say "Posted on {platform} ↗". Above the
   text, one dim line each when they apply: the original has pictures that are
   not here, or it could not be opened just now and this is its text from a
   given time. The files are checked after the page is on screen, under the
@@ -1796,10 +1796,8 @@ several screens long, so the Rules tab of a tournament is the pattern for it:
   where the platform was asked; that the rules have not been read yet where
   it was not; or "Check on FACEIT".
 - **A long one opens folded** to about a screen's worth, faded at the bottom,
-  with "Show all rules" at the left edge under the text and "Posted on
-  {platform} ↗" at the right edge of the same row. Symmetry: the row runs
-  the bubble's full width at every size, so the two ends line up with the
-  bubble's own edges. "Show less" folds it again and brings the bubble's top
+  with "Show all rules" at the left edge under the text. The link to the
+  source is above the text, under the title. "Show less" folds it again and brings the bubble's top
   back into view. Nothing is removed from the page when folded.
 - **The text column is 68 characters wide**, the About section's width,
   whatever the bubble's width. A table sits in that column in its own

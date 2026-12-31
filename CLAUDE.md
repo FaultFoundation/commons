@@ -126,7 +126,7 @@ each one resolves to as the analytics rules read them, and that none can fail or
 days and the `/weekly/` public-path entry), `tournament-status` (external status
 derivation, including the Cancelled state, upload-date precedence, and a
 missing tournament told apart from an unreachable cen-sql), `rulebooks` (linked rules documents: which links are documents, what each kind of
-file becomes, misplaced list numbers, why a read has no text, redirects kept
+file becomes, which part of a web page is its rules, the direct connection's answers, misplaced list numbers, why a read has no text, redirects kept
 off private addresses, disguised text, one read for many visitors, the last
 good text kept, and where the text lands on the tab), `outbound-links`
 (a link's standing as listed, unlisted or blocked: lookalike domains,
@@ -252,8 +252,9 @@ Cloudflare bindings (`DB`, `CEN`, `OW`, `AVATARS`) and secrets only exist on the
   and read what they write. In-Worker refresh is done lazily on read (see the TTL
   in [lib/integrations.ts](lib/integrations.ts)).
 - Node built-ins are limited to `nodejs_compat`. SMTP is hand-rolled on
-  `node:tls` ([lib/smtp.ts](lib/smtp.ts)) because esbuild can't resolve
-  `cloudflare:sockets` during the OpenNext bundle.
+  `node:tls` ([lib/smtp.ts](lib/smtp.ts)) because esbuild can't resolve a
+  plain import of `cloudflare:sockets` during the OpenNext bundle (the way
+  around it is in [lib/rulebooks/direct.ts](lib/rulebooks/direct.ts)).
 - Trailing slashes: `trailingSlash: true` + `skipTrailingSlashRedirect`, with
   the redirect done in [middleware.ts](middleware.ts) so `/api/*` is exempt
   (Better Auth's router 404s trailing-slash API URLs). If auth breaks on :3000,
@@ -1859,7 +1860,8 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     were a schedule, a draft sheet or a store page gone, and two real
     rulesets whose own words name only the game missed. A link to a
     document is also opened, and its text shown in the link's place (next
-    bullet); a link to an ordinary web page stays a card.
+    bullet), an ordinary web page's too when the reader can tell its rules from
+    the rest of the page.
   - **a picture whose own caption names rules** (or its box's title, or the
     row's title when the picture is alone in the row): the stage list or
     ruleset graphic, drawn under its caption through `outboundImage` in one
@@ -1897,9 +1899,10 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   what it hides is under 140px. Folded text is clipped by height with a
   fade, never cut: **the whole ruleset is in the HTML either way**, which is
   what a search engine reads. The button says "Show all rules" / "Show
-  less"; folding again scrolls the bubble's top back into view. The same row
-  ends with "Posted on {platform} ↗" to the tournament's page there, so the
-  source of the text is one click away. Why 68 characters wide and not the
+  less"; folding again scrolls the bubble's top back into view. The link to the
+  source ("Posted on {platform} ↗", "Open the original on {site} ↗") is above
+  the text on every rules bubble (owner, 2026-12-30: "keep the links at the
+  top of each page"). Why 68 characters wide and not the
   full bubble: rules are reading text, and a full-width line on desktop runs
   past 150 characters.
 - **An organizer's page also lists the account's history**
@@ -1954,7 +1957,7 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
   this. Bold is drawn at weight 700 in rules text only (`.ff-rules__text
   strong`): the body is weight 300 and the browser's "bolder" over that is
   invisible; About was left as it was.
-- **Linked rules documents are read and shown on the Rules tab**
+- **Linked rules documents and web pages are read and shown on the Rules tab**
   ([lib/rulebooks/](lib/rulebooks/), owner, 2026-12-30: "what we want is the
   text and the formatting", and "it's really the on-demand page click for
   live, up-to-date information that's most important"). A Google Doc, a
@@ -1978,7 +1981,23 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     capped; the result is text for a renderer that sets no HTML. A document
     whose words mix two alphabets' letters is not copied (`isDisguised`): one
     FACEIT rules document was a phishing text written that way.
-  - **No handling for one organizer** (owner, 2026-12-30). A rule here is about
+  - **An ordinary web page** goes through
+    [web-page.ts](lib/rulebooks/web-page.ts): the box that holds most of the
+    page's own words, without its menus, footers, banners and forms. A name
+    like "alert" or "social" counts as furniture only outside that box, and a
+    heading is never dropped for its id, because rules were lost that way. The
+    page's own CSS grid decides the order of its boxes, and a tab's name goes
+    over the part it opens (page builders store both apart from the text).
+    **When unsure it gives nothing and the link stays**: the page or most of
+    its headings must name rules, and there must be real sentences. A page's
+    saved copy is compared by its text, since its bytes differ every visit.
+  - **Some sites answer our domain's `fetch` with 525** (github.com,
+    imgur.com and about one linked site in ten; not on workers.dev). The
+    reader then asks over a socket of its own
+    ([direct.ts](lib/rulebooks/direct.ts), certificate still checked). Its
+    `import("cloudflare:sockets")` needs the `webpackIgnore` comment and the
+    `.catch` right behind it, or the OpenNext bundle stops.
+  - **No handling for one organizer or site** (owner, 2026-12-30). A rule here is about
     a kind of file. Raise `READER_VERSION` (read.ts) when a reader's output
     changes, or saved copies keep the old text until their file changes.
   - Not carried over: pictures (the tab says so), and multi-level numbers

@@ -213,3 +213,26 @@ test("a setup wish list under the format is left out", () => {
   assert.match(text, /BO5/);
   assert.doesNotMatch(text, /HDMI|friendlies/);
 });
+
+test("prizes in the middle of a rules list do not end it", () => {
+  const text = all(read(md("REGLAS\nCada equipo debe hacer check-in 10 minutos antes.\n\nLos premios son:\n1vs1 - 30€\n\nSe dará un margen de 5 minutos, después el jugador será eliminado.\n\nNo está permitido el comportamiento tóxico.\n\nEstá prohibido fumar en el local.\n\nLos jugadores menores de 14 años deben venir acompañados de un adulto.\n\nNo se permite hacer trampas, el jugador será descalificado.")));
+  assert.match(text, /30€[\s\S]*margen de 5 minutos[\s\S]*fumar/);
+});
+
+test("a box that only says Ruleset heads the titled boxes after it", () => {
+  const text = all(read(md("# RULESET"), md("- 3 Stock\n- 8 Minutes\n- Items: Off", "Game Settings"), md("### Allowed Controllers:\n- Nintendo GameCube\n- SmashBox\n### Mii Fighters:\n- All moveset combinations are legal", "Generals")));
+  assert.match(text, /SmashBox/);
+});
+
+test("a list of settings in tags is shown whole", () => {
+  const text = all(read(md("Tous les sets sont en BO3.\n\n<ul>\n<li>3 STOCKS</li>\n<li>EJECTION 1.0</li>\n<li>PAS D'ITEMS</li>\n</ul>")));
+  assert.match(text, /STOCKS[\s\S]*EJECTION 1\.0[\s\S]*ITEMS/);
+});
+
+test("the hours of the day are not rules", () => {
+  assert.equal(read(md("1030 - 1100 hrs: Registration\n1100 - 1300 hrs: Four rounds of Swiss\n1300 - 1400 hrs: Lunch Break")).length, 0);
+});
+
+test("a rule about countries that are only in a picture is left out", () => {
+  assert.equal(read(md("ONLY THE RESIDENTS OF THESE COUNTRIES CAN PARTICIPATE")).length, 0);
+});

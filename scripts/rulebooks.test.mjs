@@ -475,7 +475,7 @@ test("a part that folds keeps its name, tied by id, by a tab's value or by comin
 
 test("only the rules parts of a page about more than rules are taken", () => {
   const { webPage } = load("@/lib/rulebooks/web-page");
-  const expo = (rules) => webPage(sitePage(`<h1>Our weekend</h1><p>${LONG}</p><h2>Tickets</h2><p>Buy a ticket. ${PROSE}</p><h2>House rules</h2>${rules}<h3>Chess</h3><p>Touch move.</p><h2>Hours</h2><p>Open late. ${PROSE}</p>`, "Expo"), "https://example.org/expo");
+  const expo = (rules) => webPage(sitePage(`<h1>Our weekend</h1><p>Games, music and food for the whole family.</p><h2>Tickets</h2><p>Buy a ticket at the door or on our site.</p><h2>House rules</h2>${rules}<h3>Chess</h3><p>Touch move.</p><h2>Hours</h2><p>Open late every evening of the weekend.</p>`, "Expo"), "https://example.org/expo");
   assert.match(expo(`<p>${LONG}</p>`).text, /^## House rules\n\nPlayers must[^]*### Chess\n\nTouch move\.$/);
   assert.equal(expo("<p>Be kind.</p>"), null);
   // An old rules address that now opens the front page.
@@ -492,7 +492,7 @@ test("a list of links the rules give is kept, and a menu is not", () => {
 
 test("a page whose rules would be shown in part stays a link", () => {
   const { webPage } = load("@/lib/rulebooks/web-page");
-  const event = (inner) => webPage(sitePage(`<h1>Our weekend</h1><p>Come along. ${PROSE}</p>${inner}<h2>Tickets</h2><p>At the door.</p><h2>Hours</h2><p>Open late.</p>`, "Expo"), "https://example.org/expo");
+  const event = (inner) => webPage(sitePage(`<h1>Our weekend</h1><p>Come along and bring your friends.</p>${inner}<h2>Tickets</h2><p>At the door.</p><h2>Hours</h2><p>Open late.</p>`, "Expo"), "https://example.org/expo");
   assert.ok(event(`<h2>House rules</h2><p>${LONG}</p>`));
   // Other parts are rules too: numbered with it, about conduct, a game's own.
   assert.equal(event(`<h2>7. Teams</h2><p>Five each.</p><h2>8. House rules</h2><p>${LONG}</p>`), null);
@@ -510,6 +510,27 @@ test("text kept inside a tab list is read, and a column of accounts is not", () 
   assert.equal(text.match(/1\. Teams/g).length, 1);
   const column = `<div><a href="https://discord.gg/a"></a><a href="https://www.instagram.com/a"></a><a href="https://twitch.tv/a"></a><p>Ordered: 2, paid: 41, free: 47 of 90 seats</p></div>`;
   assert.doesNotMatch(rulesOf(`<div><div><h1>Rules</h1><p>${LONG}</p><p>${LONG}</p></div>${column}</div>`).text, /Ordered/);
+});
+
+test("a section's title inside its button is kept with its number", () => {
+  const { text } = rulesOf(`<h1>Rules</h1><p>${LONG}</p><div><div><button aria-expanded="false"><div><span>4</span><h3>Roster</h3></div></button></div><div><p>${PROSE}</p></div></div>`);
+  assert.match(text, /### 4 Roster\n\nPlayers must/);
+});
+
+test("the text starts at its title, and a forum's own lines after a post go", () => {
+  const { text } = rulesOf(`<div><p>Our racing club</p><table><tr><td>Mon</td><td>Tue</td></tr></table></div><h1>League rules</h1><p>${LONG}</p><p>${LONG}</p>
+    <p><a href="/login?to=reply">Sign in to reply</a></p><p>Similar topics</p><p><a href="/t30-x">Other</a></p><p>You cannot reply to topics in this forum</p>`);
+  assert.match(text, /^# League rules\n\nPlayers must/);
+  assert.match(text, /other side\.$/);
+  // An age limit above the title is a rule.
+  assert.match(rulesOf(`<p>You must be 18 or older.</p><h1>League rules</h1><p>${LONG}</p><p>${LONG}</p>`).text, /^You must be 18/);
+});
+
+test("a rules address that opens some other page stays a link", () => {
+  const { webPage } = load("@/lib/rulebooks/web-page");
+  const calm = "Our club has met every week since the spring of 2004 and welcomes new faces from all over the region. ".repeat(6);
+  assert.equal(webPage(sitePage(`<h1>Welcome</h1><p>${calm}</p>`, "Our club"), "https://example.org/rules"), null);
+  assert.ok(webPage(sitePage(`<h1>Welcome</h1><p>${LONG}</p>`, "Our club"), "https://example.org/rules"));
 });
 
 test("a hostile page ends quickly", () => {

@@ -1992,7 +1992,8 @@ organizer is on `ext_organizers`; the person behind a start.gg account is not.
     named for rules, else only its parts headed as rules are taken, and only
     if nothing left out looks like rules (half a rulebook reads as the whole
     of it); there must be real sentences; and a page whose parts are told
-    apart only by pictures stays a link. A page's
+    apart only by pictures stays a link, as does a "rules" address that
+    opens a page with nothing a rule would say. A page's
     saved copy is compared by its text, since its bytes differ every visit.
   - **Some sites answer our domain's `fetch` with 525** (github.com,
     imgur.com and about one linked site in ten; not on workers.dev). The

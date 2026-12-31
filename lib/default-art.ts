@@ -24,7 +24,6 @@ export const ART_PATTERNS = [
     name: "waves",
     path: "M0 105c120-40 210 25 340-5s200-70 330-35 150 45 230 20V114C850 128 840 128 720 102C600 76 520 98 380 122C240 146 140 98 0 128z",
   },
-  { name: "arc", path: "M0 505a450 450 0 0 1 900 0z" },
   { name: "bubbles", path: `M-75 150V98${BUMP.repeat(7)}V150z` },
 ] as const satisfies readonly { name: string; path: string | null }[];
 
@@ -32,12 +31,12 @@ export const ART_PATTERNS = [
     as the blue's shape (WCAG luminance 0.067 and 0.153; owner, 2026-12-30:
     "the same darkness/brightness colors as our existing blue"), so white text
     reads the same on all of them. Navy is not here because at that brightness
-    it is the blue. Green, red and yellow belong to tags and buttons. */
+    it is the blue; plum and an arc pattern were tried and dropped (owner,
+    2026-12-30). Bright green, red and yellow belong to tags and buttons. */
 export const ART_COLORS = [
   { name: "blue", ground: "#0a4a86", shape: "#0074a6" },
   { name: "teal", ground: "#01515f", shape: "#047983" },
   { name: "violet", ground: "#3c428a", shape: "#6066b3" },
-  { name: "plum", ground: "#6c336f", shape: "#945798" },
 ] as const satisfies readonly { name: string; ground: string; shape: string }[];
 
 export type DefaultLook = {

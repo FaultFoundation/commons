@@ -2,6 +2,7 @@
 // .dev.vars), so `wrangler types` doesn't emit them. Merges into the
 // generated CloudflareEnv (cloudflare-env.d.ts).
 interface CloudflareEnv {
+  OUTBOX_SIGNAL?: DurableObjectNamespace;
   // Discord OAuth app. CLIENT_ID doubles as the Discord Application ID, which
   // is what the Linked Roles endpoints are keyed on — no separate app-id var.
   DISCORD_CLIENT_ID?: string;

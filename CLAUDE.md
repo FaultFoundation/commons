@@ -3154,8 +3154,10 @@ hosting, no public port), so the two directions are asymmetric:
   ([lib/bot-auth.ts](lib/bot-auth.ts), [lib/hmac.ts](lib/hmac.ts)). The
   body-less outbox poll bears the same secret as a bearer token.
 - **Site → Discord** is pull: dashboard actions `enqueueBotJob` into the
-  `bot_outbox` table ([lib/bot-outbox.ts](lib/bot-outbox.ts)); the bot polls
-  `GET /api/bot/outbox` every ~5s and acks. Claimed-but-un-acked jobs are
+  `bot_outbox` table ([lib/bot-outbox.ts](lib/bot-outbox.ts)). The bot opens
+  `/api/bot/outbox/subscribe` with its bearer token. The OutboxSignal Durable
+  Object wakes it on connect and enqueue. It claims via `GET /api/bot/outbox`
+  and acks. Deploy the Worker before restarting the bot. Unacked jobs are
   re-offered after a 60s visibility timeout. Enqueueing **never throws** — a
   queue failure must not fail the D1 write it accompanies.
 

@@ -7,7 +7,11 @@
 	// repo (fault.foundation). Deploying this repo under that name would
 	// overwrite the static site.
 	"name": "commons",
-	"main": ".open-next/worker.js",
+	"main": "worker.mjs",
+	"durable_objects": {
+		"bindings": [{ "name": "OUTBOX_SIGNAL", "class_name": "OutboxSignal" }]
+	},
+	"migrations": [{ "tag": "outbox-v1", "new_sqlite_classes": ["OutboxSignal"] }],
 	"compatibility_date": "2026-07-15",
 	"compatibility_flags": [
 		"nodejs_compat"

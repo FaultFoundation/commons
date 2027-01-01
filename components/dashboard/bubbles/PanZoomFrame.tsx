@@ -130,8 +130,7 @@ export function PanZoomFrame({
   const open = useCallback(
     (point: { x: number; y: number } | null) => {
       const view = viewRef.current;
-      const now = sizes();
-      if (!view || !now) return;
+      if (!view) return;
       const from = current.current;
       let to = from;
       if (point) {
@@ -140,17 +139,15 @@ export function PanZoomFrame({
         const px = point.x - box.left;
         const py = point.y - box.top;
         // The clicked spot comes to the middle of the window.
-        to = place(
+        to = {
           scale,
-          box.width / 2 - ((px - from.x) / from.scale) * scale,
-          box.height / 2 - ((py - from.y) / from.scale) * scale,
-          now.box,
-          now.content,
-        );
+          x: box.width / 2 - ((px - from.x) / from.scale) * scale,
+          y: box.height / 2 - ((py - from.y) / from.scale) * scale,
+        };
       }
       setActive({ from, to });
     },
-    [sizes],
+    [],
   );
 
   const close = useCallback((returnFocus: boolean) => {
@@ -205,7 +202,7 @@ export function PanZoomFrame({
 
   const className = [
     "ff-pz",
-    fits ? "ff-pz--fits" : "",
+    fits && !isActive ? "ff-pz--fits" : "",
     isActive ? "ff-pz--on" : "",
   ].filter(Boolean).join(" ");
 

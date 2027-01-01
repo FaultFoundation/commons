@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 
 import { PanZoomFrame } from "@/components/dashboard/bubbles/PanZoomFrame";
 import { bracketConnectorEdges } from "@/lib/bracket-connectors";
@@ -15,14 +15,13 @@ import {
   advancementEdges,
   externalScoreLabels,
 } from "@/components/dashboard/tournaments/tournament-view-shared";
-import { outboundLink } from "@/lib/outbound-links";
+import { entrantKey } from "@/lib/entrant-key";
 
 // The branded bracket for an external (start.gg / FACEIT) tournament. It reuses
 // the internal BracketView's column + connector styling (the ff-bracket__*
 // classes), but is driven by the scraped matches: the ROUND NAMES are the
 // provider's own ("Winners Round 1", "Grand Final", "Round 3"), each side shows
-// its score, the winner is highlighted, and every card deep-links to the
-// provider's own match/result page.
+// its score, the winner is highlighted, and selecting an entrant traces their run.
 //
 // Connectors use provider prerequisites within each section. Confirmed
 // elimination formats can also recover edges from entrants in adjacent rounds.
@@ -138,20 +137,113 @@ function looksLikeElimTree(columns: BracketColumn[]): boolean {
   return true;
 }
 
+const TraceContext = createContext<{
+  selected: string | null;
+  toggle: (key: string) => void;
+}>({ selected: null, toggle: () => {} });
+
+function TracedBracket({ children }: { children: React.ReactNode }) {
+  const root = useRef<HTMLDivElement>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [path, setPath] = useState("");
+
+  useLayoutEffect(() => {
+    const board = root.current;
+    if (!board || !selected) return;
+    const measure = () => {
+      const base = board.getBoundingClientRect();
+      const scale = base.width / board.offsetWidth;
+      if (!scale) return;
+      const rows = Array.from(board.querySelectorAll<HTMLElement>('[aria-pressed="true"]'), el => {
+        const box = el.getBoundingClientRect();
+        return {
+          id: el.closest<HTMLElement>("[data-set]")?.dataset.set,
+          feed: el.dataset.feed,
+          lost: el.dataset.lost === "true",
+          section: el.closest("section")!,
+          left: (box.left - base.left) / scale,
+          right: (box.right - base.left) / scale,
+          y: (box.top + box.height / 2 - base.top) / scale,
+        };
+      });
+      // DOM order puts grand finals above losers. Insert the lower run
+      // after the first loss, before any return to the grand finals.
+      const upper = rows.filter(row => row.section === rows[0].section);
+      const lower = rows.filter(row => row.section !== rows[0].section);
+      const loss = upper.findIndex(row => row.lost);
+      const run = [...upper];
+      run.splice(loss < 0 ? run.length : loss + 1, 0, ...lower);
+      const lines: string[] = [];
+      for (let i = 1; i < run.length; i++) {
+        const to = run[i];
+        const from = to.feed ? rows.find(row => row.id === to.feed) : run[i - 1];
+        if (!from) continue;
+        const start = `M ${from.right} ${from.y}`;
+        if (from.section === to.section) {
+          const mid = (from.right + to.left) / 2;
+          lines.push(`${start} C ${mid} ${from.y} ${mid} ${to.y} ${to.left} ${to.y}`);
+        } else {
+          // Follow column gutters and the space between the sections.
+          const gap = (lower[0].section.getBoundingClientRect().top - base.top) / scale - 10;
+          lines.push(
+            `${start} H ${from.right + 10} V ${gap} H ${to.left - 10} V ${to.y} H ${to.left}`,
+          );
+        }
+      }
+      setPath(lines.join(" "));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(board);
+    return () => observer.disconnect();
+  }, [selected, children]);
+
+  const toggle = (key: string) => setSelected(prev => prev === key ? null : key);
+  return (
+    <TraceContext.Provider value={{ selected, toggle }}>
+      <div ref={root} className="ff-bracket ff-bracket--interactive">
+        {children}
+        {selected && path && (
+          <svg className="ff-bracket__trace" aria-hidden="true">
+            <path d={path} />
+          </svg>
+        )}
+      </div>
+    </TraceContext.Provider>
+  );
+}
+
 function Slot({
+  id,
+  feed,
+  lost,
   name,
   logoUrl,
   score,
   winner,
 }: {
+  id?: string | null;
+  feed: string | null;
+  lost: boolean;
   name: string | null;
   logoUrl: string | null;
   /** Display-formatted (`externalScoreLabels`): a number, a dash, or "FF". */
   score: string;
   winner: boolean;
 }) {
+  const { selected, toggle } = useContext(TraceContext);
+  const key = entrantKey(name, id);
   return (
-    <div className={`ff-bracket__slot${winner ? " ff-bracket__slot--winner" : ""}`}>
+    <button
+      type="button"
+      disabled={!key}
+      aria-pressed={key ? selected === key : undefined}
+      title={key ? (selected === key ? "Clear path" : "Trace " + name) : undefined}
+      data-feed={feed ?? undefined}
+      data-lost={lost}
+      onClick={() => key && toggle(key)}
+      className={`ff-bracket__slot${winner ? " ff-bracket__slot--winner" : ""}`}
+    >
       <span className="ff-bracket__entrant">
         {logoUrl ? (
           <img
@@ -166,44 +258,37 @@ function Slot({
         <span className="ff-bracket__slot-name">{name ?? "TBD"}</span>
       </span>
       <span className="ff-bracket__slot-score">{score}</span>
-    </div>
+    </button>
   );
 }
 
 function MatchCard({ match }: { match: ExternalTournamentMatch }) {
   const [score1, score2] = externalScoreLabels(match);
-  const card = (
+  return (
     <div
       className="ff-bracket__match"
       data-state={match.state ?? undefined}
       data-set={match.sourceMatchId}
     >
       <Slot
+        id={match.entrant1Id}
+        feed={match.prereq1Id}
+        lost={match.winner === 2}
         name={match.entrant1Name}
         logoUrl={match.entrant1LogoUrl}
         score={score1}
         winner={match.winner === 1}
       />
       <Slot
+        id={match.entrant2Id}
+        feed={match.prereq2Id}
+        lost={match.winner === 1}
         name={match.entrant2Name}
         logoUrl={match.entrant2LogoUrl}
         score={score2}
         winner={match.winner === 2}
       />
     </div>
-  );
-  return outboundLink(match.url) ? (
-    <a
-      className="ff-bracket__match-link"
-      href={match.url ?? undefined}
-      target="_blank"
-      rel="noreferrer noopener"
-      data-ga-link="match"
-    >
-      {card}
-    </a>
-  ) : (
-    card
   );
 }
 
@@ -447,18 +532,18 @@ export function ExternalBracket({
 
   const sectionsFor = (sub: (typeof subBrackets)[number]) => (
     <PanZoomFrame key={sub.key} label="the bracket">
-      <div className="ff-bracket">
-      <BracketSection
-        columns={sub.winners}
-        title={sub.losers.length ? "Winners Bracket" : null}
-        geometricFallback={geometricFallback}
-      />
-      <BracketSection
-        columns={sub.losers}
-        title="Losers Bracket"
-        geometricFallback={geometricFallback}
-      />
-      </div>
+      <TracedBracket>
+        <BracketSection
+          columns={sub.winners}
+          title={sub.losers.length ? "Winners Bracket" : null}
+          geometricFallback={geometricFallback}
+        />
+        <BracketSection
+          columns={sub.losers}
+          title="Losers Bracket"
+          geometricFallback={geometricFallback}
+        />
+      </TracedBracket>
     </PanZoomFrame>
   );
 

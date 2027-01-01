@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { excludedAgents } from "../edge/tournaments.mjs";
 
 import { SITEMAP_FILES, SITE_ORIGIN, sitemapFilePath } from "@/lib/seo-shared";
 
@@ -7,6 +8,7 @@ export const dynamic = "force-static";
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
+      { userAgent: excludedAgents, disallow: "/" },
       {
         userAgent: "*",
         allow: "/",

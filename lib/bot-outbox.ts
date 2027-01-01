@@ -1,3 +1,4 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { and, eq, inArray, lt, or, sql } from "drizzle-orm";
 
 import { botOutbox } from "@/db/schema";
@@ -6,7 +7,7 @@ import { linkMessageToDiscord } from "@/lib/tickets";
 
 // ---------------------------------------------------------------------------
 // Outbound work queue for the Discord bot. The bot can only make outbound
-// calls, so the dashboard enqueues Discord side effects here and the bot polls
+// calls, so a WebSocket wakes it after an insert. It claims jobs via
 // (GET /api/bot/outbox), executes them, and acks (POST /api/bot/outbox/ack).
 // A claimed-but-un-acked job (bot crashed mid-run) is re-offered after a
 // visibility timeout, so nothing is lost.
@@ -38,6 +39,12 @@ export async function enqueueBotJob(
       createdAt: now,
       updatedAt: now,
     });
+    const { env, ctx } = getCloudflareContext();
+    const signal = env.OUTBOX_SIGNAL?.getByName("tickets");
+    if (signal) {
+      ctx.waitUntil(signal.fetch("https://signal/wake", { method: "POST" })
+        .catch(error => console.error("Ticket notification failed", error)));
+    }
   } catch (error) {
     console.error(`enqueueBotJob(${kind}) failed:`, error);
   }
@@ -58,6 +65,10 @@ export async function claimPendingJobs(limit = 20): Promise<OutboxJob[]> {
   const db = getDb();
   const now = Date.now();
   const staleBefore = new Date(now - VISIBILITY_TIMEOUT_MS);
+  const available = or(
+    eq(botOutbox.status, "pending"),
+    and(eq(botOutbox.status, "claimed"), lt(botOutbox.claimedAt, staleBefore)),
+  );
 
   const rows = await db
     .select({
@@ -66,18 +77,14 @@ export async function claimPendingJobs(limit = 20): Promise<OutboxJob[]> {
       payload: botOutbox.payload,
     })
     .from(botOutbox)
-    .where(
-      or(
-        eq(botOutbox.status, "pending"),
-        and(eq(botOutbox.status, "claimed"), lt(botOutbox.claimedAt, staleBefore)),
-      ),
-    )
+    .where(available)
     .orderBy(botOutbox.createdAt)
     .limit(limit);
 
   if (rows.length === 0) return [];
 
-  await db
+  // A reconnect can overlap the old listener. Only deliver rows we won.
+  const claimed = await db
     .update(botOutbox)
     .set({
       status: "claimed",
@@ -85,14 +92,11 @@ export async function claimPendingJobs(limit = 20): Promise<OutboxJob[]> {
       attempts: sql`${botOutbox.attempts} + 1`,
       updatedAt: new Date(now),
     })
-    .where(
-      inArray(
-        botOutbox.id,
-        rows.map((row) => row.id),
-      ),
-    );
+    .where(and(available, inArray(botOutbox.id, rows.map(row => row.id))))
+    .returning({ id: botOutbox.id });
 
-  return rows.map((row) => ({
+  const owned = new Set(claimed.map(row => row.id));
+  return rows.filter(row => owned.has(row.id)).map((row) => ({
     id: row.id,
     kind: row.kind,
     payload: safeParse(row.payload),
